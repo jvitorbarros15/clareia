@@ -1100,7 +1100,7 @@ a.bar-row{text-decoration:none;color:inherit}
   body[data-model=editorial] .editorial-rank .tabs button{padding-inline:2px}
   body[data-model=editorial] .editorial-rank .tabs button:first-child{padding-left:0}
 }
-.key-vote-home{margin:32px 0 0;padding:clamp(18px,3vw,34px);border:1px solid var(--line);border-top:3px solid #1551ff;border-radius:0 0 12px 12px;background:linear-gradient(125deg,color-mix(in srgb,#1551ff 6%,var(--surface)),var(--surface) 70%);scroll-margin-top:68px}
+.key-vote-home{margin:0 0 28px;padding:clamp(18px,3vw,34px);border:1px solid var(--line);border-top:3px solid #1551ff;border-radius:0 0 12px 12px;background:linear-gradient(125deg,color-mix(in srgb,#1551ff 6%,var(--surface)),var(--surface) 70%);scroll-margin-top:68px}
 .key-vote-home-inner{min-width:0}
 .key-vote-home-inner:has(>.visitor-poll:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);grid-template-rows:auto 1fr;grid-template-areas:"info poll" "actions poll";gap:16px clamp(22px,4vw,54px);align-items:start}
 .key-vote-info{grid-area:info;min-width:0}

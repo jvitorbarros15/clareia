@@ -3136,7 +3136,8 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     try {
       const block = home.locator('#votacao-chave');
       await block.waitFor({ state: 'visible' });
-      assert.equal(await block.evaluate(el => el.previousElementSibling?.id), 'atlas', `card follows Representantes por estado at ${width}`);
+      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .key-vote-home')), `card follows the Votações heading at ${width}`);
+      assert.equal(await home.locator('#votacoes').evaluate(el => el.previousElementSibling?.id), 'projetos', `Votações follows Projetos at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
       assert.ok(blockText.includes('PL 42/2025 — Reforma <teste> "chave"'), `home block shows latest vote title at ${width}: ${blockText}`);
@@ -3166,6 +3167,11 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await homePoll.locator('.visitor-poll-prompt').isHidden(), true);
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%');
       assert.equal(await text(homeResult.locator('[data-side="no"] strong')), '30%');
+      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${choice}.`);
+      assert.equal(await block.evaluate(el => {
+        document.dispatchEvent(new CustomEvent('clareia:change'));
+        return document.querySelector('#votacoes > .key-vote-home') === el;
+      }), true, `filter refresh keeps the live poll mounted at ${width}`);
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${choice}.`);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-resultado-${width}.png`) });
       assert.equal(await block.locator('a[href="/votacao/v-latest"]').count(), 1, `home block links to /votacao/v-latest at ${width}`);
