@@ -112,6 +112,9 @@
       external: '<path d="M8 5h11v11M19 5 5 19"/>',
       share: '<path d="M12 16V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/>',
       info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>',
+      person: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20v-1.1a4.9 4.9 0 0 1 4.9-4.9h3.2a4.9 4.9 0 0 1 4.9 4.9V20"/>',
+      check: '<path d="m5 12 4 4L19 6"/>',
+      cross: '<path d="m6 6 12 12M6 18 18 6"/>',
       table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>',
       database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v13c0 4 16 4 16 0V5M4 11c0 4 16 4 16 0"/>',
       Instagram: '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.4"/><path d="M16.6 7.4v.01"/>',
@@ -993,12 +996,15 @@
     showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido — Clareia' });
   }
   const votePollMarkup = placement => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" hidden>
-    <h3 id="visitor-poll-title-${placement}">Como a população está votando</h3>
+    <div class="visitor-poll-heading">
+      <h3 id="visitor-poll-title-${placement}">Como a população está votando</h3>
+      <div class="visitor-poll-people" aria-hidden="true"><span>${icon('person')}</span><span>${icon('person')}</span><span>${icon('person')}</span></div>
+    </div>
     <div class="visitor-poll-controls">
       <p class="visitor-poll-prompt">Vote para ver o placar.</p>
       <div class="visitor-poll-actions">
-        <button type="button" class="visitor-poll-button" value="yes">Sim</button>
-        <button type="button" class="visitor-poll-button" value="no">Não</button>
+        <button type="button" class="visitor-poll-button" value="yes">${icon('check')} Sim</button>
+        <button type="button" class="visitor-poll-button" value="no">${icon('cross')} Não</button>
       </div>
     </div>
     <div class="visitor-poll-result" tabindex="-1" hidden></div>

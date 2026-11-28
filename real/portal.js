@@ -288,7 +288,7 @@
     box.innerHTML = `<div class="key-vote-home-inner">
       <div class="key-vote-info"><p class="p-kicker">Última votação-chave</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
       ${C.votePollMarkup('home')}
-      <div class="key-vote-actions"><a class="outline-button primary" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div>
+      <div class="key-vote-actions"><a class="outline-button" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido ${icon('arrow')}</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div>
     </div>`;
     box.hidden = C.state.house === 'senado';
     if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'});

@@ -3146,6 +3146,8 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       const homePoll = block.locator('.visitor-poll');
       await homePoll.waitFor({state: 'visible'});
       assert.equal(await text(homePoll.locator('h3')), 'Como a população está votando');
+      assert.equal(await homePoll.locator('.visitor-poll-people').getAttribute('aria-hidden'), 'true');
+      assert.equal(await homePoll.locator('.visitor-poll-people .icon:visible').count(), 3);
       assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), 'Vote para ver o placar.');
       assert.equal(await homePoll.locator('.visitor-poll-result').isHidden(), true);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-${width}.png`) });
