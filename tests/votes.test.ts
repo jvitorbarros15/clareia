@@ -46,13 +46,14 @@ test('only the official yearly files are allowed',()=>{
   assert.ok(sourceAllowed(voteFileUrl('votacoesVotos',2025)));assert.equal(sourceAllowed('https://dadosabertos.camara.leg.br/arquivos/votacoes/csv/outro.csv'),false);
 });
 test('the audit recounts each category and catches changed tallies, holds and ballots',async()=>{
-  const v=csv([voteHead,vote('a',1,1,0),vote('b',1,0,0)]),b=csv([ballotHead,ballot('a',1,'Sim'),ballot('a',2,'Não'),ballot('b',1,'Não')]),o=csv([objectHead]);
+  const v=csv([voteHead,vote('a',1,1,0),vote('b',1,0,0)]),b=csv([ballotHead,ballot('a',1,'Sim'),ballot('a',2,'Não'),ballot('b',1,'Não')]),o=csv([objectHead,'"a";"10";"PL 1/2025";"Ementa oficial"']);
   const file=new Map<string,Uint8Array>([['v',v],['b',b],['o',o]]),source=(url:string,name:string):VoteSource=>({url,sha256:hash(file.get(name)!),file:name,bytes:file.get(name)!.length,fetchedAt:'2026-11-09T00:00:00Z',pass:2});
   const derived=await deriveVotes(2025,v,b,o),report=votesReport(2025,derived,[source(voteFileUrl('votacoes',2025),'v'),source(voteFileUrl('votacoesVotos',2025),'b'),source(voteFileUrl('votacoesProposicoes',2025),'o')],'2026-11-09T00:00:00Z'),read=async(s:VoteSource)=>file.get(s.file)!;
   assert.deepEqual((await auditVotes(report,derived.ballots,read)).failures,[]);
   const edit=(change:(r:typeof report)=>void)=>{const c=structuredClone(report);change(c);return auditVotes(c,derived.ballots,read);};
   assert.ok((await edit(r=>{r.votes[0].observed={Sim:2};})).failures.includes('tally-a'));
   assert.ok((await edit(r=>{r.votes[1].issues=[];})).failures.includes('issues-b'));
+  assert.ok((await edit(r=>{r.votes[0].objects[0].summary='Ementa alterada';})).failures.includes('summaries-a'));
   assert.ok((await auditVotes(report,[...derived.ballots,['a',9,'Sim']],read)).failures.includes('ballots-hash'));
   const swapped=votesReport(2025,{...derived,ballots:derived.ballots.map(b=>b[0]==='a'?[b[0],3-b[1],b[2]] as typeof b:b).sort((p,q)=>p[0].localeCompare(q[0])||p[1]-q[1])},report.sources,report.createdAt);assert.ok((await auditVotes(swapped,derived.ballots,read)).failures.includes('ballots-differ-from-source'));
 });

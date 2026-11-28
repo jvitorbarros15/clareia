@@ -47,7 +47,7 @@ export const money=(cents:number)=>(cents/100).toLocaleString('pt-BR',{style:'cu
 
 export type Deputy={id:number;name:string;uf:string|null;ufNote:string|null;party:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null;sourceUrl:string;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;cents:number;hasCells:boolean;projects:number|null;use?:CeilingUse;social?:{network:string;url:string}[]};
 export type Senator={senatorId:number;year:number;name:string|null;totalCents:number;records:number;months:SenatorYearRecord['months'];review:SenatorYearRecord['review'];collectedAt?:string|null;photo?:string|null};
-export type PartyVote={id:string;date:string;description:string;objects:{billId:number|null;title:string|null}[];declared:{yes:number;no:number;other:number};approved:string|boolean|null;matchesDeclared:boolean};
+export type PartyVote={id:string;date:string;description:string;objects:{billId:number|null;title:string|null;summary?:string|null}[];declared:{yes:number;no:number;other:number};approved:string|boolean|null;matchesDeclared:boolean};
 export type Period={year:string;coverage:number[];minMonths:number;collectedAt?:string|null};
 export const cutoffOf=(period:Period)=>cutoffLine(period.coverage.map(m=>m+1),Number(period.year),period.collectedAt);
 
@@ -174,9 +174,13 @@ export function renderSenator(shell:string,s:Senator,siteUrl:string,portraitSize
 }
 
 const voteTitle=(v:PartyVote)=>v.objects.map(o=>o.title?.trim()).find((t):t is string=>Boolean(t))||v.description;
+const voteContext=(v:PartyVote)=>{
+  const object=v.objects.find(o=>o.title?.trim())??v.objects[0];
+  return [object?.summary,v.description].map(s=>plain(s??'')).find(s=>s&&s!==plain(voteTitle(v)))??'';
+};
 const voteDate=(value:string)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(value||'');return m?`${m[3]}/${m[2]}/${m[1]}`:value;};
 const voteResult=(v:PartyVote)=>`${v.approved==='1'||v.approved===true?'Aprovado':'Rejeitado'} ${v.declared.yes} a ${v.declared.no}`;
-const voteListHtml=(votes:PartyVote[])=>votes.length?`<ul>${votes.map(v=>`<li><a href="${votePath(v.id)}">${esc(voteTitle(v))}</a> — ${esc(voteDate(v.date))} — ${esc(voteResult(v))}</li>`).join('')}</ul>`:'';
+const voteListHtml=(votes:PartyVote[])=>votes.length?`<ul>${votes.map(v=>`<li><a href="${votePath(v.id)}">${esc(voteTitle(v))}</a> — ${esc(voteDate(v.date))} — ${esc(voteResult(v))}${voteContext(v)?`<p>${esc(voteContext(v))}</p>`:''}</li>`).join('')}</ul>`:'';
 
 export function renderVotesIndex(shell:string,votes:PartyVote[],siteUrl:string):string{
   const title='Votações por partido — Clareia',description='Votações nominais-chave na Câmara dos Deputados por partido, com dados oficiais.';
@@ -187,7 +191,8 @@ export function renderVote(shell:string,v:PartyVote,siteUrl:string,votes:PartyVo
   const url=siteUrl+votePath(v.id),name=plain(voteTitle(v)),date=voteDate(v.date),result=voteResult(v);
   const title=`${name} — Clareia`,description=`${name}. ${date}. ${result}. Votação por partido na Câmara dos Deputados, com dados oficiais.`;
   const list=voteListHtml(votes.length?votes:[v]);
-  const noscript=`<noscript><main id="main"><h1>${esc(name)}</h1><p>${esc(date)} · ${esc(result)}</p><p>${esc(description)}</p><p>Ative o JavaScript para explorar os dados.</p>${list}<p><a href="/votacoes">Votações por partido</a></p>${homeLink}</main></noscript>`;
+  const context=voteContext(v);
+  const noscript=`<noscript><main id="main"><h1>${esc(name)}</h1><p>${esc(date)} · ${esc(result)}</p>${context?`<p>${esc(context)}</p>`:''}<p>Ative o JavaScript para explorar os dados.</p>${list}<p><a href="/votacoes">Votações por partido</a></p>${homeLink}</main></noscript>`;
   return page(shell,{title,description,url,type:'website',image:icon(siteUrl)},noscript);
 }
 

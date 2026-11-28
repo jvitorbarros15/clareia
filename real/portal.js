@@ -284,9 +284,15 @@
     const box = $('#votacao-chave');
     if (!box) return;
     if (!latestKeyVote) { box.innerHTML = ''; box.hidden = true; return; }
-    const v = latestKeyVote;
-    box.innerHTML = `<div class="key-vote-home-inner"><p class="p-kicker">Última votação-chave</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p><div class="key-vote-actions"><a class="outline-button primary" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div></div>`;
+    const v = latestKeyVote, context = C.voteContext(v);
+    box.innerHTML = `<div class="key-vote-home-inner">
+      <div class="key-vote-info"><p class="p-kicker">Última votação-chave</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
+      ${C.votePollMarkup('home')}
+      <div class="key-vote-actions"><a class="outline-button primary" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div>
+    </div>`;
     box.hidden = C.state.house === 'senado';
+    if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'});
+    void C.mountVotePoll(box.querySelector('.visitor-poll'), v.id);
   }
   function hydrateKeyVote() {
     C.loadVotesIndex().then(data => {
@@ -303,7 +309,8 @@
     const main=$('#main');
     main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a><a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
     C.scopeChip();
-    main.insertAdjacentHTML('beforeend',`<div class="full-portal"><aside class="key-vote-home" id="votacao-chave" aria-label="Última votação-chave" hidden></aside>${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
+    main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
+    $('#atlas').insertAdjacentHTML('afterend','<aside class="key-vote-home" id="votacao-chave" aria-label="Última votação-chave" hidden></aside>');
     hydrateKeyVote();
     fillFooter();
     document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta na busca':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);

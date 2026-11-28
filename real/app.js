@@ -899,7 +899,14 @@
   const senatorPath = s => `/senador/${s.senatorId}-${slugOf(s.name)}`;
   const SAFE_VOTE_ID = /^[A-Za-z0-9._-]+$/;
   const isSafeVoteId = id => typeof id === 'string' && SAFE_VOTE_ID.test(id) && id !== '.' && id !== '..' && id.toLowerCase() !== 'index';
-  const voteTitle = v => (Array.isArray(v?.objects) ? v.objects : []).map(o => typeof o?.title === 'string' ? o.title.trim() : '').find(Boolean) || String(v?.description ?? '');
+  const voteText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  const voteObject = v => Array.isArray(v?.objects) ? v.objects.find(o => voteText(o?.title)) ?? v.objects[0] : null;
+  const voteTitle = v => voteText(voteObject(v)?.title) || voteText(v?.description);
+  const voteSummary = v => {
+    const summary = voteText(voteObject(v)?.summary);
+    return summary !== voteTitle(v) && summary !== voteText(v?.description) ? summary : '';
+  };
+  const voteContext = v => voteSummary(v) || (voteText(v?.description) !== voteTitle(v) ? voteText(v?.description) : '');
   const voteResult = v => `${v?.approved === '1' || v?.approved === 1 || v?.approved === true ? 'Aprovado' : 'Rejeitado'} ${Number(v?.declared?.yes ?? 0)} a ${Number(v?.declared?.no ?? 0)}`;
   let votesIndexPromise = null, votesIndexData = null;
   const voteDetailCache = new Map(), voteDetailData = new Map();
@@ -978,9 +985,119 @@
   function renderVotesIndexDialog(data, target) {
     const votes = (data.votes || []).filter(v => isPlainObj(v) && isSafeVoteId(v.id));
     const body = votes.length
-      ? `<p class="dialog-subtitle">Votações nominais-chave da Câmara dos Deputados por partido.</p><ul class="party-votes-list">${votes.map(v => `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}"><strong class="party-vote-title">${escape(voteTitle(v))}</strong><span class="party-vote-meta">${escape(day(v.date))} · ${escape(voteResult(v))}</span></a></li>`).join('')}</ul>`
+      ? `<p class="dialog-subtitle">Votações nominais-chave da Câmara dos Deputados por partido.</p><ul class="party-votes-list">${votes.map(v => {
+        const context = voteContext(v);
+        return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}"><strong class="party-vote-title">${escape(voteTitle(v))}</strong><span class="party-vote-meta">${escape(day(v.date))} · ${escape(voteResult(v))}</span>${context ? `<span class="vote-context">${escape(context)}</span>` : ''}</a></li>`;
+      }).join('')}</ul>`
       : '<p class="records-note">Nenhuma votação-chave publicada nesta versão.</p>';
     showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido — Clareia' });
+  }
+  const votePollMarkup = placement => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" hidden>
+    <h3 id="visitor-poll-title-${placement}">Como a população está votando</h3>
+    <div class="visitor-poll-controls">
+      <p class="visitor-poll-prompt">Vote para ver o placar.</p>
+      <div class="visitor-poll-actions">
+        <button type="button" class="visitor-poll-button" value="yes">Sim</button>
+        <button type="button" class="visitor-poll-button" value="no">Não</button>
+      </div>
+    </div>
+    <div class="visitor-poll-result" tabindex="-1" hidden></div>
+    <p class="visitor-poll-status" role="status"></p>
+    <p class="visitor-poll-note">Enquete informal dos visitantes do Clareia — não é pesquisa estatística nem dado oficial da Câmara.</p>
+  </section>`;
+  const votePolls = new WeakMap();
+  function validPollResult(data) {
+    return (data?.choice === 'yes' || data?.choice === 'no') &&
+      Number.isSafeInteger(data.yes) && Number.isSafeInteger(data.no) &&
+      Number.isSafeInteger(data.revision) && data.revision >= 0 &&
+      data.yes >= 0 && data.no >= 0 && data.yes + data.no > 0;
+  }
+  async function mountVotePoll(box, id, rows) {
+    const key = `clareia.poll.${id}`, url = `/api/enquetes/${encodeURIComponent(id)}`;
+    const controls = box.querySelector('.visitor-poll-controls'), resultBox = box.querySelector('.visitor-poll-result');
+    const status = box.querySelector('.visitor-poll-status');
+    const readToken = () => {
+      try { return localStorage.getItem(key); } catch { return null; }
+    };
+    const getToken = () => {
+      const existing = readToken();
+      if (existing) return existing;
+      const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(key, token);
+      return token;
+    };
+    let shownRevision = -1;
+    const showResult = (data, focus = false) => {
+      if (data.revision <= shownRevision) return;
+      shownRevision = data.revision;
+      const total = data.yes + data.no;
+      const yes = data.choice === 'yes';
+      const yesTenths = Math.round(data.yes / total * 1000);
+      const sides = [['yes', 'Sim', yesTenths, data.yes], ['no', 'Não', 1000 - yesTenths, data.no]];
+      resultBox.innerHTML = `<div class="visitor-poll-percentages">${sides.map(([side, label, tenths, count]) =>
+        `<div data-side="${side}"><strong>${number(tenths / 10)}%</strong> ${label}<small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
+        <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>
+        <p class="visitor-poll-tally">${number(total)} ${total === 1 ? 'voto' : 'votos'} <span aria-hidden="true">·</span> Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
+        <p class="visitor-poll-parties" hidden></p>
+        <button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>`;
+      controls.hidden = true;
+      resultBox.hidden = false;
+      status.textContent = '';
+      box.hidden = false;
+      if (focus) resultBox.focus();
+      const partiesNote = resultBox.querySelector('.visitor-poll-parties');
+      const showParties = officialRows => {
+        if (!partiesNote.isConnected) return;
+        const parties = officialRows.filter(({ row, counts }) => row.party && (yes ? counts.sim > counts.nao : counts.nao > counts.sim))
+          .map(({ row }) => row.label).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+        partiesNote.textContent = parties.length
+          ? `Seu voto coincidiu com a maioria da bancada em ${parties.join(', ')}, considerando os votos Sim e Não.`
+          : 'Nenhum partido confirmado teve maioria de votos Sim e Não no mesmo sentido que você.';
+        partiesNote.hidden = false;
+      };
+      if (rows) showParties(rows);
+      else void loadVoteDetail(id).then(v => showParties(v.rows.map(row => ({row, counts: partyRowCounts(row)})))).catch(() => {});
+    };
+    votePolls.set(box, {id, showResult});
+    const publishResult = (data, focus = false) => {
+      for (const mountedBox of document.querySelectorAll('.visitor-poll')) {
+        const mounted = votePolls.get(mountedBox);
+        if (mounted?.id === id) mounted.showResult(data, focus && mountedBox === box);
+      }
+    };
+    try {
+      const token = readToken();
+      const response = await fetch(url, { headers: token ? { 'X-Poll-Token': token } : {} });
+      if (!response.ok || response.status === 204 || !box.isConnected) return;
+      const data = await response.json();
+      if (!box.isConnected) return;
+      if (validPollResult(data)) publishResult(data);
+    } catch { return; }
+    box.hidden = false;
+    box.addEventListener('click', async event => {
+      const button = event.target.closest('button');
+      if (!button || button.disabled) return;
+      const buttons = [...box.querySelectorAll('button')];
+      buttons.forEach(btn => { btn.disabled = true; });
+      status.textContent = resultBox.hidden ? 'Registrando voto…' : 'Alterando voto…';
+      try {
+        const save = () => fetch(url, { method: 'POST', headers: { 'X-Poll-Token': getToken(), 'X-Poll-Choice': button.value } });
+        const response = await (navigator.locks ? navigator.locks.request(key, save) : save());
+        if (response.status === 429) {
+          status.textContent = 'Muitas tentativas. Aguarde um minuto e tente novamente.';
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!validPollResult(data)) throw new Error();
+        publishResult(data, true);
+        status.textContent = '';
+      } catch {
+        status.textContent = 'Não foi possível confirmar seu voto. Tente novamente.';
+      } finally {
+        buttons.forEach(btn => { btn.disabled = false; });
+      }
+    });
   }
   function renderVoteDialog(v, target) {
     const title = voteTitle(v), dateText = day(v.date), resultText = voteResult(v);
@@ -1016,11 +1133,14 @@
       const depHtml = deputies.map(d => `<li class="party-deputy-item"><a href="${escape(d.href)}">${escape(d.name)}</a><span class="party-deputy-ballot">${escape(d.ballot)}</span></li>`).join('');
       return `<li class="party-vote-row" data-party-row="${escape(row.party ?? '__unconfirmed')}"><button type="button" class="party-vote-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="party-deputies-${i}"><span class="party-vote-head"><strong class="party-vote-label">${escape(row.label)} (${counts.total})</strong><span class="party-vote-counts">${escape(countsText)}</span></span><span class="vote-bar" role="img" aria-label="${escape(barAria)}">${barSegs}</span></button><ul id="party-deputies-${i}" class="party-deputies" hidden>${depHtml}</ul></li>`;
     }).join('');
-    const descHtml = v.description && v.description.trim() !== title ? `<p class="context vote-detail-desc">${escape(v.description)}</p>` : '';
+    const summary = voteSummary(v), description = voteText(v.description);
+    const summaryHtml = summary ? `<p class="vote-context"><strong>Ementa da proposição</strong> ${escape(summary)}</p>` : '';
+    const descHtml = description && description !== title ? `<p class="context vote-detail-desc">${escape(description)}</p>` : '';
     const sourceUrl = `https://dadosabertos.camara.leg.br/api/v2/votacoes/${encodeURIComponent(v.id)}`;
-    const html = `<h3 class="vote-detail-title">${escape(title)}</h3><p class="vote-detail-meta">${escape(dateText)} · ${escape(resultText)}</p>${descHtml}${mismatchHtml}${legendHtml}<ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
+    const html = `<h3 class="vote-detail-title">${escape(title)}</h3><p class="vote-detail-meta">${escape(dateText)} · ${escape(resultText)}</p>${summaryHtml}${descHtml}${votePollMarkup('detail')}${mismatchHtml}${legendHtml}<ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
     showDialog('Votação por partido', html, true, { url: target, title: `${title} — Clareia` });
     $('#detail').classList.add('records-wide');
+    void mountVotePoll($('#detail .visitor-poll'), v.id, rows);
   }
   let voteRouteRun = 0;
   async function openVotesIndexRoute(target) {
@@ -1530,7 +1650,7 @@
   markTab(false);
   scopeChip();
   document.fonts?.ready.then(() => markTab(false));
-  window.Clareia = { yearSelector, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, voteTitle, voteResult, day, isSafeVoteId,
+  window.Clareia = { yearSelector, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, votePollMarkup, mountVotePoll, voteTitle, voteContext, voteResult, day, isSafeVoteId,
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));
