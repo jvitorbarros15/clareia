@@ -770,6 +770,9 @@ body[data-model=editorial] #comparacao :is(.compare-controls,.comparison-board,.
   display:grid;grid-template-columns:var(--compare-tracks);column-gap:var(--compare-column-gap);
 }
 body[data-model=editorial] #comparacao .compare-controls :is(select,.person-filter){min-height:48px}
+@media(width > 600px){
+  body[data-model=editorial] #comparacao .compare-controls>.person-pick{margin-inline:-16px}
+}
 body[data-model=editorial] #comparacao .compare-controls>.person-pick:has(#compare-a),
 body[data-model=editorial] #comparacao .compare-person:not(.second){grid-column:2;grid-row:1}
 body[data-model=editorial] #comparacao .compare-controls>.person-pick:has(#compare-b),
@@ -784,6 +787,12 @@ body[data-model=editorial] #comparacao .compare-person{
 }
 body[data-model=editorial] #comparacao .compare-person h3{overflow-wrap:anywhere}
 body[data-model=editorial] #comparacao .compare-total{justify-self:center;text-align:center}
+#comparacao .compare-reading-toggle{display:grid;place-items:center;width:100%;min-height:44px;padding:0;color:var(--ink);background:none;border:0;cursor:pointer;text-decoration:none}
+#comparacao .compare-reading-toggle:hover{color:var(--accent)}
+#comparacao #compare-reading-note{display:grid}
+#comparacao :is([data-compare-reading],[data-compare-note]){grid-area:1/1;min-width:0}
+#comparacao :is([data-compare-reading],[data-compare-note])[aria-hidden=true]{visibility:hidden}
+#comparacao [data-compare-reading=amount] strong{display:block;margin-inline:-10px;font-size:16px;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(max-width:600px){
   body[data-model=editorial] #comparacao{--compare-tracks:repeat(2,minmax(0,1fr))}
   body[data-model=editorial] #comparacao .compare-controls>.person-pick:has(#compare-a),
@@ -794,6 +803,7 @@ body[data-model=editorial] #comparacao .compare-total{justify-self:center;text-a
   body[data-model=editorial] #comparacao .compare-controls .p-metric{grid-column:2}
   body[data-model=editorial] #comparacao .comparison-center{grid-column:1/-1;grid-row:2}
   body[data-model=editorial] #comparacao .compare-person{grid-template-columns:minmax(0,1fr);justify-content:stretch}
+  #comparacao [data-compare-reading=amount] strong{margin-inline:0}
 }
 
 .dock-filter{margin-left:auto;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:13px;font-weight:600;flex:none}

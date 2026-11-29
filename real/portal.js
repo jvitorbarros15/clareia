@@ -18,7 +18,8 @@
   const state = {
     highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
     favorites: new Set((Array.isArray(read('clareia-favorites', [])) ? read('clareia-favorites', []) : []).filter(id => C.person(id))),
-    motion: !reduced.matches
+    motion: !reduced.matches,
+    compareMode: 'percent'
   };
   const UF = {
     AC: ['Acre',2,2], RO:['Rondônia',4,2], AM:['Amazonas',3,1], RR:['Roraima',4,0], PA:['Pará',5,1], AP:['Amapá',6,0],
@@ -195,14 +196,58 @@
   function atlas() {
     return `${intro('03','Atlas de representantes','O Brasil, mais perto.','Escolha um estado. Descubra as pessoas por trás dos números e leve o recorte para o restante da página.',badge(`27 UFs · ${new Set(C.all().map(p=>p.uf).filter(Boolean)).size} com deputados neste recorte`))}<div class="atlas-grid"><div class="map-canvas"><div class="map-topline"><span>BRASIL / UNIDADES FEDERATIVAS</span><button data-p="map-reset">Visão inicial ↺</button></div>${mapControls()}${tileMap()}<div class="map-key"><span><i class="filled"></i>Com dados</span><span><i></i>Sem dados</span>${Object.keys(UF).some(uf=>mapValue(uf)<0)?'<span><i class="negative"></i>Valor líquido negativo</span>':''}</div><p class="p-small">Mapa esquemático por UF, não geográfico.</p>${ufNoteLine(C.all().filter(p=>!p.noExercise))}<label class="map-select">Escolher estado<select id="map-select"><option value="" ${state.mapUF?'':'selected'}>Escolha um estado</option>${Object.entries(UF).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR')).map(([uf,[name]])=>`<option value="${uf}" ${state.mapUF===uf?'selected':''}>${name}</option>`).join('')}</select></label></div><div class="atlas-detail" id="atlas-detail" aria-live="polite">${atlasDetail()}</div></div>`;
   }
+  const comparisonModes=['percent','ratio','amount'];
+  let comparisonHoverTimer;
+  function comparisonCenter(a,b,av,bv){
+    const cmp=C.compareValues(av,bv),an=esc(a.name.split(' ')[0]),bn=esc(b.name.split(' ')[0]);
+    const direction=`a ${cmp.more?'mais':'menos'} para ${an} do que para ${bn}`;
+    const percent=cmp.equal
+      ? [cmp.percent===null?money(0):'0%','Valores iguais']
+      : cmp.percent===null
+        ? [compact(cmp.diff),`${direction}. ${bv>0?an:bn} tem valor ${bv===0?'zero':'negativo'} neste recorte, então não há base para uma porcentagem.`]
+        : [`${number(cmp.percent)}%`,direction];
+    const ratio=av>0&&bv>0?Math.max(av,bv)/Math.min(av,bv):null;
+    const times=ratio===null
+      ? ['—','A comparação em vezes exige dois valores positivos.']
+      : [`${ratio.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}×`,cmp.equal?'Valores iguais':`Valor de ${cmp.more?an:bn} em relação ao de ${cmp.more?bn:an}`];
+    const amount=[money(cmp.diff),cmp.equal?'Valores iguais':direction];
+    const readings={percent,ratio:times,amount};
+    return `<div class="comparison-center"><span class="vs">×</span><div class="compare-summary" aria-live="polite">
+      <button type="button" class="compare-reading-toggle" data-p="compare-cycle" aria-label="Alternar formato da comparação. ${readings[state.compareMode][0]}" aria-describedby="compare-reading-note">${comparisonModes.map(mode=>
+        `<span data-compare-reading="${mode}" aria-hidden="${mode!==state.compareMode}"><strong>${readings[mode][0]}</strong></span>`).join('')}</button>
+      <div id="compare-reading-note">${comparisonModes.map(mode=>
+        `<p data-compare-note="${mode}" aria-hidden="${mode!==state.compareMode}">${readings[mode][1]}</p>`).join('')}</div></div>
+      ${editorial&&a.months!==b.months&&C.state.metric!=='mensal'?`<p class="tenure-note">Meses no recorte diferentes (${a.months} × ${b.months}). Compare por mês.</p>`:''}<button data-p="compare-evidence">Como chegamos nisso? →</button></div>`;
+  }
+  function cycleComparisonReading(){
+    state.compareMode=comparisonModes[(comparisonModes.indexOf(state.compareMode)+1)%comparisonModes.length];
+    for(const reading of document.querySelectorAll('#comparacao :is([data-compare-reading],[data-compare-note])')){
+      const mode=reading.dataset.compareReading??reading.dataset.compareNote;
+      reading.setAttribute('aria-hidden',String(mode!==state.compareMode));
+    }
+    const toggle=$('#comparacao .compare-reading-toggle');
+    const current=toggle?.querySelector('[aria-hidden="false"]');
+    if(current)toggle.setAttribute('aria-label',`Alternar formato da comparação. ${current.textContent}`);
+  }
+  function stopComparisonHover(){
+    clearInterval(comparisonHoverTimer);
+    comparisonHoverTimer=undefined;
+  }
+  function startComparisonHover(toggle){
+    stopComparisonHover();
+    comparisonHoverTimer=setInterval(()=>{
+      if(!toggle.isConnected||!toggle.matches(':hover')||document.hidden){stopComparisonHover();return;}
+      cycleComparisonReading();
+    },3000);
+  }
   function comparison() {
-    const a=C.person(state.a),b=C.person(state.b), get=p=>C.sum(C.cells(p))/(C.state.metric==='mensal'?p.months:1), av=get(a),bv=get(b),cmp=C.compareValues(av,bv),an=esc(a.name.split(' ')[0]),bn=esc(b.name.split(' ')[0]);
+    const a=C.person(state.a),b=C.person(state.b), get=p=>C.sum(C.cells(p))/(C.state.metric==='mensal'?p.months:1), av=get(a),bv=get(b);
     const blocked=[a,b].filter(p=>!C.comparable(p));
     const head=`${intro('04','Comparação com contexto','Lado a lado. Sem atalhos.','Escolha duas pessoas e compare a mesma métrica, no mesmo período. Abra as evidências antes de tirar conclusões.')}
       <div class="compare-controls"><div class="person-pick"><label>Primeiro representante<select id="compare-a">${peopleOptions(state.a)}</select></label>${personFilter('compare-a')}</div><button class="swap-button" data-p="swap" aria-label="Inverter representantes">⇄</button><div class="person-pick"><label>Segundo representante<select id="compare-b">${peopleOptions(state.b)}</select></label>${personFilter('compare-b')}</div><div class="p-metric" role="group" aria-label="Comparação total ou por mês"><button data-p-metric="total" aria-pressed="${C.state.metric==='total'}">Total</button><button data-p-metric="mensal" aria-pressed="${C.state.metric==='mensal'}">Por mês</button></div></div>`;
     if(blocked.length)return head+`<div class="compare-blocked" role="note">${blocked.map(p=>`<p><strong>${esc(p.name)}</strong>: ${p.noExercise?`não tem exercício de mandato confirmado em ${C.state.year}, então não há gastos para comparar.`:esc(C.exclusionNote(p))}</p>`).join('')}<button class="p-link" data-action="profile" data-id="${blocked[0].id}">Abrir o perfil de ${esc(blocked[0].name.split(' ')[0])} →</button></div>`;
     return `${head}
-      <div class="comparison-board"><div class="compare-person">${C.avatar(a)}<div><p>${a.months} meses no recorte</p><h3>${esc(a.name)}</h3>${followButton(a.id,true)}</div><button data-action="evidence" data-id="${a.id}" data-kind="gastos" class="compare-total">${compact(av)} →</button></div><div class="comparison-center"><span class="vs">×</span>${cmp.equal?`<strong>${cmp.percent===null?money(0):'0%'}</strong><p>Valores iguais</p>`:cmp.percent===null?`<strong>${compact(cmp.diff)}</strong><p>${cmp.more?'a mais':'a menos'} para ${an} do que para ${bn}. ${bv>0?an:bn} tem valor ${bv===0?'zero':'negativo'} neste recorte, então não há base para uma porcentagem.</p>`:`<strong>${number(cmp.percent)}%</strong><p>${cmp.more?'a mais':'a menos'} para ${an} do que para ${bn}</p>`}${editorial&&a.months!==b.months&&C.state.metric!=='mensal'?`<p class="tenure-note">Meses no recorte diferentes (${a.months} × ${b.months}). Compare por mês.</p>`:''}<button data-p="compare-evidence">Como chegamos nisso? →</button></div><div class="compare-person second">${C.avatar(b)}<div><p>${b.months} meses no recorte</p><h3>${esc(b.name)}</h3>${followButton(b.id,true)}</div><button data-action="evidence" data-id="${b.id}" data-kind="gastos" class="compare-total">${compact(bv)} →</button></div></div>
+      <div class="comparison-board"><div class="compare-person">${C.avatar(a)}<div><p>${a.months} meses no recorte</p><h3>${esc(a.name)}</h3>${followButton(a.id,true)}</div><button data-action="evidence" data-id="${a.id}" data-kind="gastos" class="compare-total">${compact(av)} →</button></div>${comparisonCenter(a,b,av,bv)}<div class="compare-person second">${C.avatar(b)}<div><p>${b.months} meses no recorte</p><h3>${esc(b.name)}</h3>${followButton(b.id,true)}</div><button data-action="evidence" data-id="${b.id}" data-kind="gastos" class="compare-total">${compact(bv)} →</button></div></div>
       <div class="compare-breakdown">${(()=>{const cats=window.ClareiaData.categories,val=(p,cat)=>C.sum(C.cells(p).filter(r=>r.category===cat))/(C.state.metric==='mensal'?p.months:1),max=Math.max(1,...cats.flatMap(cat=>[Math.abs(val(a,cat)),Math.abs(val(b,cat))])),has=(p,cat)=>C.cells(p).some(r=>r.category===cat);return cats.filter(cat=>has(a,cat)||has(b,cat)).map(cat=>{const x=val(a,cat),y=val(b,cat);return `<div class="compare-category"><span>${compact(x)}</span><div class="left-bar"><i style="width:${Math.abs(x)/max*100}%"></i></div><b>${esc(lab(cat))}</b><div class="right-bar"><i style="width:${Math.abs(y)/max*100}%"></i></div><span>${compact(y)}</span></div>`;}).join('')})()}</div>${window.ClareiaData.billsApproved?`<div class="compare-projects">${(()=>{const pmax=Math.max(1,a.approved??0,b.approved??0),cell=p=>`<button data-action="evidence" data-id="${p.id}" data-kind="projetos"><b>${p.approved===null?C.pending:C.approvedText(p)}</b></button>`,bar=(p,side)=>`<div class="${side}-bar"><i style="width:${(p.approved??0)/pmax*100}%"></i></div>`;return `<div class="compare-category">${cell(a)}${bar(a,'left')}<b>Projetos aprovados <small>${C.billsPeriod()}</small></b>${bar(b,'right')}${cell(b)}</div>`;})()}<p>PL, PLP e PEC em que o deputado é proponente (autor) e que viraram norma jurídica. Mede produção legislativa e não tem relação com o valor gasto.</p></div>`:''}<div class="compare-foot"><p>${C.span()} · ${catText(C.state.category)} · ${C.state.metric==='mensal'?'média por mês no recorte':'total de despesas'}${a.months!==b.months?' · tempos em exercício diferentes':''}</p><button class="p-link" data-p="ask-comparison">Investigar esta comparação ${icon('arrow')}</button></div>${linkedExplorer()}`;
   }
   function directoryCards() {
@@ -474,6 +519,11 @@
   });
   document.addEventListener('click',e=>{
     const b=e.target.closest('[data-p-highlight],[data-p],[data-p-follow],[data-p-uf],[data-p-category],[data-p-supplier],[data-p-evidence-person],[data-p-drill],[data-p-month],[data-p-metric],[data-p-topic],[data-p-dossier],[data-p-event],[data-p-summary],[data-p-ask],[data-p-add-compare]');if(!b)return;
+    if(b.dataset.p==='compare-cycle'){
+      cycleComparisonReading();
+      if(comparisonHoverTimer!==undefined)startComparisonHover(b);
+      return;
+    }
     if(b.dataset.pHighlight===OTHERS){state.othersOpen=!state.othersOpen;state.highlightCategory=null;updateSpending();focusMatch(`[data-donut-slice][data-p-highlight="${OTHERS}"]`);previewDonut(null);return;}
     if(b.dataset.pHighlight){state.othersOpen=false;const slice=b.hasAttribute('data-donut-slice');state.highlightCategory=state.highlightCategory===b.dataset.pHighlight?null:b.dataset.pHighlight;updateSpending();focusMatch(`${slice?'[data-donut-slice]':'.donut-legend button'}[data-p-highlight="${CSS.escape(b.dataset.pHighlight)}"]`);previewDonut(null);return;}
     if(b.dataset.pEvidencePerson){personEvidence(b.dataset.pEvidencePerson);return;}
@@ -557,6 +607,14 @@
   // mousedown keeps the focus in the box until the choice is made.
   document.addEventListener('mousedown',e=>{const li=e.target.closest?.('.person-options [role=option]');if(!li)return;e.preventDefault();pickPerson($('#'+li.closest('.person-options').id.replace(/-options$/,'')+'-filter'),li.dataset.value);});
   document.addEventListener('focusout',e=>{const input=e.target.closest?.('.person-filter');if(!input)return;setTimeout(()=>{const list=$('#'+input.dataset.filter+'-options');if(list&&document.activeElement!==input){list.hidden=true;input.setAttribute('aria-expanded','false');}},120);});
+  document.addEventListener('pointerover',e=>{
+    const toggle=e.target.closest?.('.compare-reading-toggle');
+    if(e.pointerType==='mouse'&&toggle&&!toggle.contains(e.relatedTarget))startComparisonHover(toggle);
+  });
+  document.addEventListener('pointerout',e=>{
+    const toggle=e.target.closest?.('.compare-reading-toggle');
+    if(e.pointerType==='mouse'&&toggle&&!toggle.contains(e.relatedTarget))stopComparisonHover();
+  });
   document.addEventListener('input',e=>{
     if(e.target.classList.contains('person-filter')){filterPeople(e.target);return;}
     if(e.target.id==='supplier-search'){state.supplierQuery=e.target.value;state.supplierLimit=8;updateSpending();return;}
