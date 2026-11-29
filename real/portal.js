@@ -253,8 +253,42 @@
     return `${intro('06','O voto e seu contexto','Como decidiram?', 'O objeto da votação vem antes do placar. Veja a etapa, o texto em discussão e a participação de cada pessoa.',badge('Próxima etapa'))}<div class="empty-state real-pending"><b>Votações nominais ainda não foram coletadas.</b><p>A próxima etapa separa a votação do projeto da votação de requerimentos e destaques. Nenhum número aparece aqui antes de ser conferido com a fonte oficial.</p></div>`;
   }
 
+  let homePatrimony;
+  let jumpToPatrimony=location.hash==='#dimensoes';
+  function renderPatrimonyResult() {
+    const deputy=C.person(state.patrimonyDeputy);
+    const result=$('#patrimony-result');
+    if(deputy&&result)result.innerHTML=`${C.patrimonyDeclarations(homePatrimony,deputy.officialId)}<a class="outline-button" href="${esc(C.deputyPath(deputy))}" data-action="profile" data-id="${esc(deputy.id)}">Abrir perfil ${icon('arrow')}</a>`;
+  }
+  async function hydratePatrimonyPanel() {
+    const panel=$('#patrimony-panel');
+    if(!panel)return;
+    try{
+      const data=await C.loadPatrimony();
+      if(!panel.isConnected)return;
+      const people=[...C.all()].sort(byName);
+      const selected=C.person(state.patrimonyDeputy)??people.find(person=>data.deputies[person.officialId]?.some(row=>row.status==='declarado'))??people[0];
+      if(!selected)throw new Error();
+      state.patrimonyDeputy=selected.id;
+      homePatrimony=data;
+      panel.innerHTML=`<div class="person-pick"><label class="activity-person">Deputado<select id="patrimony-person">${people.map(person=>`<option value="${esc(person.id)}" ${person.id===selected.id?'selected':''}>${esc(person.name)}</option>`).join('')}</select></label>${personFilter('patrimony-person')}</div><div id="patrimony-result" aria-live="polite"></div>`;
+      renderPatrimonyResult();
+      if(jumpToPatrimony){
+        jumpToPatrimony=false;
+        void (document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>{
+          if(location.hash==='#dimensoes')$('#dimensoes')?.scrollIntoView({block:'start',behavior:'instant'});
+        }));
+      }
+    }catch{
+      if(panel.isConnected)panel.innerHTML='<p class="records-note">Declarações indisponíveis no momento.</p>';
+    }
+  }
   function moreSection() {
-    return `${intro('07','Conecte as peças','Um mandato tem muitas dimensões.','Trajetória, eleições e patrimônio declarado entram nas próximas etapas. Emendas individuais já aparecem no perfil de cada deputado e na aba Emendas.')}<div class="empty-state real-pending"><b>Eleições e patrimônio ainda não foram coletados.</b><p>Essas camadas dependem de outras fontes oficiais (TSE). Nenhum número aparece aqui antes de ser conferido com a fonte oficial. Para emendas individuais, consulte o perfil do deputado ou a aba Emendas no ranking.</p></div>`;
+    if(window.ClareiaData.patrimonyVersion){
+      queueMicrotask(hydratePatrimonyPanel);
+      return `${intro('07','Dados do TSE','Patrimônio declarado ao TSE','Consulte os valores informados nas candidaturas a deputado federal, em reais da época.')}<div class="patrimony-panel" id="patrimony-panel"><p class="records-note" role="status">Carregando declarações…</p></div>`;
+    }
+    return `${intro('07','Conecte as peças','Um mandato tem muitas dimensões.','Trajetória, eleições e patrimônio declarado entram nas próximas etapas. Emendas individuais já aparecem no perfil de cada deputado e na aba Emendas.')}<div class="empty-state real-pending"><b>Eleições e patrimônio ainda não foram coletados.</b><p>Essas camadas dependem de outras fontes oficiais. Os dados passam por conferência antes de aparecerem no Clareia.</p></div>`;
   }
 
   function events(id) { const p=C.person(id); return [
@@ -413,7 +447,10 @@
   }
 
 
-  function dossier() { C.showDialog('Ainda não coletado','<p>Eleições e patrimônio ainda não foram coletados e conferidos. Emendas individuais estão disponíveis no perfil de cada deputado e na aba Emendas.</p>'); }
+  function dossier() {
+    const coverage=window.ClareiaData.patrimonyVersion?'Os resultados eleitorais ficam para outra etapa. O patrimônio declarado ao TSE aparece no perfil do deputado.':'Eleições e patrimônio ainda não foram coletados e conferidos.';
+    C.showDialog('Cobertura',`<p>${coverage} Emendas individuais estão disponíveis no perfil de cada deputado e na aba Emendas.</p>`);
+  }
 
   function summary(key) {
     if(key==='expenses'||key==='records'){expenseEvidence(undefined,undefined,12);return;}
@@ -484,7 +521,7 @@
       case 'brief':brief();break;
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
       case 'top':window.scrollTo({top:0,behavior:state.motion?'smooth':'instant'});break;
-      case 'coverage':C.showDialog('Cobertura desta versão',`<div class="text-content"><h3>O que esta versão cobre.</h3><p>${C.all().length} deputados, ${C.span()}, despesas da cota parlamentar com dados oficiais da Câmara. Emendas individuais com ligação revisada de autoria (Portal da Transparência/CGU) ficam no perfil do deputado e na aba Emendas.</p><p>${window.ClareiaData.billsApproved||window.ClareiaData.votesApproved?`${[window.ClareiaData.billsApproved?'':'Projetos',window.ClareiaData.votesApproved?'':'Votações','Eleições e patrimônio'].filter(Boolean).join(', ')} ainda não foram coletados nesta versão.`:'Projetos, votações, eleições e patrimônio ainda não foram coletados; as seções aparecem com o aviso “ainda não coletado”.'}</p><p>A busca usa regras locais, sem IA conectada. Favoritos ficam só neste navegador.</p></div>`);break;
+      case 'coverage':C.showDialog('Cobertura desta versão',`<div class="text-content"><h3>O que esta versão cobre.</h3><p>${C.all().length} deputados, ${C.span()}, despesas da cota parlamentar com dados oficiais da Câmara. Emendas individuais com ligação revisada de autoria (Portal da Transparência/CGU) ficam no perfil do deputado e na aba Emendas.</p><p>${window.ClareiaData.billsApproved||window.ClareiaData.votesApproved?`${[window.ClareiaData.billsApproved?'':'Projetos',window.ClareiaData.votesApproved?'':'Votações',window.ClareiaData.patrimonyVersion?'Resultados eleitorais':'Eleições e patrimônio'].filter(Boolean).join(', ')} ainda não foram coletados nesta versão.`:window.ClareiaData.patrimonyVersion?'Projetos, votações nominais e resultados eleitorais ainda não foram coletados.':'Projetos, votações, eleições e patrimônio ainda não foram coletados.'}</p>${window.ClareiaData.patrimonyVersion?'<p>Patrimônio declarado nas candidaturas, com dados oficiais do TSE, fica no perfil do deputado.</p>':''}<p>A busca usa regras locais, sem IA conectada. Favoritos ficam só neste navegador.</p></div>`);break;
       case 'reset-saved':state.favorites.clear();save('clareia-favorites',[]);updateAll();updateFollowCount();C.toast('Favoritos locais apagados.');break;
     }
   });
@@ -535,6 +572,7 @@
     if(id==='map-select'){state.mapUF=val||null;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch('#map-select');}
     if(id==='activity-bills'||id==='activity-votes'){state.activity=val;activityShown=null;for(const list of Object.values(listState)){list.limit=LIST_STEP;list.query='';}document.querySelectorAll('#activity-bills,#activity-votes').forEach(select=>{select.value=val;});document.querySelectorAll('#bills-list,#votes-list').forEach(el=>el.setAttribute('aria-busy','true'));hydrateActivity();return;}
     if(id==='compare-a'||id==='compare-b'){const k=id==='compare-a'?'a':'b',other=k==='a'?'b':'a';if(state[other]===val)state[other]=state[k];state[k]=val;renderPart('comparacao',comparison);focusMatch('#'+id);if(editorial&&id==='compare-a'){state.voter=val;state.timeline=val;renderPart('votacoes',voteSection);renderPart('acompanhar',following);watchMotion();focusMatch('#compare-a');}}
+    if(id==='patrimony-person'){state.patrimonyDeputy=val;renderPatrimonyResult();return;}
     if(id==='timeline-person'){state.timeline=val;renderPart('acompanhar',following);watchMotion();focusMatch('#timeline-person');}
     if(id==='roster-uf'||id==='roster-party'){state[id==='roster-uf'?'rosterUF':'rosterParty']=val;renderPart('directory-grid',directoryCards);}
   });

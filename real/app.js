@@ -1305,22 +1305,66 @@
     if (!D.provisional?.length) return '';
     return `<section class="detail-section provisional-section"><h3>Meses provisórios</h3><ul class="provisional-list">${D.provisional.map(i => `<li><strong>${months[i]}</strong>: provisório</li>`).join('')}</ul><p class="context">${escape(D.provisionalNote)}.</p></section>`;
   }
+  let patrimonyPromise;
+  function patrimonySection() {
+    return D.patrimonyVersion ? '<section class="detail-section" id="profile-patrimony"><h3>Patrimônio declarado ao TSE</h3><p class="records-note" role="status">Carregando…</p></section>' : '';
+  }
+  function loadPatrimony() {
+    patrimonyPromise ??= fetch(`${D.sharedBase}/patrimonio.json`).then(async response => {
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (data.schema !== 'clareia.patrimonio-site.v1' || data.version !== D.patrimonyVersion || !Array.isArray(data.elections) || !data.elections.length || !isPlainObj(data.deputies)) throw new Error();
+      return data;
+    }).catch(error => { patrimonyPromise = null; throw error; });
+    return patrimonyPromise;
+  }
+  function patrimonyDeclarations(data, officialId) {
+    const rows = data.deputies[officialId] ?? [];
+    const missing = {
+      'sem-bens-publicados': 'Candidatura localizada, sem bens publicados nessa captura.',
+      retido: 'Declaração em revisão.',
+    };
+    const linkedYears = new Map(rows.map(row => [row.year, row]));
+    const linked = [], unlinked = [];
+    for (const {year, declared, deputies, source} of data.elections) {
+      if (!Number.isInteger(year) || year < 2006 || year > 9999 || source !== `https://dadosabertos.tse.jus.br/dataset/candidatos-${year}` || !Number.isSafeInteger(declared) || !Number.isSafeInteger(deputies)) throw new Error();
+      const row = linkedYears.get(year);
+      const detail = row?.status === 'declarado' && Number.isSafeInteger(row.totalCents) && row.totalCents >= 0 && Number.isSafeInteger(row.items) && row.items > 0
+        ? `<strong>${money(row.totalCents)}</strong><span>${number(row.items)} ${row.items === 1 ? 'bem declarado' : 'bens declarados'}</span>`
+        : escape(missing[row?.status] ?? 'Sem candidatura vinculada com segurança.');
+      (row ? linked : unlinked).push(`<div><dt>Eleição de ${year}</dt><dd class="patrimony-value">${detail}</dd><dd class="context"><a href="${escape(source)}" target="_blank" rel="noopener noreferrer">Fonte TSE ↗︎</a> · ${number(declared)} de ${number(deputies)} deputados com total disponível nesta versão</dd></div>`);
+    }
+    const visible = linked.length ? `<dl class="patrimony-list">${linked.join('')}</dl>` : '<p class="records-note">Sem candidatura vinculada com segurança nas eleições deste recorte.</p>';
+    const hidden = unlinked.length ? `<details class="patrimony-unlinked"><summary>${number(unlinked.length)} ${unlinked.length === 1 ? 'eleição sem vínculo confirmado' : 'eleições sem vínculo confirmado'}</summary><dl class="patrimony-list">${unlinked.join('')}</dl></details>` : '';
+    return `${visible}${hidden}<p class="context">Fonte consultada em ${escape(date(data.collectedAt))} (Brasília).</p>`;
+  }
+  async function hydratePatrimony(officialId) {
+    const slot = $('#profile-patrimony');
+    if (!slot) return;
+    try {
+      const data = await loadPatrimony();
+      if (slot.isConnected) slot.innerHTML = `<h3>Patrimônio declarado ao TSE</h3><p class="context">Valores informados nas candidaturas a deputado federal, em reais da época.</p>${patrimonyDeclarations(data, officialId)}`;
+    } catch {
+      if (slot.isConnected) slot.innerHTML = '<h3>Patrimônio declarado ao TSE</h3><p class="records-note">Declarações indisponíveis no momento.</p>';
+    }
+  }
   function profile(id, { focusAmendments = false } = {}) {
     const p = person(id), peer = comparable(p) ? byTotal().find(other => other.id !== id) : null;
     const route = { url: withYear(deputyPath(p)), title: `${p.name} — Clareia` };
     const run = ++amendmentsProfileRun;
-    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p)}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button></div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : ''}<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button><button class="share-button" data-action="copy-link" data-id="${id}">Compartilhar</button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}${safeUrl(p.sourceUrl) ? `<a class="outline-button" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ↗︎</a>` : ''}</div>${sourceNote()}`, true, route);
+    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p)}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button></div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : ''}<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button><button class="share-button" data-action="copy-link" data-id="${id}">Compartilhar</button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}${safeUrl(p.sourceUrl) ? `<a class="outline-button" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ↗︎</a>` : ''}</div>${sourceNote()}`, true, route);
     if (!navigating && dialogView) {
       dialogView.render = () => profile(id, { focusAmendments });
       if (session?.views[session.d]) session.views[session.d].render = dialogView.render;
     }
     if (focusAmendments) $('#profile-amendments')?.scrollIntoView?.({ block: 'start' });
     hydrateProfileAmendments(p, run);
+    void hydratePatrimony(p.officialId);
   }
   function methodologyBody() {
     const v = index.validation, audit = index.audit, P = window.ClareiaPages;
     const auditLine = audit ? ` Releitura independente do arquivo anual: <b>${audit.status === 'passed' ? 'sem divergências' : 'divergência encontrada'}</b> (${number(audit.selected)} linhas, ${audit.groupsCompared !== undefined ? `${number(audit.groupsCompared)} grupos pessoa/mês/categoria` : `${number(audit.competences)} competências deputado/mês`}, ${date(audit.checkedAt)}).` : '';
-    return `${P.pages.metodologia.somamos(union())}${P.pages.metodologia.conferimos(auditLine)}${P.pages.metodologia.senado}${window.ClareiaData.billsApproved ? `<h3>Projetos aprovados</h3><p>Contamos PL, PLP e PEC apresentados em ${billsPeriod()} em que o deputado aparece como proponente na lista de autores da Câmara e cuja norma (lei ordinária, lei complementar ou emenda constitucional) foi identificada no despacho oficial. Coautoria não conta. Projetos com a situação 'Transformado em Norma Jurídica' sem norma identificável, ou retidos para revisão, ficam fora, e por isso a contagem pode ficar abaixo do total real. Deputados sem proposições coletadas não entram no ranking.</p>` : ''}${ceilingMethod()}${P.pages.metodologia.anos(D.years, D.defaultYear)}${P.pages.metodologia.naoConcluimos}<h3>Limites desta versão</h3><ul>${v.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul>${P.pages.metodologia.privacidade}<h3>Versão</h3><dl class="trace"><dt>Identificador</dt><dd><code class="hash" tabindex="0" title="${escape(index.snapshotId)}">${escape(index.snapshotId)}</code></dd><dt>Métrica</dt><dd><code>${escape(index.metric)}</code></dd><dt>Coleta</dt><dd>${date(index.collectedAt)} (Brasília)</dd><dt>Publicação</dt><dd>${date(index.publishedAt)} (Brasília)</dd></dl><p><a href="https://dadosabertos.camara.leg.br/howtouse/2023-12-26-dados-ceap.html" target="_blank" rel="noopener noreferrer">Dicionário oficial da CEAP ↗︎</a> · <a href="https://dadosabertos.camara.leg.br/swagger/api.html" target="_blank" rel="noopener noreferrer">Documentação da API ↗︎</a></p>`;
+    return `${P.pages.metodologia.somamos(union())}${P.pages.metodologia.conferimos(auditLine)}${P.pages.metodologia.senado}${window.ClareiaData.billsApproved ? `<h3>Projetos aprovados</h3><p>Contamos PL, PLP e PEC apresentados em ${billsPeriod()} em que o deputado aparece como proponente na lista de autores da Câmara e cuja norma (lei ordinária, lei complementar ou emenda constitucional) foi identificada no despacho oficial. Coautoria não conta. Projetos com a situação 'Transformado em Norma Jurídica' sem norma identificável, ou retidos para revisão, ficam fora, e por isso a contagem pode ficar abaixo do total real. Deputados sem proposições coletadas não entram no ranking.</p>` : ''}${D.patrimonyVersion ? P.pages.metodologia.patrimonio : ''}${ceilingMethod()}${P.pages.metodologia.anos(D.years, D.defaultYear)}${P.pages.metodologia.naoConcluimos}<h3>Limites desta versão</h3><ul>${v.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul>${P.pages.metodologia.privacidade}<h3>Versão</h3><dl class="trace"><dt>Identificador</dt><dd><code class="hash" tabindex="0" title="${escape(index.snapshotId)}">${escape(index.snapshotId)}</code></dd><dt>Métrica</dt><dd><code>${escape(index.metric)}</code></dd><dt>Coleta</dt><dd>${date(index.collectedAt)} (Brasília)</dd><dt>Publicação</dt><dd>${date(index.publishedAt)} (Brasília)</dd></dl><p><a href="https://dadosabertos.camara.leg.br/howtouse/2023-12-26-dados-ceap.html" target="_blank" rel="noopener noreferrer">Dicionário oficial da CEAP ↗︎</a> · <a href="https://dadosabertos.camara.leg.br/swagger/api.html" target="_blank" rel="noopener noreferrer">Documentação da API ↗︎</a></p>`;
   }
   function auditTiles() {
     const a = index.audit;
@@ -1530,7 +1574,7 @@
   markTab(false);
   scopeChip();
   document.fonts?.ready.then(() => markTab(false));
-  window.Clareia = { yearSelector, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, voteTitle, voteResult, day, isSafeVoteId,
+  window.Clareia = { yearSelector, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadPatrimony, patrimonyDeclarations, loadVotesIndex, voteTitle, voteResult, day, isSafeVoteId,
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));

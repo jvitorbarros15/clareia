@@ -19,6 +19,7 @@ import {AMENDMENT_LINKS_FILE,assertApprovable,auditAmendmentsVersion,buildAmendm
 import {auditSenatorsVersion,buildSenatorsVersion,reobserveSenatorsVersion,senatorsSummary,storeSenatorsVersion} from '../src/senado-publication.ts';
 import type {SenatorsYearRun} from '../src/senado-publication.ts';
 import {auditVotesVersion,buildVotesVersion,storeVotesVersion} from '../src/votes-publication.ts';
+import {buildPatrimonyPublication} from '../src/patrimony.ts';
 
 delete process.env.TEST_DATABASE_URL;
 const args=process.argv.slice(2),value=(name:string)=>{const i=args.indexOf(name);return i<0?'':args[i+1]??'';};
@@ -43,6 +44,7 @@ const bills=await Promise.all(config.billsRuns.map(async run=>({report:await loa
 const social=config.socialRun?(await load('social',config.socialRun,'social.json')).people:undefined;
 const votes=await Promise.all(config.votesRuns.map(async run=>({report:await load('votes',run,'votes.json'),ballots:await load('votes',run,'ballots.json'),audit:await load('votes',run,'audit.json')})));
 const amendmentsInput=config.amendmentsRun?{report:await load('amendments',config.amendmentsRun,'amendments.json'),audit:await load('amendments',config.amendmentsRun,'audit.json')}:null;
+const patrimonyInput=config.patrimonyRun?{report:await load('patrimony',config.patrimonyRun,'patrimony.json'),audit:await load('patrimony',config.patrimonyRun,'audit.json')}:undefined;
 const senatorsProfiles=config.senators?.profilesRun?await load('senado-profiles',config.senators.profilesRun,'profiles.json'):undefined;
 const senatorsRuns:SenatorsYearRun[]|null=config.senators?await Promise.all(Object.keys(config.senators.years).map(Number).sort((a,b)=>a-b).map(async year=>{const run=config.senators!.years[year];return {year,parsed:await load('senado-ceaps',run,'parsed.json'),audit:await load('senado-ceaps',run,'audit.json'),coverage:await load('senado-ceaps',run,'coverage.json'),...senatorsProfiles!==undefined?{profiles:senatorsProfiles}:{}};})):null;
 const baseAudits=[...[...sources.values()].flatMap(s=>[s.temporalAudit,s.crosscheckAudit]),...[...lotsOf.values()].flat().map(l=>l.audit),...bills.map(b=>b.audit),...votes.map(v=>v.audit)];
@@ -65,6 +67,7 @@ const versions=years.map(year=>{
   assertYearVersion(year,expenses,source.coverage!,lots[0].input.proposal);
   return {year,lots,expenses};
 });
+const patrimony=patrimonyInput?buildPatrimonyPublication(patrimonyInput.report,patrimonyInput.audit,versions.flatMap(v=>v.expenses.scope.ids)):null;
 // The default year is published last so the active pointer ends on it; every other year is still named explicitly to the build.
 const ordered=[...versions.filter(v=>v.year!==config.defaultYear),...versions.filter(v=>v.year===config.defaultYear)],{expenses}=ordered[ordered.length-1];
 const defaultPair=coverageOf(config,config.defaultYear),defaultSource=sources.get(`${defaultPair.historyRun}|${defaultPair.legacyRun}`)!,defaultCoverage=defaultSource.coverage!;
@@ -73,7 +76,7 @@ const ceilingOf=new Map<number,ReturnType<typeof buildSiteCeiling>|null>();
 for(const {year} of versions){const run=config.ceilingRuns[year];ceilingOf.set(year,run?buildSiteCeiling(await load('cota-ceiling',run,`cota-ceiling-${year}.json`),await load('cota-ceiling',run,'audit.json'),year):null);}
 const ceiling=ceilingOf.get(expenses.scope.year)!;
 const summary={expenses:expenses.id,people:expenses.scope.ids.length,records:expenses.records.length,totalCents:expenses.validation.totalCents,coverage:defaultCoverage.id,bills:billsVersion.id,votes:votesVersion.id,...amendmentsVersion?{amendments:amendmentsVersion.id,amendmentRows:amendmentsVersion.rows.length}:{},...senatorsVersion?{senators:senatorsSummary(senatorsVersion)}:{},ceiling:ceiling?ceiling.reportSha256:null,years:versions.map(v=>({year:v.year,expenses:v.expenses.id,records:v.expenses.records.length,totalCents:v.expenses.validation.totalCents}))};
-if(dryRun){console.log(JSON.stringify({...summary,built:false}));process.exit(0);}
+if(dryRun){console.log(JSON.stringify({...summary,...patrimony?{patrimony:patrimony.elections}:{},built:false}));process.exit(0);}
 await fs.access(portraits).catch(()=>{throw new Error(`Pasta de retratos ausente: ${portraits}`);});
 const db=await openDB(true);
 try{
@@ -109,7 +112,7 @@ try{
   if(amendmentsVersion)expected.push(['emendas',amendmentsVersion.id]);
   if(senatorsVersion)expected.push(['senadores',senatorsVersion.id]);
   for(const [domain,id] of expected)if((await activePublication(db,domain))?.id!==id)throw new Error(`Versão de ${domain} não ficou ativa`);
-  const {years:yearResults,...built}=await buildSite(db,out,portraits,siteOptions,{defaultYear:config.defaultYear,years:versions.map(v=>({year:v.year,publicationId:v.expenses.id,ceiling:ceilingOf.get(v.year)!})),social,...amendmentsVersion?{amendments:{publicationId:amendmentsVersion.id}}:{},...senatorsVersion?{senators:{publicationId:senatorsVersion.id}}:{}}),allIds=[...new Set(versions.flatMap(v=>v.expenses.scope.ids))],have=await Promise.all(allIds.map(id=>fs.access(path.join(portraits,`${id}.jpg`)).then(()=>true,()=>false))),noPortrait=have.filter(h=>!h).length;
+const {years:yearResults,...built}=await buildSite(db,out,portraits,siteOptions,{defaultYear:config.defaultYear,years:versions.map(v=>({year:v.year,publicationId:v.expenses.id,ceiling:ceilingOf.get(v.year)!})),social,patrimony:patrimonyInput,...amendmentsVersion?{amendments:{publicationId:amendmentsVersion.id}}:{},...senatorsVersion?{senators:{publicationId:senatorsVersion.id}}:{}}),allIds=[...new Set(versions.flatMap(v=>v.expenses.scope.ids))],have=await Promise.all(allIds.map(id=>fs.access(path.join(portraits,`${id}.jpg`)).then(()=>true,()=>false))),noPortrait=have.filter(h=>!h).length;
   const {review,partyReview,names}=yearResults.find(r=>r.year===config.defaultYear)!;
   await writeReview(built.publicationId,review,names,partyReview);await writeSignReview(built.publicationId,signReviewItems(expenses.records,expenses.people));
   // A non-default year's lists carry the year in the file name so they never overwrite the default year's.

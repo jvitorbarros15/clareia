@@ -25,6 +25,7 @@ import {generateShareImages} from './share-images.ts';
 import {assertVotesMatchVersion,readBallots,readVotes} from './votes-publication.ts';
 import {buildPartyVotes,selectKeyVotes} from './party-votes.ts';
 import {readAmendmentRows} from './amendments-publication.ts';
+import {buildPatrimonyPublication} from './patrimony.ts';
 import type {AmendmentRow,AmendmentsVersion} from './amendments-publication.ts';
 import type {SiteCeiling} from './ceiling-site.ts';
 import {fileEntry,monthlyTables,quirkCounts,zipOf} from './open-data.ts';
@@ -69,7 +70,7 @@ async function versionAssets(outDir:string):Promise<void>{
   await tagged('data.js',['app.js','portal.js']);
   for(const page of ['index.html','404.html'])await tagged(page,['view.js','pages.js','data.js','analytics.js','app.js','portal.js','styles.css']);
 }
-export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null}[];social?:Record<string,unknown>;amendments?:{publicationId:string};senators?:{publicationId:string}};
+export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
 export type YearResult={year:number;review:ReviewItem[];names:ReviewNames;partyReview:ReviewItem[]};
 // A year is built only from the exact version the caller names, and only if its own audit passed; the active pointer is never consulted for it.
 async function approvedPublication(db:DB,id:string,year:number):Promise<Publication>{
@@ -103,6 +104,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   if(votesVersion)await assertVotesMatchVersion(db,votesVersion.id);
   // People, portraits and activity are not per year: a deputy who appears in any year gets them once.
   const allIds=[...new Set(entries.flatMap(e=>pubs.get(e.year)!.scope.ids))];
+  const patrimony=sitePlan.patrimony?buildPatrimonyPublication(sitePlan.patrimony.report,sitePlan.patrimony.audit,allIds):null;
+  if(patrimony)domains.patrimonio={version:patrimony.version,coverage:patrimony.elections,collectedAt:patrimony.collectedAt,publishedAt:patrimony.checkedAt};
   const billList=billsVersion?await readBills(db,billsVersion.id):[],voteList=new Map((votesVersion?await readVotes(db,votesVersion.id):[]).map(v=>[v.id,v]));
   const ballotsOf=new Map<number,Awaited<ReturnType<typeof readBallots>>>(),voteTotals=new Map<number,Record<string,number>>(),votesHeld=new Map<number,number>();
   if(votesVersion)for(const id of allIds){const all=await readBallots(db,votesVersion.id,id),own=all.filter(b=>!voteList.get(b[0])?.issues.length),t:Record<string,number>={};votesHeld.set(id,all.length-own.length);for(const b of own)t[b[2]]=(t[b[2]]??0)+1;ballotsOf.set(id,own);voteTotals.set(id,t);}
@@ -124,6 +127,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   }
   await fs.rm(outDir,{recursive:true,force:true});
   await fs.mkdir(path.join(data,'portraits'),{recursive:true});
+  if(patrimony)await fs.writeFile(path.join(data,'patrimonio.json'),JSON.stringify(patrimony));
   const supplierNames=await readSupplierNames();
   const results:YearResult[]=[],manifestYears:{year:number;months:number[];partial:boolean;collectedAt:string;expenses:string;totalCents:number;records:number}[]=[];
   const built=new Map<number,{summary:ReturnType<typeof buildSiteSummary>;suppliers:ReturnType<typeof buildSupplierSummary>}>();

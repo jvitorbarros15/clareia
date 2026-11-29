@@ -1100,6 +1100,20 @@ a.bar-row{text-decoration:none;color:inherit}
   body[data-model=editorial] .editorial-rank .tabs button{padding-inline:2px}
   body[data-model=editorial] .editorial-rank .tabs button:first-child{padding-left:0}
 }
+.detail-dialog .patrimony-list{display:block;margin:12px 0}
+.patrimony-list>div{padding:12px 0;border-bottom:1px solid var(--line)}
+.patrimony-list dt{font-size:13px;font-weight:700}
+.patrimony-list dd{margin:4px 0 0}
+.patrimony-value{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.patrimony-value strong{font-size:20px;font-variant-numeric:tabular-nums}
+.patrimony-value span{font-size:13px;color:var(--muted)}
+.patrimony-unlinked{margin:12px 0}
+.patrimony-unlinked summary{font-size:13px;cursor:pointer}
+.patrimony-panel{padding:clamp(16px,3vw,26px);border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.patrimony-panel .patrimony-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
+.patrimony-panel .patrimony-list>div{padding:14px;border:1px solid var(--line);border-radius:6px;background:var(--soft)}
+.patrimony-panel a.outline-button{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:12px;text-decoration:none}
+@media(max-width:600px){.patrimony-panel .patrimony-list{grid-template-columns:minmax(0,1fr)}}
 .key-vote-home{margin:32px 0 0;padding:24px;border:1px solid var(--line);border-top:2px solid var(--ink);background:var(--soft)}
 .key-vote-home-inner{min-width:0}
 .key-vote-title{font:500 clamp(22px,2.4vw,30px)/1.2 var(--serif);color:var(--ink);margin:0 0 8px;overflow-wrap:anywhere}
