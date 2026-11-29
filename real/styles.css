@@ -762,6 +762,40 @@ body[data-model=editorial] .linked-chart-body:not(.is-year)::before{display:none
   body[data-model=editorial] .compare-category>span:last-child{grid-area:rval;text-align:right;font-size:13px}
 }
 
+body[data-model=editorial] #comparacao{
+  --compare-tracks:90px minmax(0,1fr) 110px minmax(0,1fr) 90px;
+  --compare-column-gap:12px;
+}
+body[data-model=editorial] #comparacao :is(.compare-controls,.comparison-board,.compare-category){
+  display:grid;grid-template-columns:var(--compare-tracks);column-gap:var(--compare-column-gap);
+}
+body[data-model=editorial] #comparacao .compare-controls :is(select,.person-filter){min-height:48px}
+body[data-model=editorial] #comparacao .compare-controls>.person-pick:has(#compare-a),
+body[data-model=editorial] #comparacao .compare-person:not(.second){grid-column:2;grid-row:1}
+body[data-model=editorial] #comparacao .compare-controls>.person-pick:has(#compare-b),
+body[data-model=editorial] #comparacao .compare-person.second{grid-column:4;grid-row:1}
+body[data-model=editorial] #comparacao .swap-button{grid-column:3;grid-row:1;justify-self:center;margin-top:0}
+body[data-model=editorial] #comparacao .compare-controls .p-metric{grid-column:1/-1;grid-row:2;justify-self:end}
+body[data-model=editorial] #comparacao .comparison-board{border:0;box-shadow:inset 0 0 0 1px var(--line);padding-inline:0}
+body[data-model=editorial] #comparacao .comparison-center{grid-column:3;grid-row:1;min-width:0;overflow-wrap:anywhere}
+body[data-model=editorial] #comparacao .comparison-center button{text-align:center}
+body[data-model=editorial] #comparacao .compare-person{
+  display:grid;grid-template-columns:auto minmax(0,max-content);justify-content:center;align-items:start;min-width:0;margin-top:10px;
+}
+body[data-model=editorial] #comparacao .compare-person h3{overflow-wrap:anywhere}
+body[data-model=editorial] #comparacao .compare-total{justify-self:center;text-align:center}
+@media(max-width:600px){
+  body[data-model=editorial] #comparacao{--compare-tracks:repeat(2,minmax(0,1fr))}
+  body[data-model=editorial] #comparacao .compare-controls>.person-pick:has(#compare-a),
+  body[data-model=editorial] #comparacao .compare-person:not(.second){grid-column:1}
+  body[data-model=editorial] #comparacao .compare-controls>.person-pick:has(#compare-b),
+  body[data-model=editorial] #comparacao .compare-person.second{grid-column:2}
+  body[data-model=editorial] #comparacao .swap-button{grid-column:1;grid-row:2;justify-self:start}
+  body[data-model=editorial] #comparacao .compare-controls .p-metric{grid-column:2}
+  body[data-model=editorial] #comparacao .comparison-center{grid-column:1/-1;grid-row:2}
+  body[data-model=editorial] #comparacao .compare-person{grid-template-columns:minmax(0,1fr);justify-content:stretch}
+}
+
 .dock-filter{margin-left:auto;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:13px;font-weight:600;flex:none}
 .dock-filter[hidden]{display:none}
 

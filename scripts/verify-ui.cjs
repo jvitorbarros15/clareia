@@ -490,6 +490,32 @@ check('comparison keeps the two people side by side on mobile', async () => {
   await page.close();
 });
 
+check('comparison aligns the representative pickers and profiles with their bars', async () => {
+  for (const width of [1440, 760, 390]) {
+    const page = await at(width);
+    try {
+      const centers = await page.locator('#comparacao').evaluate(section => {
+        const center = node => {
+          const rect = node.getBoundingClientRect();
+          return rect.left + rect.width / 2;
+        };
+        const pickers = [...section.querySelectorAll('.compare-controls > .person-pick')].map(center);
+        const profiles = [...section.querySelectorAll('.comparison-board .compare-person')].map(center);
+        const tracks = [...section.querySelectorAll('.compare-category')].map(row =>
+          ['.left-bar', '.right-bar'].map(selector => center(row.querySelector(selector))));
+        return {pickers, profiles, tracks};
+      });
+      assert.ok(centers.tracks.length, `comparison renders bars at ${width}`);
+      for (const row of centers.tracks) {
+        for (const [side, center] of row.entries()) {
+          assert.ok(Math.abs(centers.pickers[side] - center) <= 1, `picker follows bar ${side} at ${width}`);
+          assert.ok(Math.abs(centers.profiles[side] - center) <= 1, `profile follows bar ${side} at ${width}`);
+        }
+      }
+    } finally { await page.close(); }
+  }
+});
+
 const searchFor = async (page, q) => { await page.locator('#query').fill(q); await page.locator('#query').press('Enter'); await page.waitForTimeout(400); };
 
 check('search filter is visible', async () => {
