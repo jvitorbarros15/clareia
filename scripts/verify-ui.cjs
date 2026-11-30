@@ -3250,6 +3250,29 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
   } finally { await home404.close(); }
 });
 
+check('patrimony: held and no-assets declarations show no amount in the profile', async () => {
+  const manifest = await (await fetch(`${base}/manifest.json`)).json();
+  needCase(Boolean(manifest.domains?.patrimonio), 'the built site has no patrimonio.json published');
+  const index = await (await fetch(`${base}/${manifest.base}/index.json`)).json(), data = await (await fetch(`${base}/${manifest.base}/patrimonio.json`)).json();
+  const texts = { retido: 'Declaração em revisão.', 'sem-bens-publicados': 'Candidatura localizada, sem bens publicados nessa captura.' };
+  const people = new Set(Object.keys(texts).map(status => index.people.find(p => data.deputies[p.id]?.some(row => row.status === status))).filter(Boolean));
+  needCase(people.size > 0, 'the published patrimony has no held or no-assets declaration');
+  for (const p of people) {
+    const slug = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''), page = await at(1440, { search: `deputado/${p.id}-${slug}` });
+    await page.waitForSelector('#profile-patrimony .patrimony-list');
+    // textContent, not innerText: the elections without a link sit in a closed <details>.
+    const shown = await page.locator('#profile-patrimony .patrimony-list > div').evaluateAll(rows => rows.map(row => ({ year: Number(row.querySelector('dt').textContent.replace(/\D/g, '')), value: row.querySelector('.patrimony-value').textContent.trim(), text: row.textContent })));
+    assert.deepEqual(shown.map(row => row.year).sort(), data.elections.map(e => e.year).sort(), `one row per election for deputy ${p.id}`);
+    const declared = new Map(data.deputies[p.id].map(row => [row.year, row.status]));
+    for (const { year, value, text } of shown) {
+      if (declared.get(year) === 'declarado') { assert.match(value, /R\$/, `${year} shows the declared total`); continue; }
+      assert.equal(value, texts[declared.get(year)] ?? 'Sem candidatura vinculada com segurança.', `${year} for deputy ${p.id}`);
+      assert.doesNotMatch(text, /R\$/, `${year} for deputy ${p.id} shows no amount`);
+    }
+    await page.close();
+  }
+});
+
 (async () => {
   browser = await chromium.launch({ headless: true });
   let failed = 0, ran = 0, skipped = 0;
