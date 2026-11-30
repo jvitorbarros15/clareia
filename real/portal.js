@@ -297,8 +297,11 @@
       <div class="key-vote-actions"><a class="outline-button" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido ${icon('arrow')}</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div>
     </div>`;
     box.hidden = C.state.house === 'senado';
-    if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'});
-    void C.mountVotePoll(box.querySelector('.visitor-poll'), v.id);
+    // Content above the card (images, the poll) can still shift the page, so the anchor is scrolled again once it settles.
+    const anchor = () => { if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'}); };
+    anchor();
+    if (document.readyState !== 'complete') addEventListener('load', anchor, {once:true});
+    void Promise.resolve(C.mountVotePoll(box.querySelector('.visitor-poll'), v.id)).finally(anchor);
   }
   function hydrateKeyVote() {
     C.loadVotesIndex().then(data => {
