@@ -996,7 +996,7 @@
     showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido — Clareia' });
   }
   // Public Turnstile site key. While it is empty nobody can vote: the poll only shows a vote already cast.
-  const TURNSTILE_SITE_KEY = '';
+  const TURNSTILE_SITE_KEY = '0x4AAAAAAGZ3cjte1awX3XCn';
   const votePollMarkup = placement => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" hidden>
     <div class="visitor-poll-heading">
       <h3 id="visitor-poll-title-${placement}">Como os visitantes do Clareia votaram</h3>
