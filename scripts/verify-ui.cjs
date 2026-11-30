@@ -3102,8 +3102,18 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       });
     }
   };
-  const routeVotes = async page => {
+  const routeVotes = async (page, { siteKey = 'test-key', voted = false } = {}) => {
     await routeShell(page);
+    // app.js may be published without a Turnstile site key, which leaves the poll read-only: the checks vote with a test key and a stand-in widget.
+    await page.route(/\/app\.js(\?|$)/, async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(/TURNSTILE_SITE_KEY = '[^']*'/, `TURNSTILE_SITE_KEY = '${siteKey}'`) });
+    });
+    page.turnstileLoads = 0;
+    await page.route('https://challenges.cloudflare.com/**', route => {
+      page.turnstileLoads++;
+      return route.fulfill({ contentType: 'text/javascript', body: `window.turnstile = { render(host, options) { host.textContent = options.sitekey; setTimeout(() => options.callback('turnstile-ok')); return host; }, remove(host) { host.textContent = ''; } };` });
+    });
     await page.route('**/votacoes/*.json', async route => {
       const url = new URL(route.request().url()).pathname;
       if (url.endsWith('/votacoes/index.json')) return route.fallback();
@@ -3113,12 +3123,13 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       return route.fulfill({ json: fixture });
     });
     await page.route('**/votacoes/index.json', route => route.fulfill({ json: indexFixture }));
-    let browserToken = null, browserChoice = null, yes = 7, revision = 0;
+    let browserToken = voted ? 'c'.repeat(64) : null, browserChoice = voted ? 'yes' : null, yes = 7, revision = 0;
     await page.route('**/api/enquetes/*', async route => {
       if (!route.request().url().endsWith('/v-latest')) return route.fulfill({ status: 204 });
       const headers = route.request().headers();
       if (route.request().method() === 'POST') {
         assert.match(headers['x-poll-token'] || '', /^[0-9a-f]{64}$/);
+        assert.equal(headers['x-turnstile-token'], 'turnstile-ok');
         const choice = headers['x-poll-choice'];
         assert.ok(['yes', 'no'].includes(choice));
         browserToken = headers['x-poll-token'];
@@ -3146,7 +3157,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(block.locator('.vote-context')), summary);
       const homePoll = block.locator('.visitor-poll');
       await homePoll.waitFor({state: 'visible'});
-      assert.equal(await text(homePoll.locator('h3')), 'Como a população está votando');
+      assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
       assert.equal(await homePoll.locator('.visitor-poll-people').getAttribute('aria-hidden'), 'true');
       assert.equal(await homePoll.locator('.visitor-poll-people .icon:visible').count(), 3);
       assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), 'Vote para ver o placar.');
@@ -3160,10 +3171,11 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
           getComputedStyle(document.querySelector(`#votacao-chave .visitor-poll button[value="${value}"]`)).backgroundColor === color, {value, color});
       }
       const choice = width === 390 ? 'Não' : 'Sim';
+      assert.equal(home.turnstileLoads, 0, 'Turnstile is not loaded before a vote');
       await homePoll.getByRole('button', {name: choice, exact: true}).click();
       const homeResult = homePoll.locator('.visitor-poll-result');
       await homeResult.waitFor({state: 'visible'});
-      assert.equal(await text(homePoll.locator('h3')), 'Como a população está votando');
+      assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
       assert.equal(await homePoll.locator('.visitor-poll-prompt').isHidden(), true);
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%');
       assert.equal(await text(homeResult.locator('[data-side="no"] strong')), '30%');
@@ -3187,6 +3199,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(openedResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${otherChoice}.`);
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${otherChoice}.`);
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), otherChoice === 'Sim' ? '80%' : '60%');
+      assert.equal(home.turnstileLoads, 1, 'two votes load the Turnstile script once');
       await home.reload();
       await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor({state: 'attached'});
       assert.match(await text(openedResult), new RegExp(`Seu voto foi ${otherChoice}`));
@@ -3272,6 +3285,20 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(overflow.dialog, false, `no dialog overflow on /votacao/v-latest at ${width}`);
       assert.deepEqual(votePage.errors, [], `/votacao/v-latest errors at ${width}`);
     } finally { await votePage.close(); }
+  }
+
+  // Without a site key, or when the browser refuses to store the token, a vote already cast is shown and no vote is offered.
+  const voter = () => localStorage.setItem('clareia.poll.v-latest', 'c'.repeat(64));
+  const blocked = () => { localStorage.setItem('clareia.poll.v-latest', 'c'.repeat(64)); Storage.prototype.setItem = () => { throw new DOMException('blocked', 'SecurityError'); }; };
+  for (const [label, init, siteKey] of [['no site key', voter, ''], ['blocked localStorage', blocked, 'test-key']]) {
+    const readOnly = await at(1440, { search: 'votacao/v-latest', init, before: page => routeVotes(page, { siteKey, voted: true }) });
+    try {
+      const poll = readOnly.locator('#detail .visitor-poll');
+      await poll.locator('.visitor-poll-result').waitFor({ state: 'visible' });
+      assert.match(await text(poll), /10 votos · Seu voto foi Sim/, label);
+      assert.equal(await readOnly.locator('.visitor-poll button:visible').count(), 0, `${label}: no vote buttons`);
+      assert.deepEqual(readOnly.errors, [], label);
+    } finally { await readOnly.close(); }
   }
 
   const missingVote = await at(1440, { search: 'votacao/nao-existe', before: routeVotes });

@@ -995,9 +995,11 @@
       : '<p class="records-note">Nenhuma votação-chave publicada nesta versão.</p>';
     showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido — Clareia' });
   }
+  // Public Turnstile site key. While it is empty nobody can vote: the poll only shows a vote already cast.
+  const TURNSTILE_SITE_KEY = '';
   const votePollMarkup = placement => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" hidden>
     <div class="visitor-poll-heading">
-      <h3 id="visitor-poll-title-${placement}">Como a população está votando</h3>
+      <h3 id="visitor-poll-title-${placement}">Como os visitantes do Clareia votaram</h3>
       <div class="visitor-poll-people" aria-hidden="true"><span>${icon('person')}</span><span>${icon('person')}</span><span>${icon('person')}</span></div>
     </div>
     <div class="visitor-poll-controls">
@@ -1008,10 +1010,29 @@
       </div>
     </div>
     <div class="visitor-poll-result" tabindex="-1" hidden></div>
+    <div class="visitor-poll-check"></div>
     <p class="visitor-poll-status" role="status"></p>
     <p class="visitor-poll-note">Enquete informal dos visitantes do Clareia — não é pesquisa estatística nem dado oficial da Câmara.</p>
   </section>`;
   const votePolls = new WeakMap();
+  // Turnstile is loaded on the first vote, so a visit that never votes sends nothing to it.
+  let turnstileScript = null;
+  const turnstileToken = host => new Promise((resolve, reject) => {
+    turnstileScript ??= new Promise((ready, failed) => {
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.onload = ready;
+      script.onerror = () => { turnstileScript = null; script.remove(); failed(new Error()); };
+      document.head.append(script);
+    });
+    turnstileScript.then(() => {
+      const done = settle => value => { window.turnstile.remove(widget); settle(value); };
+      const widget = window.turnstile.render(host, { sitekey: TURNSTILE_SITE_KEY, appearance: 'interaction-only', callback: done(resolve), 'error-callback': done(reject) });
+    }).catch(reject);
+  });
+  const canStore = () => {
+    try { localStorage.setItem('clareia.poll', '1'); localStorage.removeItem('clareia.poll'); return true; } catch { return false; }
+  };
   function validPollResult(data) {
     return (data?.choice === 'yes' || data?.choice === 'no') &&
       Number.isSafeInteger(data.yes) && Number.isSafeInteger(data.no) &&
@@ -1022,6 +1043,7 @@
     const key = `clareia.poll.${id}`, url = `/api/enquetes/${encodeURIComponent(id)}`;
     const controls = box.querySelector('.visitor-poll-controls'), resultBox = box.querySelector('.visitor-poll-result');
     const status = box.querySelector('.visitor-poll-status');
+    const canVote = Boolean(TURNSTILE_SITE_KEY) && canStore();
     const readToken = () => {
       try { return localStorage.getItem(key); } catch { return null; }
     };
@@ -1045,7 +1067,7 @@
         <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>
         <p class="visitor-poll-tally">${number(total)} ${total === 1 ? 'voto' : 'votos'} <span aria-hidden="true">·</span> Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
         <p class="visitor-poll-parties" hidden></p>
-        <button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>`;
+        ${canVote ? `<button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>` : ''}`;
       controls.hidden = true;
       resultBox.hidden = false;
       status.textContent = '';
@@ -1079,6 +1101,7 @@
       if (!box.isConnected) return;
       if (validPollResult(data)) publishResult(data);
     } catch { return; }
+    if (!canVote) return;
     box.hidden = false;
     box.addEventListener('click', async event => {
       const button = event.target.closest('button');
@@ -1087,10 +1110,16 @@
       buttons.forEach(btn => { btn.disabled = true; });
       status.textContent = resultBox.hidden ? 'Registrando voto…' : 'Alterando voto…';
       try {
-        const save = () => fetch(url, { method: 'POST', headers: { 'X-Poll-Token': getToken(), 'X-Poll-Choice': button.value } });
+        const proof = await turnstileToken(box.querySelector('.visitor-poll-check'));
+        const save = () => fetch(url, { method: 'POST', headers: { 'X-Poll-Token': getToken(), 'X-Poll-Choice': button.value, 'X-Turnstile-Token': proof } });
         const response = await (navigator.locks ? navigator.locks.request(key, save) : save());
         if (response.status === 429) {
           status.textContent = 'Muitas tentativas. Aguarde um minuto e tente novamente.';
+          return;
+        }
+        if (response.status === 409) {
+          controls.hidden = true;
+          status.textContent = 'Esta enquete foi encerrada.';
           return;
         }
         if (!response.ok) throw new Error();

@@ -11,6 +11,7 @@ export type PollEnv = {
   POLLS?: PollDatabase;
   POLL_RATE_LIMIT?: {limit(input: {key: string}): Promise<{success: boolean}>};
   POLL_RATE_SECRET?: string;
+  TURNSTILE_SECRET?: string;
 };
 type Result = {choice: 'yes' | 'no'; yes: number; no: number; revision: number};
 
@@ -38,7 +39,24 @@ async function isPublished(request: Request, assets: PollEnv['ASSETS'], id: stri
 async function rateKey(secret: string, ip: string): Promise<string> {
   const key = await crypto.subtle.importKey('raw', encode(secret), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
   const hour = Math.floor(Date.now() / 3_600_000);
-  return hex(await crypto.subtle.sign('HMAC', key, encode(`${hour}:${ip}`)));
+  return hex(await crypto.subtle.sign('HMAC', key, encode(`${hour}:${rateUnit(ip)}`)));
+}
+
+// One IPv6 subscriber usually holds a whole /64, so the limit counts the prefix. IPv4 counts the full address.
+function rateUnit(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [head, tail = ''] = ip.split('::');
+  const start = head ? head.split(':') : [], end = tail ? tail.split(':') : [];
+  const groups = [...start, ...Array<string>(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end];
+  return groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(':');
+}
+
+async function passesTurnstile(secret: string, response: string, ip: string): Promise<boolean> {
+  const check = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    body: new URLSearchParams({secret, response, remoteip: ip}),
+  });
+  return check.ok && (await check.json() as {success?: boolean}).success === true;
 }
 
 export async function servePoll(request: Request, env: PollEnv): Promise<Response> {
@@ -46,8 +64,8 @@ export async function servePoll(request: Request, env: PollEnv): Promise<Respons
   const id = url.pathname.slice('/api/enquetes/'.length);
   if (!ID.test(id) || ['.', '..', 'index'].includes(id.toLowerCase())) return json({error: 'not_found'}, 404);
   if (request.method !== 'GET' && request.method !== 'POST') return json({error: 'method'}, 405, {Allow: 'GET, POST'});
-  const {POLLS: db, POLL_RATE_LIMIT: limiter, POLL_RATE_SECRET: secret} = env;
-  if (!db || !limiter || !secret) {
+  const {POLLS: db, POLL_RATE_LIMIT: limiter, POLL_RATE_SECRET: secret, TURNSTILE_SECRET: turnstileSecret} = env;
+  if (!db || !limiter || !secret || !turnstileSecret) {
     return request.method === 'GET'
       ? new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
       : json({error: 'unavailable'}, 503);
@@ -55,30 +73,35 @@ export async function servePoll(request: Request, env: PollEnv): Promise<Respons
   const token = request.headers.get('X-Poll-Token');
   const choice = request.headers.get('X-Poll-Choice');
   const ip = request.headers.get('CF-Connecting-IP');
+  const turnstile = request.headers.get('X-Turnstile-Token');
   if (token !== null && !TOKEN.test(token)) return json({error: 'invalid_token'}, 400);
   if (request.method === 'POST') {
     if (request.headers.get('Origin') !== url.origin) return json({error: 'origin'}, 403);
     if (!token || (choice !== 'yes' && choice !== 'no')) return json({error: 'invalid_vote'}, 400);
-    if (!ip) return json({error: 'unavailable'}, 503);
+    if (!turnstile || turnstile.length > 2048) return json({error: 'turnstile'}, 403);
   }
 
   try {
     if (!await isPublished(request, env.ASSETS, id)) return json({error: 'not_found'}, 404);
     if (!token) return json({choice: null});
+    if (!ip) return json({error: 'unavailable'}, 503);
+    if (!(await limiter.limit({key: await rateKey(secret, ip)})).success) {
+      return json({error: 'rate_limit'}, 429, {'Retry-After': '60'});
+    }
+    if (request.method === 'POST' && !await passesTurnstile(turnstileSecret, turnstile!, ip)) return json({error: 'turnstile'}, 403);
     const tokenHash = hex(await crypto.subtle.digest('SHA-256', encode(`${id}:${token}`)));
     const result = db.prepare(RESULT).bind(id, tokenHash);
     if (request.method === 'GET') return json(await result.first<Result>() ?? {choice: null});
 
-    if (!(await limiter.limit({key: await rateKey(secret, ip!)})).success) {
-      return json({error: 'rate_limit'}, 429, {'Retry-After': '60'});
-    }
     // Updating the same receipt moves the existing vote. Repeating the current choice is a no-op.
     const save = db.prepare(`INSERT INTO poll_receipts (vote_id, token_hash, choice)
       VALUES (?, ?, ?) ON CONFLICT (vote_id, token_hash) DO UPDATE SET choice = excluded.choice
       WHERE poll_receipts.choice <> excluded.choice`).bind(id, tokenHash, choice!);
     const [, read] = await db.batch<Result>([save, result]);
-    return json(read.results[0] ?? {error: 'unavailable'}, read.results.length ? 200 : 503);
-  } catch {
+    // A closed poll ignores new receipts (migration 0003), so nothing comes back for this token.
+    return json(read.results[0] ?? {error: 'closed'}, read.results.length ? 200 : 409);
+  } catch (error) {
+    console.error(`poll ${request.method} failed: ${error instanceof Error ? error.message : error}`);
     return json({error: 'unavailable'}, 503);
   }
 }

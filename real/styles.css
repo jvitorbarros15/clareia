@@ -1158,6 +1158,7 @@ body[data-model=explorador] .visitor-poll{--poll-yes-ink:#82a9ff;--poll-no-ink:#
 .visitor-poll-button:focus-visible{outline:2px solid var(--poll-side-ink);outline-offset:2px}
 .visitor-poll-button:disabled{opacity:.6;cursor:wait}
 .visitor-poll .visitor-poll-status:empty{margin:0}
+.visitor-poll-check:not(:empty){margin-top:10px}
 .visitor-poll-percentages{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--ink)}
 .visitor-poll-percentages strong{font-size:clamp(26px,3vw,38px);font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.04em;color:var(--poll-side-ink)}
 .visitor-poll-percentages small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
