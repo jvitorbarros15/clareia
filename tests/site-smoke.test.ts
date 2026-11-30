@@ -9,8 +9,9 @@ const files:Record<string,string>={'manifest.json':'{"base":"data/abc"}','data/a
 const made:string[]=[];
 after(()=>Promise.all(made.map(dir=>fs.rm(dir,{recursive:true,force:true}))));
 const setup=async()=>{const dir=await fs.mkdtemp(path.join(os.tmpdir(),'smoke-'));made.push(dir);for(const [f,c] of Object.entries(files)){await fs.mkdir(path.dirname(path.join(dir,f)),{recursive:true});await fs.writeFile(path.join(dir,f),c);}return dir;};
-const good=async(u:string)=>{
+const good=async(u:string,headers?:Record<string,string>)=>{
   const p=new URL(u).pathname.slice(1);
+  if(p.startsWith('api/'))return /^[0-9a-f]{64}$/.test(headers?.['X-Poll-Token']??'')?Response.json({choice:null}):new Response(null,{status:400});
   if(p==='')return new Response('<html>',{headers:{'content-security-policy':'x','strict-transport-security':'x','x-robots-tag':'noindex, nofollow'}});
   if(p in files)return new Response(files[p],{headers:{'cache-control':p.startsWith('data/')?'public, immutable':'max-age=0'}});
   return new Response('no',{status:404,headers:{'cache-control':'no-store'}});
@@ -28,6 +29,24 @@ test('missing headers, changed bytes and cached 404 are reported',async()=>{
   const failures=await smokeSite('https://x.dev',await setup(),bad);
   assert.equal(failures.length,3);
   assert.match(failures.join('|'),/content-security-policy[\s\S]*sha256[\s\S]*no-store/);
+});
+test('the poll API of a published key vote must answer 200 or 204',async()=>{
+  const withVotes=async(votes:string)=>{const dir=await setup();await fs.mkdir(path.join(dir,'data/abc/votacoes'));await fs.writeFile(path.join(dir,'data/abc/votacoes/index.json'),votes);return dir;};
+  const asked:string[]=[];
+  const site=(status:number)=>async(u:string,headers?:Record<string,string>)=>{
+    if(!new URL(u).pathname.startsWith('/api/'))return good(u);
+    asked.push(new URL(u).pathname);
+    return status===200?good(u,headers):new Response(null,{status});
+  };
+  const dir=await withVotes('{"votes":[{"id":"v9"},{"id":"v8"}]}');
+  assert.deepEqual(await smokeSite('https://x.dev',dir,site(200)),[]);
+  assert.deepEqual(await smokeSite('https://x.dev',dir,site(204)),[]);
+  assert.deepEqual(asked,['/api/enquetes/v9','/api/enquetes/v9']);
+  assert.deepEqual(await smokeSite('https://x.dev',dir,site(503)),['/api/enquetes/v9: status 503, esperado 200 ou 204']);
+  asked.length=0;
+  assert.deepEqual(await smokeSite('https://x.dev',await withVotes('{"votes":[]}'),site(503)),[]);
+  assert.deepEqual(await smokeSite('https://x.dev',await setup(),site(503)),[]);
+  assert.deepEqual(asked,[]);
 });
 test('an indexed build is checked by robots.txt and sitemap, even when the preview host sends noindex',async()=>{
   const site=(robots:string,sitemap=200)=>async(u:string)=>{
