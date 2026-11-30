@@ -15,6 +15,7 @@ import {assertSuppliersMatchSummary,buildSiteSummary,buildSupplierSummary,withSu
 import {canonical,hash} from '../src/model.ts';
 import {capturePatrimonyAudit,chamberSource,sourceDigest,tseSource} from '../src/patrimony.ts';
 import type {PatrimonyReport} from '../src/patrimony.ts';
+import {scanCpfs,validCpf} from '../src/cpf-scan.ts';
 
 function record(cents:number,personId:number,index:number):Expense{
   return {id:`r${personId}-${index}`,personId,year:2025,month:1,category:'TEST',supplier:'Fornecedor',supplierKey:'k',supplierVerified:false,documentId:'1',documentNumber:'1',date:null,receipt:null,cents,documentCents:cents,disallowedCents:0,source:{url:'https://dadosabertos.camara.leg.br/api/v2/x',sha256:'s',row:index,fetchedAt:'2025-03-01T00:00:00Z'}};
@@ -60,16 +61,19 @@ test('only the reviewed patrimony capture is emitted as a versioned profile asse
   const a=version([record(100,1,0)]);
   await publishDomain(db,'despesas',a);await recordDomainAudit(db,a.id,'passed',report);
   const bytes=Buffer.from('test fixture');
+  // An 11-digit total with valid CPF check digits: the scan must exempt this field and nothing else.
+  let cpfShaped=10_000_000_000;while(!validCpf(String(cpfShaped)))cpfShaped++;
   const input:PatrimonyReport={schema:'clareia.patrimonio.v1',chamber:sourceDigest(chamberSource,bytes),elections:[{
     year:2022,candidates:sourceDigest(tseSource(2022,'consulta_cand'),bytes),assets:sourceDigest(tseSource(2022,'bem_candidato'),bytes),
-    declarations:[{deputyId:1,method:'cpf',status:'declarado',totalCents:0,items:1},{deputyId:3,method:'cpf',status:'declarado',totalCents:1000,items:1}],
+    declarations:[{deputyId:1,method:'cpf',status:'declarado',totalCents:0,items:1},{deputyId:2,method:'cpf',status:'declarado',totalCents:cpfShaped,items:1},{deputyId:3,method:'cpf',status:'declarado',totalCents:1000,items:1}],
   }]};
   const audit=capturePatrimonyAudit(input,input,'2026-11-28T00:00:00.000Z','2026-11-28T00:01:00.000Z');
   const plan={defaultYear:2025,years:[{year:2025,publicationId:a.id,ceiling:null}],patrimony:{report:input,audit}};
   const built=await buildSite(db,dist,portraits,{},plan);
   const manifest=await json(dist,'manifest.json');
   assert.equal(manifest.domains.patrimonio.version,audit.reportSha256);
-  assert.deepEqual((await json(dist,'data',built.publicationId,'patrimonio.json')).deputies,{1:[{year:2022,status:'declarado',totalCents:0,items:1}]});
+  assert.deepEqual((await json(dist,'data',built.publicationId,'patrimonio.json')).deputies,{1:[{year:2022,status:'declarado',totalCents:0,items:1}],2:[{year:2022,status:'declarado',totalCents:cpfShaped,items:1}]});
+  assert.equal(scanCpfs(await fs.readFile(path.join(dist,'data',built.publicationId,'patrimonio.json'),'utf8'),new Set()),1);
   await assert.rejects(buildSite(db,dist,portraits,{},{...plan,patrimony:{report:input,audit:{...audit,status:'failed'}}}),/auditoria/);
   assert.equal((await json(dist,'manifest.json')).base,manifest.base);
 }));

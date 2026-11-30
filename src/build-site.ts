@@ -127,7 +127,11 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   }
   await fs.rm(outDir,{recursive:true,force:true});
   await fs.mkdir(path.join(data,'portraits'),{recursive:true});
-  if(patrimony)await fs.writeFile(path.join(data,'patrimonio.json'),JSON.stringify(patrimony));
+  if(patrimony){
+    // totalCents is a schema-checked integer sum, and an 11-digit total can carry valid CPF check digits; every other field is scanned.
+    if(scanCpfs(JSON.stringify(patrimony,(key,value)=>key==='totalCents'?undefined:value),new Set()))throw new Error('Identificador privado no patrimônio');
+    await fs.writeFile(path.join(data,'patrimonio.json'),JSON.stringify(patrimony));
+  }
   const supplierNames=await readSupplierNames();
   const results:YearResult[]=[],manifestYears:{year:number;months:number[];partial:boolean;collectedAt:string;expenses:string;totalCents:number;records:number}[]=[];
   const built=new Map<number,{summary:ReturnType<typeof buildSiteSummary>;suppliers:ReturnType<typeof buildSupplierSummary>}>();
