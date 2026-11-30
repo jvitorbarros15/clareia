@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {zipSync} from 'fflate';
-import {buildPatrimonyPublication,capturePatrimonyAudit,chamberIdentities,chamberSource,deriveDeclarations,sourceDigest,tseNationalCsv,tseSource} from '../src/patrimony.ts';
-import type {PatrimonyReport} from '../src/patrimony.ts';
+import {scanCpfs} from '../src/cpf-scan.ts';
+import {buildPatrimonyPublication,capturePatrimonyAudit,chamberIdentities,chamberSource,deriveDeclarations,patrimonyReview,sourceDigest,tseNationalCsv,tseSource} from '../src/patrimony.ts';
+import type {PatrimonyReport,PatrimonyReviewItem} from '../src/patrimony.ts';
 
 const csv=(headers:string[],rows:string[][])=>Buffer.from([headers,...rows].map(row=>row.join(';')).join('\n'));
 const syntheticCpf=(base:string)=>{
@@ -73,11 +74,66 @@ test('publishes only an audited capture and only totals and coverage for deputie
   ]};
   const first='2026-11-28T00:00:00.000Z',second='2026-11-28T00:01:00.000Z';
   const audit=capturePatrimonyAudit(report,report,first,second);
-  const published=buildPatrimonyPublication(report,audit,[11,12,13]);
-  assert.deepEqual(published.elections,[{year:2022,source:'https://dadosabertos.tse.jus.br/dataset/candidatos-2022',matched:2,declared:2,deputies:3}]);
+  const published=buildPatrimonyPublication(report,audit,[11,12]);
+  assert.deepEqual(published.elections,[{year:2022,source:'https://dadosabertos.tse.jus.br/dataset/candidatos-2022',matched:2,declared:2,deputies:2}]);
   assert.deepEqual(published.deputies,{11:[{year:2022,status:'declarado',totalCents:10001991,items:2}],12:[{year:2022,status:'declarado',totalCents:0,items:1}]});
   assert.ok(!JSON.stringify(published).includes(cpf));
   const changed=structuredClone(report);changed.elections[0].declarations.pop();
   assert.throws(()=>buildPatrimonyPublication(changed,audit,[11]),/auditoria/);
   assert.throws(()=>buildPatrimonyPublication(report,capturePatrimonyAudit(report,changed,first,second),[11]),/auditoria/);
+});
+
+const withRow=(data:Uint8Array,row:string[])=>Buffer.from(`${Buffer.from(data).toString()}\n${row.join(';')}`);
+
+test('holds a declaration with an amount outside the source format',()=>{
+  for(const value of ['1.000,00','10,001','R$ 10','-5,00','']){
+    const review:PatrimonyReviewItem[]=[];
+    const rejected=Buffer.from(assets.toString().replace(';22;1;0,00;',`;22;1;${value};`));
+    assert.deepEqual(deriveDeclarations(2022,chamberIdentities(chamber),candidates,rejected,review)[1],{deputyId:12,method:'nome-data',status:'retido'});
+    assert.ok(review.some(item=>item.deputyId===12&&item.reason==='bens-fora-do-formato'));
+  }
+});
+
+test('holds a deputy linked to two candidacies in the same year',()=>{
+  const review:PatrimonyReviewItem[]=[];
+  const twice=withRow(candidates,['2022','9','RJ','29','6','1','Alvaro Exemplo','05/02/1970','']);
+  assert.ok(!deriveDeclarations(2022,chamberIdentities(chamber),twice,assets,review).some(d=>d.deputyId===11));
+  assert.deepEqual(review.filter(item=>item.deputyId===11),Array(2).fill({deputyId:11,year:2022,reason:'mais-de-uma-candidatura'}));
+});
+
+test('holds a CPF link when another candidate has the same name and birth date',()=>{
+  const review:PatrimonyReviewItem[]=[];
+  const twin=withRow(candidates,['2022','9','RJ','30','6','1','Alvaro Nome Alterado','05/02/1970','']);
+  assert.ok(!deriveDeclarations(2022,chamberIdentities(chamber),twin,assets,review).some(d=>d.deputyId===11));
+  assert.deepEqual(review.filter(item=>item.deputyId===11),[{deputyId:11,year:2022,reason:'nome-data-repetido'}]);
+});
+
+test('refuses to publish when too few deputies link to the latest finished election',()=>{
+  const election=(year:2022|2026,ids:number[])=>({year,candidates:sourceDigest(tseSource(year,'consulta_cand'),candidates),assets:sourceDigest(tseSource(year,'bem_candidato'),assets),declarations:ids.map(deputyId=>({deputyId,method:'cpf' as const,status:'sem-bens-publicados' as const}))});
+  const report:PatrimonyReport={schema:'clareia.patrimonio.v1',chamber:sourceDigest(chamberSource,chamber),elections:[election(2022,[1,2,3,4]),election(2026,[1])]};
+  const audit=capturePatrimonyAudit(report,report,'2026-11-28T00:00:00.000Z','2026-11-28T00:01:00.000Z');
+  // The election of the capture year is not measured: 2026 links one deputy in five and still passes.
+  assert.deepEqual(buildPatrimonyPublication(report,audit,[1,2,3,4,5]).elections.map(e=>e.matched),[1,4]);
+  assert.throws(()=>buildPatrimonyPublication(report,audit,[1,2,3,4,5,6]),/cobertura mínima: 4 de 6 deputados com candidatura vinculada em 2022; o mínimo é 80%/);
+  const sameYear=capturePatrimonyAudit(report,report,'2022-11-28T00:00:00.000Z','2022-11-28T00:01:00.000Z');
+  assert.throws(()=>buildPatrimonyPublication(report,sameYear,[1,2,3,4]),/sem eleição concluída/);
+});
+
+test('lists every held or ambiguous link for review without a CPF or a description',()=>{
+  const items:PatrimonyReviewItem[]=[];
+  const declarations=deriveDeclarations(2022,chamberIdentities(chamber),candidates,assets,items);
+  const review=patrimonyReview(items),text=JSON.stringify(review);
+  assert.deepEqual(review,{schema:'clareia.patrimonio-review.v1',counts:{'cpf-divergente':1,'nome-data-repetido':3,'bens-fora-do-formato':1},items:[
+    {deputyId:13,year:2022,reason:'cpf-divergente'},
+    {deputyId:null,year:2022,reason:'nome-data-repetido'},
+    {deputyId:17,year:2022,reason:'nome-data-repetido'},
+    {deputyId:17,year:2022,reason:'nome-data-repetido'},
+    {deputyId:14,year:2022,reason:'bens-fora-do-formato'},
+  ]});
+  // The site says "Declaração em revisão" for the status retido, so each of those must be on the list.
+  assert.deepEqual(declarations.filter(d=>d.status==='retido').map(d=>d.deputyId),items.filter(item=>item.reason==='bens-fora-do-formato').map(item=>item.deputyId));
+  assert.equal(scanCpfs(text,new Set()),0);
+  for(const secret of [cpf,otherCpf,'campo que nunca sai do CSV','Exemplo'])assert.ok(!text.includes(secret));
+  assert.throws(()=>patrimonyReview([{deputyId:13,year:2022,reason:'cpf-divergente',cpf} as PatrimonyReviewItem]));
+  assert.throws(()=>patrimonyReview([{deputyId:13,year:2022,reason:'campo que nunca sai do CSV'} as unknown as PatrimonyReviewItem]));
 });

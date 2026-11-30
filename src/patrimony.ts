@@ -25,7 +25,18 @@ const auditSchema=z.object({
   collectedAt:z.iso.datetime(),checkedAt:z.iso.datetime(),reportSha256:z.string().regex(/^[a-f0-9]{64}$/),
   secondCaptureSha256:z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
+const reviewReason=z.enum(['candidatura-repetida','cpf-repetido','nome-data-repetido','nascimento-divergente','cpf-divergente','mais-de-uma-candidatura','bens-fora-do-formato']);
+// Strict on purpose: the review list names a deputy, a year and a reason, never a CPF, a name or an asset description.
+const reviewSchema=z.object({
+  schema:z.literal('clareia.patrimonio-review.v1'),
+  counts:z.partialRecord(reviewReason,z.int().positive()),
+  items:z.array(z.object({deputyId:z.int().positive().nullable(),year:electionYear,reason:reviewReason}).strict()),
+}).strict();
 export type PatrimonyReport=z.infer<typeof reportSchema>;
+export type PatrimonyReviewItem=z.infer<typeof reviewSchema>['items'][number];
+// The deputies on the site ran for federal deputy in the latest finished election, seated or as substitutes, so nearly all must link to a candidacy in it.
+// A lower share points to a changed source or a broken link rule, not to real absences; 0.8 leaves room for held and ambiguous links.
+export const PATRIMONY_MIN_MATCHED_SHARE=0.8;
 type Declaration=z.infer<typeof declaration>;
 type PublishedDeclaration={year:ElectionYear}&(
   {status:'declarado';totalCents:number;items:number}|{status:'sem-bens-publicados'|'retido'}
@@ -83,7 +94,7 @@ export function chamberIdentities(bytes:Uint8Array):DeputyIdentity[]{
 const candidateKey=(row:CsvRow)=>`${row.CD_ELEICAO}:${row.SG_UF}:${row.SQ_CANDIDATO}`;
 const sharedColumns=['ANO_ELEICAO','CD_ELEICAO','SG_UF','SQ_CANDIDATO'];
 const validKey=(row:CsvRow)=>digits.test(row.CD_ELEICAO)&&/^[A-Z]{2}$/.test(row.SG_UF)&&digits.test(row.SQ_CANDIDATO);
-export function deriveDeclarations(year:ElectionYear,deputies:DeputyIdentity[],candidatesCsv:Uint8Array,assetsCsv:Uint8Array):Declaration[]{
+export function deriveDeclarations(year:ElectionYear,deputies:DeputyIdentity[],candidatesCsv:Uint8Array,assetsCsv:Uint8Array,review:PatrimonyReviewItem[]=[]):Declaration[]{
   const candidates=readCsv<Candidate>(candidatesCsv,'windows-1252',[...sharedColumns,'CD_CARGO','NR_TURNO','NM_CANDIDATO','DT_NASCIMENTO','NR_CPF_CANDIDATO'],row=>{
     if(Number(row.ANO_ELEICAO)!==year||row.CD_CARGO!=='6'||row.NR_TURNO!=='1')return null;
     if(!validKey(row))throw Error();
@@ -95,15 +106,23 @@ export function deriveDeclarations(year:ElectionYear,deputies:DeputyIdentity[],c
   const keyCounts=new Map<string,number>();
   for(const c of candidates)keyCounts.set(c.key,(keyCounts.get(c.key)??0)+1);
   const matches=new Map<string,{deputyId:number;method:'cpf'|'nome-data'}>();
+  const hold=(deputyId:number|null,reason:PatrimonyReviewItem['reason'])=>{review.push({deputyId,year,reason});};
   for(const c of candidates){
-    if(keyCounts.get(c.key)!==1)continue;
-    const byCpf=c.cpf?cpfDeputies.get(c.cpf):undefined;
-    if(byCpf&&cpfCandidates.get(c.cpf!)===c&&(!c.birthDate||!byCpf.birthDate||c.birthDate===byCpf.birthDate)){
-      matches.set(c.key,{deputyId:byCpf.id,method:'cpf'});
-    }else if(byCpf===undefined&&c.nameDate&&nameCandidates.get(c.nameDate)===c&&(!c.cpf||cpfCandidates.get(c.cpf)===c)){
-      const other=nameDeputies.get(c.nameDate);
-      if(other&&(!c.cpf||!other.cpf))matches.set(c.key,{deputyId:other.id,method:'nome-data'});
+    // undefined: no deputy has this key; null: more than one deputy shares it.
+    const byCpf=c.cpf?cpfDeputies.get(c.cpf):undefined,byName=c.nameDate?nameDeputies.get(c.nameDate):undefined;
+    if(byCpf===undefined&&byName===undefined)continue;
+    const id=(byCpf??byName)?.id??null;
+    if(keyCounts.get(c.key)!==1)hold(id,'candidatura-repetida');
+    else if(byCpf===null||c.cpf&&cpfCandidates.get(c.cpf)!==c)hold(id,'cpf-repetido');
+    // A second candidate with the same name and birth date holds the link even when this row matches a deputy by CPF.
+    else if(c.nameDate&&nameCandidates.get(c.nameDate)!==c)hold(id,'nome-data-repetido');
+    else if(byCpf){
+      if(c.birthDate&&byCpf.birthDate&&c.birthDate!==byCpf.birthDate)hold(id,'nascimento-divergente');
+      else matches.set(c.key,{deputyId:byCpf.id,method:'cpf'});
     }
+    else if(!byName)hold(null,'nome-data-repetido');
+    else if(c.cpf&&byName.cpf)hold(id,'cpf-divergente');
+    else matches.set(c.key,{deputyId:byName.id,method:'nome-data'});
   }
   const counts=new Map<number,number>();
   for(const {deputyId} of matches.values())counts.set(deputyId,(counts.get(deputyId)??0)+1);
@@ -127,10 +146,10 @@ export function deriveDeclarations(year:ElectionYear,deputies:DeputyIdentity[],c
   });
   if(!assetRows||!matches.size)throw new Error('Arquivos do TSE sem bens ou vínculos verificáveis para o ano');
   return [...matches].flatMap<Declaration>(([key,match])=>{
-    if(counts.get(match.deputyId)!==1)return [];
+    if(counts.get(match.deputyId)!==1){hold(match.deputyId,'mais-de-uma-candidatura');return [];}
     const sum=sums.get(key);
     if(!sum)return [{...match,status:'sem-bens-publicados'}];
-    if(sum.invalid||sum.total>BigInt(Number.MAX_SAFE_INTEGER))return [{...match,status:'retido'}];
+    if(sum.invalid||sum.total>BigInt(Number.MAX_SAFE_INTEGER)){hold(match.deputyId,'bens-fora-do-formato');return [{...match,status:'retido'}];}
     return [{...match,status:'declarado',totalCents:Number(sum.total),items:sum.items.size}];
   }).sort((a,b)=>a.deputyId-b.deputyId);
 }
@@ -140,6 +159,12 @@ export function tseNationalCsv(zip:Uint8Array,kind:string,year:ElectionYear):Uin
   const files=Object.values(unzipSync(zip,{filter:file=>file.name.toLowerCase()===name&&file.originalSize<512*1024*1024}));
   if(files.length!==1)throw new Error('Arquivo nacional do TSE ausente ou incompatível');
   return files[0];
+}
+
+export function patrimonyReview(items:PatrimonyReviewItem[]){
+  const counts:Partial<Record<PatrimonyReviewItem['reason'],number>>={};
+  for(const {reason} of items)counts[reason]=(counts[reason]??0)+1;
+  return reviewSchema.parse({schema:'clareia.patrimonio-review.v1',counts,items});
 }
 
 export const sourceDigest=(url:string,bytes:Uint8Array)=>({url,sha256:hash(bytes),bytes:bytes.length});
@@ -159,5 +184,9 @@ export function buildPatrimonyPublication(raw:unknown,rawAudit:unknown,deputyIds
     for(const {deputyId,method,...row} of rows)(deputies[deputyId]??=[]).push({year:e.year,...row});
     return {year:e.year,source:`https://dadosabertos.tse.jus.br/dataset/candidatos-${e.year}`,matched:rows.length,declared:rows.filter(row=>row.status==='declarado').length,deputies:known.size};
   });
+  // The files of an election held in the capture year still change, so the floor reads the latest election before it.
+  const latest=elections.find(e=>e.year<new Date(audit.collectedAt).getUTCFullYear());
+  if(!latest)throw new Error('Patrimônio sem eleição concluída para medir a cobertura');
+  if(latest.matched<PATRIMONY_MIN_MATCHED_SHARE*latest.deputies)throw new Error(`Patrimônio abaixo da cobertura mínima: ${latest.matched} de ${latest.deputies} deputados com candidatura vinculada em ${latest.year}; o mínimo é ${PATRIMONY_MIN_MATCHED_SHARE*100}%`);
   return {schema:'clareia.patrimonio-site.v1',version:audit.reportSha256,collectedAt:audit.collectedAt,checkedAt:audit.checkedAt,elections,deputies};
 }

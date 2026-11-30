@@ -206,7 +206,7 @@ clareia/
 
 ### Patrimônio declarado ao TSE
 
-`npm run collect:patrimony -- --run NOME [--data-root data]` confere duas capturas dos cadastros oficiais da Câmara e dos arquivos nacionais de candidaturas e bens do TSE nas eleições gerais de 2006 a 2026. Os arquivos brutos ficam apenas em memória. A execução grava os totais auditados e o registro da conferência em `data/private/patrimony/NOME/`.
+`npm run collect:patrimony -- --run NOME [--data-root data]` confere duas capturas dos cadastros oficiais da Câmara e dos arquivos nacionais de candidaturas e bens do TSE nas eleições gerais de 2006 a 2026. Os arquivos brutos ficam apenas em memória. A execução grava os totais auditados, o registro da conferência e a lista de revisão (`review.json`, com deputado, ano e motivo de cada vínculo retido) em `data/private/patrimony/NOME/`. O contrato da fonte está em [docs/source-contracts/tse-patrimony.md](docs/source-contracts/tse-patrimony.md).
 
 Para incluir o recorte em uma montagem, aponte `patrimonyRun` na configuração do `build:full` para essa execução. A página inicial e o perfil mostram o ano eleitoral, o total nominal em reais, quantos bens foram declarados e a cobertura da versão. Ausência de bens publicados, vínculo incerto e declaração retida ficam sem valor. Um total de R$ 0 exige itens registrados. As fontes são o cadastro de deputados da Câmara e os conjuntos [Candidatos 2022](https://dadosabertos.tse.jus.br/dataset/candidatos-2022) e [Candidatos 2026](https://dadosabertos.tse.jus.br/dataset/candidatos-2026) do TSE.
 
