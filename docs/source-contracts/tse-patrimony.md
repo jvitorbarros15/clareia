@@ -47,7 +47,7 @@ A descrição do bem (`DS_BEM_CANDIDATO`), o tipo do bem e qualquer outro texto 
 1. **CPF.** A candidatura é do deputado quando o CPF é o mesmo nas duas fontes, é único entre os deputados e único entre as candidaturas do ano, e as datas de nascimento não se contradizem.
 2. **Nome e data.** Sem CPF de deputado correspondente, vale o nome civil (sem acentos, em maiúsculas, com ao menos duas palavras) mais a data de nascimento, desde que a combinação seja única entre os deputados e entre as candidaturas do ano, e que as duas fontes não tragam CPFs diferentes.
 
-Fica retido, sem total publicado, e entra na lista de revisão:
+Fica retido (`retido`, sem total publicado) e entra na lista de revisão:
 
 | Motivo | Caso |
 | --- | --- |
@@ -65,13 +65,13 @@ Candidatura que não toca nenhum deputado do cadastro não é listada.
 
 `review.json` traz `counts` (quantidade por motivo) e `items`, um por candidatura retida: `{deputyId, year, reason}`. `deputyId` é `null` quando não dá para dizer de qual deputado se trata (dois deputados com a mesma chave). O esquema é fechado: não cabe CPF, nome nem descrição de bem.
 
-No site, "Declaração em revisão" aparece só para `bens-fora-do-formato`, em que o vínculo é seguro e o valor foi recusado. Os outros motivos não publicam linha nenhuma, e o perfil mostra "Sem candidatura vinculada com segurança".
+No site, todo deputado com item na lista e sem total publicado naquele ano aparece como `retido`, uma linha só, com o texto "Declaração em revisão" e sem valor. Isso vale para o vínculo ambíguo e para os bens fora do formato. Item com `deputyId` nulo não publica linha, e quem não tem candidatura nem item na lista aparece como "Sem candidatura vinculada com segurança".
 
 ## O que é publicado
 
 `patrimonio.json`, por deputado presente no site e por eleição vinculada: o ano, a situação (`declarado`, `sem-bens-publicados` ou `retido`) e, só quando `declarado`, o total em centavos e a quantidade de bens. Por eleição: o link do conjunto de dados do TSE e a cobertura (deputados vinculados, com total disponível e no site). O método do vínculo não é publicado. Os valores são em reais da época e não são corrigidos.
 
-A montagem recusa a publicação quando menos de 80% dos deputados do site têm candidatura vinculada na última eleição anterior ao ano da captura (`PATRIMONY_MIN_MATCHED_SHARE`). Os arquivos da eleição do próprio ano da captura ainda mudam e não entram nessa conta.
+A montagem recusa a publicação quando menos de 80% dos deputados do site têm candidatura vinculada na última eleição anterior ao ano da captura (`PATRIMONY_MIN_MATCHED_SHARE`). Declaração retida não conta como vínculo. Os arquivos da eleição do próprio ano da captura ainda mudam e não entram nessa conta.
 
 ## Falta
 

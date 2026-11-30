@@ -107,6 +107,8 @@ export function deriveDeclarations(year:ElectionYear,deputies:DeputyIdentity[],c
   for(const c of candidates)keyCounts.set(c.key,(keyCounts.get(c.key)??0)+1);
   const matches=new Map<string,{deputyId:number;method:'cpf'|'nome-data'}>();
   const hold=(deputyId:number|null,reason:PatrimonyReviewItem['reason'])=>{review.push({deputyId,year,reason});};
+  // A deputy whose candidacy is held shows "Declaração em revisão", never "sem candidatura".
+  const held=new Map<number,'cpf'|'nome-data'>();
   for(const c of candidates){
     // undefined: no deputy has this key; null: more than one deputy shares it.
     const byCpf=c.cpf?cpfDeputies.get(c.cpf):undefined,byName=c.nameDate?nameDeputies.get(c.nameDate):undefined;
@@ -123,6 +125,7 @@ export function deriveDeclarations(year:ElectionYear,deputies:DeputyIdentity[],c
     else if(!byName)hold(null,'nome-data-repetido');
     else if(c.cpf&&byName.cpf)hold(id,'cpf-divergente');
     else matches.set(c.key,{deputyId:byName.id,method:'nome-data'});
+    if(id!==null&&!matches.has(c.key))held.set(id,byCpf?'cpf':'nome-data');
   }
   const counts=new Map<number,number>();
   for(const {deputyId} of matches.values())counts.set(deputyId,(counts.get(deputyId)??0)+1);
@@ -145,13 +148,16 @@ export function deriveDeclarations(year:ElectionYear,deputies:DeputyIdentity[],c
     return null;
   });
   if(!assetRows||!matches.size)throw new Error('Arquivos do TSE sem bens ou vínculos verificáveis para o ano');
-  return [...matches].flatMap<Declaration>(([key,match])=>{
-    if(counts.get(match.deputyId)!==1){hold(match.deputyId,'mais-de-uma-candidatura');return [];}
+  const declarations=[...matches].flatMap<Declaration>(([key,match])=>{
+    if(counts.get(match.deputyId)!==1){hold(match.deputyId,'mais-de-uma-candidatura');held.set(match.deputyId,match.method);return [];}
     const sum=sums.get(key);
     if(!sum)return [{...match,status:'sem-bens-publicados'}];
     if(sum.invalid||sum.total>BigInt(Number.MAX_SAFE_INTEGER)){hold(match.deputyId,'bens-fora-do-formato');return [{...match,status:'retido'}];}
     return [{...match,status:'declarado',totalCents:Number(sum.total),items:sum.items.size}];
-  }).sort((a,b)=>a.deputyId-b.deputyId);
+  });
+  const published=new Set(declarations.map(d=>d.deputyId));
+  for(const [deputyId,method] of held)if(!published.has(deputyId))declarations.push({deputyId,method,status:'retido'});
+  return declarations.sort((a,b)=>a.deputyId-b.deputyId);
 }
 
 export function tseNationalCsv(zip:Uint8Array,kind:string,year:ElectionYear):Uint8Array{
@@ -185,8 +191,10 @@ export function buildPatrimonyPublication(raw:unknown,rawAudit:unknown,deputyIds
     return {year:e.year,source:`https://dadosabertos.tse.jus.br/dataset/candidatos-${e.year}`,matched:rows.length,declared:rows.filter(row=>row.status==='declarado').length,deputies:known.size};
   });
   // The files of an election held in the capture year still change, so the floor reads the latest election before it.
-  const latest=elections.find(e=>e.year<new Date(audit.collectedAt).getUTCFullYear());
+  const latest=report.elections.filter(e=>e.year<new Date(audit.collectedAt).getUTCFullYear()).sort((a,b)=>b.year-a.year)[0];
   if(!latest)throw new Error('Patrimônio sem eleição concluída para medir a cobertura');
-  if(latest.matched<PATRIMONY_MIN_MATCHED_SHARE*latest.deputies)throw new Error(`Patrimônio abaixo da cobertura mínima: ${latest.matched} de ${latest.deputies} deputados com candidatura vinculada em ${latest.year}; o mínimo é ${PATRIMONY_MIN_MATCHED_SHARE*100}%`);
+  // A held declaration is not a link: a rule that holds every deputy must not pass the floor.
+  const linked=latest.declarations.filter(d=>known.has(d.deputyId)&&d.status!=='retido').length;
+  if(linked<PATRIMONY_MIN_MATCHED_SHARE*known.size)throw new Error(`Patrimônio abaixo da cobertura mínima: ${linked} de ${known.size} deputados com candidatura vinculada em ${latest.year}; o mínimo é ${PATRIMONY_MIN_MATCHED_SHARE*100}%`);
   return {schema:'clareia.patrimonio-site.v1',version:audit.reportSha256,collectedAt:audit.collectedAt,checkedAt:audit.checkedAt,elections,deputies};
 }

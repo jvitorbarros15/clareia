@@ -43,10 +43,13 @@ const assets=csv(['ANO_ELEICAO','CD_ELEICAO','SG_UF','SQ_CANDIDATO','NR_ORDEM_BE
 ]);
 
 test('links by exact CPF or unique name and birth date and never counts a duplicate or conflicting declaration',()=>{
+  // 13 (conflicting CPF) and 17 (two candidates with the same name and birth date) are ambiguous: one held row each, no total.
   assert.deepEqual(deriveDeclarations(2022,chamberIdentities(chamber),candidates,assets),[
     {deputyId:11,method:'cpf',status:'declarado',items:2,totalCents:10001991},
     {deputyId:12,method:'nome-data',status:'declarado',items:1,totalCents:0},
+    {deputyId:13,method:'nome-data',status:'retido'},
     {deputyId:14,method:'nome-data',status:'retido'},
+    {deputyId:17,method:'nome-data',status:'retido'},
   ]);
 });
 
@@ -64,7 +67,7 @@ test('reads the legacy sequence column for the 2006 and 2010 elections',()=>{
     const legacyAssets=Buffer.from(atYear(assets).toString().replace('NR_ORDEM_BEM_CANDIDATO','NR_ORDEM_CANDIDATO'));
     const history=deriveDeclarations(year,chamberIdentities(chamber),atYear(candidates),legacyAssets);
     assert.deepEqual(history[0],{deputyId:11,method:'cpf',status:'declarado',items:2,totalCents:10001991});
-    assert.deepEqual(history[2],{deputyId:14,method:'nome-data',status:'retido'});
+    assert.deepEqual(history[3],{deputyId:14,method:'nome-data',status:'retido'});
   }
 });
 
@@ -97,23 +100,24 @@ test('holds a declaration with an amount outside the source format',()=>{
 test('holds a deputy linked to two candidacies in the same year',()=>{
   const review:PatrimonyReviewItem[]=[];
   const twice=withRow(candidates,['2022','9','RJ','29','6','1','Alvaro Exemplo','05/02/1970','']);
-  assert.ok(!deriveDeclarations(2022,chamberIdentities(chamber),twice,assets,review).some(d=>d.deputyId===11));
+  assert.deepEqual(deriveDeclarations(2022,chamberIdentities(chamber),twice,assets,review).filter(d=>d.deputyId===11).map(d=>d.status),['retido']);
   assert.deepEqual(review.filter(item=>item.deputyId===11),Array(2).fill({deputyId:11,year:2022,reason:'mais-de-uma-candidatura'}));
 });
 
 test('holds a CPF link when another candidate has the same name and birth date',()=>{
   const review:PatrimonyReviewItem[]=[];
   const twin=withRow(candidates,['2022','9','RJ','30','6','1','Alvaro Nome Alterado','05/02/1970','']);
-  assert.ok(!deriveDeclarations(2022,chamberIdentities(chamber),twin,assets,review).some(d=>d.deputyId===11));
+  assert.deepEqual(deriveDeclarations(2022,chamberIdentities(chamber),twin,assets,review).filter(d=>d.deputyId===11),[{deputyId:11,method:'cpf',status:'retido'}]);
   assert.deepEqual(review.filter(item=>item.deputyId===11),[{deputyId:11,year:2022,reason:'nome-data-repetido'}]);
 });
 
 test('refuses to publish when too few deputies link to the latest finished election',()=>{
-  const election=(year:2022|2026,ids:number[])=>({year,candidates:sourceDigest(tseSource(year,'consulta_cand'),candidates),assets:sourceDigest(tseSource(year,'bem_candidato'),assets),declarations:ids.map(deputyId=>({deputyId,method:'cpf' as const,status:'sem-bens-publicados' as const}))});
-  const report:PatrimonyReport={schema:'clareia.patrimonio.v1',chamber:sourceDigest(chamberSource,chamber),elections:[election(2022,[1,2,3,4]),election(2026,[1])]};
+  const election=(year:2022|2026,ids:number[],held:number[]=[])=>({year,candidates:sourceDigest(tseSource(year,'consulta_cand'),candidates),assets:sourceDigest(tseSource(year,'bem_candidato'),assets),declarations:[...ids.map(deputyId=>({deputyId,method:'cpf' as const,status:'sem-bens-publicados' as const})),...held.map(deputyId=>({deputyId,method:'cpf' as const,status:'retido' as const}))]});
+  const report:PatrimonyReport={schema:'clareia.patrimonio.v1',chamber:sourceDigest(chamberSource,chamber),elections:[election(2022,[1,2,3,4],[6]),election(2026,[1])]};
   const audit=capturePatrimonyAudit(report,report,'2026-11-28T00:00:00.000Z','2026-11-28T00:01:00.000Z');
   // The election of the capture year is not measured: 2026 links one deputy in five and still passes.
   assert.deepEqual(buildPatrimonyPublication(report,audit,[1,2,3,4,5]).elections.map(e=>e.matched),[1,4]);
+  // Deputy 6 is held in 2022: the row is published as under review, but it is not a link for the floor.
   assert.throws(()=>buildPatrimonyPublication(report,audit,[1,2,3,4,5,6]),/cobertura mínima: 4 de 6 deputados com candidatura vinculada em 2022; o mínimo é 80%/);
   const sameYear=capturePatrimonyAudit(report,report,'2022-11-28T00:00:00.000Z','2022-11-28T00:01:00.000Z');
   assert.throws(()=>buildPatrimonyPublication(report,sameYear,[1,2,3,4]),/sem eleição concluída/);
@@ -130,8 +134,9 @@ test('lists every held or ambiguous link for review without a CPF or a descripti
     {deputyId:17,year:2022,reason:'nome-data-repetido'},
     {deputyId:14,year:2022,reason:'bens-fora-do-formato'},
   ]});
-  // The site says "Declaração em revisão" for the status retido, so each of those must be on the list.
-  assert.deepEqual(declarations.filter(d=>d.status==='retido').map(d=>d.deputyId),items.filter(item=>item.reason==='bens-fora-do-formato').map(item=>item.deputyId));
+  // The site says "Declaração em revisão" for the status retido: those are exactly the deputies named on the list, one row each.
+  assert.deepEqual(declarations.filter(d=>d.status==='retido').map(d=>d.deputyId),[13,14,17]);
+  assert.deepEqual([...new Set(items.flatMap(item=>item.deputyId??[]))].sort(),[13,14,17]);
   assert.equal(scanCpfs(text,new Set()),0);
   for(const secret of [cpf,otherCpf,'campo que nunca sai do CSV','Exemplo'])assert.ok(!text.includes(secret));
   assert.throws(()=>patrimonyReview([{deputyId:13,year:2022,reason:'cpf-divergente',cpf} as PatrimonyReviewItem]));
