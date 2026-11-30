@@ -20,6 +20,7 @@ function bootAppJs(opts: {
   includeAmendmentsUrls?: boolean;
   fetchImpl?: AppFetch;
   portal?: boolean;
+  years?: { year: number | string; months: number[]; partial: boolean }[];
 } = {}) {
   const origin = 'https://clareia.test';
   const loc = { origin, pathname: '/', search: opts.search ?? '', href: '', assign(input: URL) { setUrl(input); } };
@@ -100,7 +101,7 @@ function bootAppJs(opts: {
   });
 
   const elements: Record<string, MockBox> = {
-    '#app': makeBox(), '#universo': makeBox(), '#answer-slot': makeBox(), '#rank-slot': makeBox(),
+    '#app': makeBox(), '#main': makeBox(), '#universo': makeBox(), '#answer-slot': makeBox(), '#rank-slot': makeBox(),
     '#editorial-feature': makeBox(), '#hero-portrait': makeBox(), '#query': makeBox(), '#suggestions': makeBox(),
     '.search-wrap': makeBox(), '.editorial-search-examples': makeBox(), '.header-search': makeBox(),
     '#detail-title': makeBox(), '#detail-body': detailBody, '#detail .close-button': makeBox(), '#toast': makeBox(), '.footer': makeBox(),
@@ -135,7 +136,7 @@ function bootAppJs(opts: {
     label: (c: string) => c, dataset: () => people, categories: ['TEST'],
     monthNames: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
     index: { snapshotId: 'snap1234567890', collectedAt: '2025-03-01T00:00:00Z', publishedAt: '2025-03-01T00:00:00Z', scope: { year: 2025, months: [1], ids: [1, 2, 3] }, validation: { sourceKind: 'annual', limitations: [] } },
-    base: '/data/pub1', sharedBase: '/data/pub1', year, defaultYear: '2025', years: [{ year: 2025, months: [1], partial: true }, { year: 2024, months: [1], partial: false }],
+    base: '/data/pub1', sharedBase: '/data/pub1', year, defaultYear: '2025', years: opts.years ?? [{ year: 2025, months: [1], partial: true }, { year: 2024, months: [1], partial: false }],
     partial: true, partialLabel: 'parcial · jan 2025', provisional: [], provisionalNote: '', ceilingPending: false, shareImages: false,
     senators: opts.senators ?? true, yearBase: () => '/data/pub1', coverage: [0],
     suppliersLoaded: () => true, loadSuppliers: () => Promise.resolve(),
@@ -190,6 +191,7 @@ function bootAppJs(opts: {
     matchMedia: () => ({ matches: true, addEventListener() {} }), setTimeout: unrefTimeout, clearTimeout,
     fetch: fetchWrap,
   };
+  vm.runInNewContext(PAGES_JS, sandbox);
   vm.runInNewContext(APP_JS, sandbox);
   if (opts.portal) vm.runInNewContext(PORTAL_JS, { ...sandbox, ResizeObserver: class {}, addEventListener: win.addEventListener });
 
@@ -213,6 +215,9 @@ function bootAppJs(opts: {
       evidence: (id: string, opts?: { kind?: string }) => void;
       closeDialog: () => Promise<void>;
       refresh: () => void;
+      yearCollectingNote: () => string;
+      methodology: () => void;
+      renderPage: (name: string) => Promise<void>;
     },
     dialog, elements, requests, downloads, location: loc,
     clickTab, clickHouse, clickAction,
@@ -220,6 +225,24 @@ function bootAppJs(opts: {
     amendmentsHtml: () => profileAmendmentsEl?.innerHTML ?? '',
   };
 }
+
+test('the Câmara expenses notice appears only before either year is published', async () => {
+  const sentence = 'Despesas de 2023 e 2024 em coleta e conferência; entram nas próximas semanas.';
+  const paragraph = `<p class="year-collecting">${sentence}</p>`;
+  const currentYear = { year: 2025, months: [1], partial: true };
+  for (const [house, publishedYear] of [['camara', null], ['senado', null], ['camara', 2023], ['camara', '2024']] as const) {
+    const years = publishedYear === null ? [currentYear] : [currentYear, { ...currentYear, year: publishedYear }];
+    const { clareia, elements } = bootAppJs({ years, search: `?casa=${house}` });
+    const visible = house === 'camara' && publishedYear === null;
+    assert.equal(clareia.yearCollectingNote(), visible ? `<span class="year-collecting">${sentence}</span>` : '');
+    await clareia.renderPage('metodologia');
+    clareia.methodology();
+    for (const html of [elements['#main'].innerHTML, elements['#detail-body'].innerHTML]) {
+      if (visible) assert.ok(html.includes(`use "Por mês".</p>${paragraph}`));
+      else assert.doesNotMatch(html, /year-collecting/);
+    }
+  }
+});
 
 const SAMPLE_INDEX = {
   schema: 'clareia.amendments-index.v1',
