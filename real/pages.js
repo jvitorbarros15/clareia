@@ -214,6 +214,7 @@
         somamos,
         conferimos,
         senado,
+        patrimonio: '<h3>Patrimônio declarado ao TSE</h3><p>Somamos em centavos os bens publicados pelo TSE em cada candidatura a deputado federal vinculada com segurança ao cadastro da Câmara. O vínculo usa o CPF em memória quando disponível nas duas fontes. Quando falta esse identificador, exigimos uma correspondência única de nome civil e data de nascimento. Publicamos apenas o ano, o total e a quantidade de bens. Dois downloads das fontes devem produzir o mesmo relatório. Candidaturas sem bens publicados ficam sem valor. R$ 0 aparece somente quando o TSE publica itens que somam zero. Os valores declarados são em reais da época da candidatura e não representam uma avaliação do patrimônio atual.</p>',
         anos,
         naoConcluimos,
         privacidade

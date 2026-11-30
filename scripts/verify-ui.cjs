@@ -490,6 +490,32 @@ check('comparison keeps the two people side by side on mobile', async () => {
   await page.close();
 });
 
+check('comparison aligns the representative pickers and profiles with their bars', async () => {
+  for (const width of [1440, 760, 390]) {
+    const page = await at(width);
+    try {
+      const centers = await page.locator('#comparacao').evaluate(section => {
+        const center = node => {
+          const rect = node.getBoundingClientRect();
+          return rect.left + rect.width / 2;
+        };
+        const pickers = [...section.querySelectorAll('.compare-controls > .person-pick')].map(center);
+        const profiles = [...section.querySelectorAll('.comparison-board .compare-person')].map(center);
+        const tracks = [...section.querySelectorAll('.compare-category')].map(row =>
+          ['.left-bar', '.right-bar'].map(selector => center(row.querySelector(selector))));
+        return {pickers, profiles, tracks};
+      });
+      assert.ok(centers.tracks.length, `comparison renders bars at ${width}`);
+      for (const row of centers.tracks) {
+        for (const [side, center] of row.entries()) {
+          assert.ok(Math.abs(centers.pickers[side] - center) <= 1, `picker follows bar ${side} at ${width}`);
+          assert.ok(Math.abs(centers.profiles[side] - center) <= 1, `profile follows bar ${side} at ${width}`);
+        }
+      }
+    } finally { await page.close(); }
+  }
+});
+
 const searchFor = async (page, q) => { await page.locator('#query').fill(q); await page.locator('#query').press('Enter'); await page.waitForTimeout(400); };
 
 check('search filter is visible', async () => {
@@ -1024,12 +1050,12 @@ check('comparison with a zero or negative base has no percentage', async () => {
   assert.ok(tiririca < 0 && acacio === 0, 'the published data has a negative and a zero total in the category');
   const diff = Math.abs(tiririca - acacio);
   await pickPair(page, data, neg, nil);
-  let center = clean(await page.locator('.comparison-center').innerText());
+  let center = clean(await page.locator('.compare-summary').innerText());
   assert.ok(!center.includes('%'), `no percent when the base is zero: ${center}`);
   assert.ok(center.includes(clean(brlCompact(diff))), `difference ${brlCompact(diff)} in: ${center}`);
   assert.ok(center.includes(`a menos para ${negName} do que para ${nilName}`), `direction a < b: ${center}`);
   await page.locator('[data-p=swap]').click();
-  center = clean(await page.locator('.comparison-center').innerText());
+  center = clean(await page.locator('.compare-summary').innerText());
   assert.ok(!center.includes('%'), `no percent after swap (base is negative): ${center}`);
   assert.ok(center.includes(clean(brlCompact(diff))), `difference after swap: ${center}`);
   assert.ok(center.includes(`a mais para ${nilName} do que para ${negName}`), `direction a > b after swap: ${center}`);
@@ -1061,8 +1087,26 @@ check('comparison with a positive base keeps its percentage', async () => {
   assert.ok(b > 0 && a > b, 'the two leaders have positive totals, the first larger');
   await pickPair(page, data, first.name, second.name);
   const expected = (Math.abs(a - b) / b * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-  const center = clean(await page.locator('.comparison-center').innerText());
+  const center = clean(await page.locator('.compare-summary').innerText());
   assert.ok(center.includes(`${expected}%`) && center.includes(`a mais para ${first.name.split(' ')[0]}`), `${expected}% in: ${center}`);
+  const toggle = page.getByRole('button', {name:/Alternar formato da comparação/});
+  const reading = page.locator('[data-compare-reading]:visible strong');
+  const times = `${(a/b).toFixed(2).replace('.', ',')}×`;
+  await toggle.hover();
+  assert.equal(await reading.innerText(), `${expected}%`);
+  await page.locator('[data-compare-reading="ratio"]:visible').waitFor({timeout:4200});
+  assert.equal(await reading.innerText(), times);
+  await page.locator('[data-compare-reading="amount"]:visible').waitFor({timeout:4200});
+  assert.equal(clean(await reading.innerText()), clean(brl(Math.abs(a-b))));
+  await page.mouse.move(0, 0);
+  await toggle.click();
+  assert.equal(await reading.innerText(), `${expected}%`);
+  await page.keyboard.press('Enter');
+  assert.equal(await reading.innerText(), times);
+  await page.locator('[data-p=swap]').click();
+  assert.equal(await reading.innerText(), times);
+  await toggle.click();
+  assert.equal(clean(await reading.innerText()), clean(brl(Math.abs(a-b))));
   await page.close();
 });
 
@@ -3319,6 +3363,29 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     assert.equal(await home404.locator('.full-portal').isVisible(), true, 'home page remains intact when index returns 404');
     assert.deepEqual(home404.errors.filter(e => !/404/.test(e)), [], 'no JS errors on home when index returns 404');
   } finally { await home404.close(); }
+});
+
+check('patrimony: held and no-assets declarations show no amount in the profile', async () => {
+  const manifest = await (await fetch(`${base}/manifest.json`)).json();
+  needCase(Boolean(manifest.domains?.patrimonio), 'the built site has no patrimonio.json published');
+  const index = await (await fetch(`${base}/${manifest.base}/index.json`)).json(), data = await (await fetch(`${base}/${manifest.base}/patrimonio.json`)).json();
+  const texts = { retido: 'Declaração em revisão.', 'sem-bens-publicados': 'Candidatura localizada, sem bens publicados nessa captura.' };
+  const people = new Set(Object.keys(texts).map(status => index.people.find(p => data.deputies[p.id]?.some(row => row.status === status))).filter(Boolean));
+  needCase(people.size > 0, 'the published patrimony has no held or no-assets declaration');
+  for (const p of people) {
+    const slug = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''), page = await at(1440, { search: `deputado/${p.id}-${slug}` });
+    await page.waitForSelector('#profile-patrimony .patrimony-list');
+    // textContent, not innerText: the elections without a link sit in a closed <details>.
+    const shown = await page.locator('#profile-patrimony .patrimony-list > div').evaluateAll(rows => rows.map(row => ({ year: Number(row.querySelector('dt').textContent.replace(/\D/g, '')), value: row.querySelector('.patrimony-value').textContent.trim(), text: row.textContent })));
+    assert.deepEqual(shown.map(row => row.year).sort(), data.elections.map(e => e.year).sort(), `one row per election for deputy ${p.id}`);
+    const declared = new Map(data.deputies[p.id].map(row => [row.year, row.status]));
+    for (const { year, value, text } of shown) {
+      if (declared.get(year) === 'declarado') { assert.match(value, /R\$/, `${year} shows the declared total`); continue; }
+      assert.equal(value, texts[declared.get(year)] ?? 'Sem candidatura vinculada com segurança.', `${year} for deputy ${p.id}`);
+      assert.doesNotMatch(text, /R\$/, `${year} for deputy ${p.id} shows no amount`);
+    }
+    await page.close();
+  }
 });
 
 (async () => {
