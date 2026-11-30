@@ -1,10 +1,10 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-type Fetch=(url:string)=>Promise<Response>;
+type Fetch=(url:string,headers?:Record<string,string>)=>Promise<Response>;
 
-export async function smokeSite(url:string,dir:string,get:Fetch=u=>fetch(u,{cache:'no-store',redirect:'manual'}),index=false):Promise<string[]>{
+export async function smokeSite(url:string,dir:string,get:Fetch=(u,headers)=>fetch(u,{cache:'no-store',redirect:'manual',headers}),index=false):Promise<string[]>{
   const site=url.replace(/\/+$/,''),failures:string[]=[];
   const local=JSON.parse(await fs.readFile(path.join(dir,'manifest.json'),'utf8')) as {base:string};
   const person=(await fs.readdir(path.join(dir,local.base,'deputados')))[0];
@@ -40,6 +40,12 @@ export async function smokeSite(url:string,dir:string,get:Fetch=u=>fetch(u,{cach
     const r=await get(`${site}/${local.base}/nao-existe.json`);await r.arrayBuffer();
     if(r.status!==404)throw new Error(`status ${r.status}, esperado 404`);
     if(!/no-store/.test(r.headers.get('cache-control')??''))throw new Error('cache-control sem no-store');
+  });
+  // A token makes the Worker read the poll database, so a missing table or binding shows here before the version goes live.
+  const votes=await fs.readFile(path.join(dir,local.base,'votacoes','index.json'),'utf8').then(text=>(JSON.parse(text) as {votes?:{id:string}[]}).votes??[],()=>[]);
+  if(votes.length)await check(`/api/enquetes/${votes[0].id}`,async()=>{
+    const r=await get(`${site}/api/enquetes/${votes[0].id}`,{'X-Poll-Token':randomBytes(32).toString('hex')});await r.arrayBuffer();
+    if(r.status!==200&&r.status!==204)throw new Error(`status ${r.status}, esperado 200 ou 204`);
   });
   return failures;
 }

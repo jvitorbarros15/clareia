@@ -7,8 +7,8 @@ import {createApp} from '../src/app.ts';
 
 const WRANGLER='wrangler',OUT='build/site',TEST_WORKER='clareia';
 const args=process.argv.slice(2),value=(name:string)=>{const i=args.indexOf(name);return i<0?'':args[i+1]??'';};
-if(args.includes('--help')){console.log(`npm run deploy:test -- --portraits PASTA [--data-root data] [--ceiling-root data] [--config config/full-site.json] [--skip-verify-ui] [--share-images] [--index] [--known ARQUIVO] [--url URL] [--allow-missing-portraits (não vale com --yes)] [--dry-run | --yes]\nMonta o site completo em ${OUT}, procura CPF, confere os valores no navegador e só então publica com o ${WRANGLER} da lockfile. Qualquer etapa que falhar interrompe a cadeia. Sem --yes nada é publicado; --dry-run roda o wrangler sem publicar (não combina com --yes). Com --yes, o passo 4 sobe uma versão sem colocá-la no ar, o passo 5 confere o site na URL de prévia dessa versão e só então a versão é promovida a 100%; se a conferência falhar, nada muda no ar e o script diz qual versão ficou sem promover. --url só define o --site-url do build. --known repassa ao scan:cpf um arquivo local de CPFs conhecidos. verify:ui roda por padrão depois de verify:browser; --skip-verify-ui pula essa suíte.`);process.exit(0);}
-for(let i=0;i<args.length;i++){if(['--yes','--dry-run','--skip-verify-ui','--allow-missing-portraits','--share-images','--index'].includes(args[i]))continue;if(['--portraits','--data-root','--ceiling-root','--config','--known','--url'].includes(args[i])&&args[i+1]){i++;continue;}throw new Error('Argumento inválido');}
+if(args.includes('--help')){console.log(`npm run deploy:test -- --portraits PASTA [--data-root data] [--ceiling-root data] [--config config/full-site.json] [--skip-verify-ui] [--share-images] [--index] [--known ARQUIVO] [--url URL] [--secrets-file ARQUIVO] [--allow-missing-portraits (não vale com --yes)] [--dry-run | --yes]\nMonta o site completo em ${OUT}, procura CPF, confere os valores no navegador e só então publica com o ${WRANGLER} da lockfile. Qualquer etapa que falhar interrompe a cadeia. Sem --yes nada é publicado; --dry-run roda o wrangler sem publicar (não combina com --yes). Com --yes, o passo 4 sobe uma versão sem colocá-la no ar, o passo 5 confere o site na URL de prévia dessa versão e só então a versão é promovida a 100%; se a conferência falhar, nada muda no ar e o script diz qual versão ficou sem promover. --url só define o --site-url do build. --known repassa ao scan:cpf um arquivo local de CPFs conhecidos. verify:ui roda por padrão depois de verify:browser; --skip-verify-ui pula essa suíte.`);process.exit(0);}
+for(let i=0;i<args.length;i++){if(['--yes','--dry-run','--skip-verify-ui','--allow-missing-portraits','--share-images','--index'].includes(args[i]))continue;if(['--portraits','--data-root','--ceiling-root','--config','--known','--url','--secrets-file'].includes(args[i])&&args[i+1]){i++;continue;}throw new Error('Argumento inválido');}
 const portraits=value('--portraits');if(!portraits)throw new Error('Informe --portraits');
 if(args.includes('--yes')&&args.includes('--dry-run'))throw new Error('--yes e --dry-run não podem ser usados juntos');
 if(args.includes('--yes')&&args.includes('--allow-missing-portraits'))throw new Error('--allow-missing-portraits não pode ser usado com --yes');
@@ -49,9 +49,11 @@ const capture=(label:string,commandArgs:string[])=>new Promise<string>((resolve,
   child.on('close',code=>code===0?resolve(out):reject(new Error(`${label} falhou (código ${code})`)));
 });
 try{
-  if(args.includes('--dry-run')){await run('4/5 wrangler versions upload --dry-run',node,[wranglerBin,'versions','upload','--dry-run'],{},WRANGLER_ENV);process.exit(0);}
+  const secretsFile=value('--secrets-file');
+  const uploadArgs=[wranglerBin,'versions','upload',...(secretsFile?['--secrets-file',secretsFile]:[])];
+  if(args.includes('--dry-run')){await run('4/5 wrangler versions upload --dry-run',node,[...uploadArgs,'--dry-run'],{},WRANGLER_ENV);process.exit(0);}
   const version=await publishVersion({
-    upload:()=>capture('4/5 wrangler versions upload',[wranglerBin,'versions','upload']),
+    upload:()=>capture('4/5 wrangler versions upload',uploadArgs),
     check:async previewUrl=>{
       console.log(`\n== 5/5 conferência na prévia da versão em ${previewUrl}`);
       let failures:string[]=[];

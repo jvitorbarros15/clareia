@@ -194,7 +194,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     for(const vote of selected){
       const {id,date,description,objects,approved}=vote;
       const details=buildPartyVotes(vote,ballots,coverageRows);
-      const entry={id,date,description:redactCpf(description),objects:objects.map(({billId,title})=>({billId,title:title===null?null:redactCpf(title)})),declared:details.declared,approved,matchesDeclared:details.matchesDeclared};
+      const entry={id,date,description:redactCpf(description),objects:objects.map(({billId,title,summary})=>({billId,title:title===null?null:redactCpf(title),summary:summary==null?null:redactCpf(summary)})),declared:details.declared,approved,matchesDeclared:details.matchesDeclared};
       const json=JSON.stringify({...entry,rows:details.rows,differences:details.differences});
       if(scanCpfs(json,new Set()))throw new Error('Identificador privado nas votações por partido');
       if(/[/\\:]/.test(id)||id.toLowerCase()==='index')throw new Error('Identificador de votação inválido para publicação');
