@@ -27,6 +27,7 @@
     MS:['Mato Grosso do Sul',4,4], MG:['Minas Gerais',8,4], ES:['Espírito Santo',10,4], SP:['São Paulo',7,5], RJ:['Rio de Janeiro',9,5],
     PR:['Paraná',5,5], SC:['Santa Catarina',6,6], RS:['Rio Grande do Sul',5,7]
   };
+  C.setSearchStates?.(UF);
   const color = ['var(--accent)','#c2731a','var(--chart3)'];
   const lab = C.label;
   // catText and scopeText return HTML-safe text: every use is inside innerHTML.
@@ -207,13 +208,25 @@
   }
   function directoryCards() {
     const normalize=s=>s.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    const ppl=C.all().filter(p=>normalize(p.name).includes(normalize(state.rosterQuery))),shown=ppl.slice(0,state.rosterLimit);
+    const ppl=C.all().filter(p=>(state.rosterUF==='Todos'||p.uf===state.rosterUF)&&(state.rosterParty==='Todos'||p.party===state.rosterParty)&&normalize(p.name).includes(normalize(state.rosterQuery))),shown=ppl.slice(0,state.rosterLimit);
     const head=editorial&&ppl.length?`<div class="directory-head" aria-hidden="true"><span>Representante</span><span>Despesas ${C.state.metric==='mensal'?'por mês':'no recorte'}</span><span>Projetos${C.state.metric==='mensal'&&!window.ClareiaData.billsApproved?' por mês':''}</span><span></span></div>`:'';
     return ppl.length?head+shown.map(p=>`<article class="directory-card"><div class="directory-person">${C.avatar(p)}<div><h3>${esc(p.name)}</h3><p>${esc(C.context(p))} · ID Câmara ${p.officialId}</p></div>${followButton(p.id)}</div><div class="directory-stats"><button data-action="evidence" data-id="${p.id}" data-kind="gastos">${p.noExercise?`<b class="no-exercise">Sem exercício confirmado em ${C.state.year}</b><small class="${p.exerciseReviewMonths?.length?'held-tag':''}">${p.exerciseReviewMonths?.length?'exercício em revisão · fora do ranking':'não entra no ranking de gastos'}</small>`:p.heldMonths?.length&&!p.cells.length?`<b class="no-exercise">Em revisão</b><small class="${p.exerciseReviewMonths?.length?'held-tag':''}">${p.exerciseReviewMonths?.length?'exercício em revisão · fora do ranking':`${p.heldMonths.length===1?'1 mês':p.heldMonths.length+' meses'} aguardando conferência`}</small>`:`<b>${compact(C.sum(C.cells(p))/(C.state.metric==='mensal'?p.months:1))}</b><small class="${p.heldMonths?.length||p.exerciseReviewMonths?.length||C.fewMonths(p)?'held-tag':''}">${p.heldMonths?.length?`parcial · ${p.heldMonths.length===1?'1 mês':p.heldMonths.length+' meses'} em revisão`:p.exerciseReviewMonths?.length?'exercício em revisão · fora do ranking':C.fewMonths(p)?`exerceu ${p.exercisedMonths} de ${window.ClareiaData.coverage.length} meses · fora do ranking`:`despesas ${C.state.metric==='mensal'?'por mês':'no recorte'}`}</small>`}</button><button data-action="evidence" data-id="${p.id}" data-kind="projetos"><b>${p.projects===null?C.pending:number(p.projects)}</b><small>${p.projects===null?`projetos ${C.state.metric==='mensal'?'por mês':'apresentados'}`:'projetos como proponente'}</small></button></div><div class="directory-actions"><button data-action="profile" data-id="${p.id}">Abrir perfil →</button>${C.comparable(p)?`<button data-p-add-compare="${p.id}">Comparar +</button>`:''}</div></article>`).join('')+C.listMore(ppl.length,state.rosterLimit,ROSTER_STEP,'roster','deputados'):'<div class="empty-state"><b>Nenhum perfil encontrado.</b><p>A busca consulta os deputados desta versão.</p><button class="outline-button" data-p="clear-directory">Limpar filtros</button></div>';
   }
   function directory() {
-    return `<div class="directory-heading"><h3>Encontre um representante</h3><span>${C.all().length} deputados · ${C.span()}</span></div><div class="directory-controls"><label><span class="sr-only">Nome do representante</span><input id="roster-query" placeholder="Buscar por nome" value="${esc(state.rosterQuery)}"></label></div><div class="directory-grid" id="directory-grid" aria-live="polite">${directoryCards()}</div>`;
+    const filter=UF[state.rosterUF]?.[0]??(state.rosterParty==='Todos'?'':state.rosterParty);
+    return `<div class="directory-heading"><h3>Encontre um representante</h3><span>${C.all().length} deputados · ${C.span()}</span></div><div class="directory-controls"><label><span class="sr-only">Nome do representante</span><input id="roster-query" placeholder="Buscar por nome" value="${esc(state.rosterQuery)}"></label>${filter?`<button class="outline-button" data-p="clear-directory" aria-label="Limpar filtro: ${esc(filter)}">${esc(filter)} ×</button>`:''}</div><div class="directory-grid" id="directory-grid" aria-live="polite">${directoryCards()}</div>`;
   }
+  C.filterDirectory=()=>{
+    const section=$('#pessoas'),item=C.directorySelection;
+    if(!section||!item)return;
+    C.directorySelection=null;
+    state.rosterQuery='';state.rosterLimit=ROSTER_STEP;
+    state.rosterUF=item.kind==='uf'?item.id:'Todos';
+    state.rosterParty=item.kind==='party'?item.id:'Todos';
+    renderPart('pessoas',directory);
+    $('#roster-query').focus({preventScroll:true});
+    section.scrollIntoView({block:'start'});
+  };
 
   const activityCache=new Map();
   const activityData=id=>{if(!activityCache.has(id))activityCache.set(id,fetch(window.ClareiaData.activityUrl(id)).then(r=>{if(!r.ok)throw new Error();return r.json();}).catch(error=>{activityCache.delete(id);throw error;}));return activityCache.get(id);};
@@ -593,6 +606,7 @@
   // Every section reads the monthly and supplier cells, so the page is drawn only once they are loaded.
   window.ClareiaData.loadSuppliers().then(()=>{
     mount();
+    C.filterDirectory();
     updateFollowCount();
     syncHouse();
     if(route?.type==='estado'&&UF[route.uf]){syncEstado();(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>$('#atlas')?.scrollIntoView({block:'start'})));}

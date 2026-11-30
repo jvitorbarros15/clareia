@@ -1326,7 +1326,7 @@ check('external text is escaped once', async () => {
   assert.ok((await chartTitle.textContent()).startsWith(name + ' · '), 'chart title preserves the name');
 
   await page.locator('#query').focus();
-  const example = page.locator('#suggestions:not([hidden]) button').first();
+  const example = page.locator('#search-examples:not([hidden]) button').first();
   const firstName = name.split(' ')[0];
   await inspect('example questions', [example, firstName]);
   assert.equal(await example.getAttribute('data-question'), await text(example));
@@ -3051,6 +3051,164 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
   }
 });
 
+check('unified search at 1440 and 390', async () => {
+  const manifest = await (await fetch(base + '/manifest.json')).json();
+  const publishedBase = '/' + manifest.base;
+  const index = await (await fetch(base + publishedBase + '/index.json')).json();
+  const deputy = index.scope.ids[0];
+  const name = 'João Silveira <img onerror>';
+  const ano = manifest.defaultYear - 1;
+  const senator = { senatorId: 9201, year: ano, name: 'Cecília Senado', totalCents: 100, records: 1, photo: null, unassignedCents: 0, byType: {}, suppliers: {}, byMonth: {}, months: [], review: {}, ceiling: [] };
+  const vote = { id: 'search-vote', date: `${manifest.defaultYear}-03-10`, description: 'Votação Crisantemo', objects: [], approved: '1', declared: { yes: 0, no: 0, other: 0 }, matchesDeclared: true };
+  for (const width of [1440, 390]) {
+    let indexRequests = 0, senateRequests = 0, billRequests = 0;
+    const billsReady = Promise.withResolvers();
+    const senateReady = Promise.withResolvers();
+    const bills = Array.from({ length: 5 }, (_, i) => [77 + i, 'PL', 123 + i, manifest.defaultYear]);
+    const longVotes = Array.from({ length: 5 }, (_, i) => ({ ...vote, id: `long-${i}`, description: 'Votação Mandacaru ' + 'x'.repeat(500) }));
+    const page = await at(width, { before: async page => {
+      await page.route(base + '/manifest.json', route => route.fulfill({ json: { ...manifest, senators: true } }));
+      await page.route(base + publishedBase + '/index.json', route => route.fulfill({ json: {
+        ...index, people: index.people.map(p => p.id === deputy ? { ...p, name, uf: 'SP' } : { ...p, uf: 'RJ' }),
+      } }));
+      await page.route(base + publishedBase + '/summary.json', async route => {
+        const res = await route.fetch(), summary = await res.json();
+        await route.fulfill({ json: { ...summary, billsId: 'search-fixture', people: summary.people.map(p => ({ ...p, party: p.id === deputy ? 'TST' : 'TXX' })) } });
+      });
+      await page.route('**/atividade/*.json', route => route.fulfill({ json: { bills: [], votes: [] } }));
+      await page.route('**/votacoes/index.json', route => { indexRequests++; return route.fulfill({ json: { votes: [vote, ...longVotes] } }); });
+      await page.route('**/votacoes/search-vote.json', route => route.fulfill({ json: { ...vote, differences: {}, rows: [] } }));
+      await page.route('**/senadores/index.json', route => {
+        senateRequests++;
+        return route.fulfill({ json: { schema: 'clareia.senators-index.v1', years: [{ year: ano, file: `${ano}.json` }] } });
+      });
+      await page.route(`**/senadores/${ano}.json`, async route => {
+        await senateReady.promise;
+        return route.fulfill({ json: { schema: 'clareia.senators-year.v1', publicationId: 'search-fixture', year: ano, totalCents: 100, records: 1, collectedAt: null, senators: [senator] } });
+      });
+      await page.route('**/busca-projetos.json', async route => {
+        billRequests++;
+        await billsReady.promise;
+        return route.fulfill({ json: bills });
+      });
+      await page.context().route('https://www.camara.leg.br/propostas-legislativas/77', route => route.fulfill({ body: 'Câmara' }));
+    } });
+    try {
+      const input = page.getByRole('combobox', { name: 'Pergunte sobre os dados' });
+      const list = page.locator('#suggestions');
+      const group = label => list.getByRole('group', { name: label });
+      const option = label => group(label).getByRole('option').first();
+      await page.locator('#votacao-chave').waitFor();
+      assert.deepEqual([indexRequests, senateRequests, billRequests], [1, 0, 0]);
+      assert.equal(await input.getAttribute('aria-controls'), 'suggestions');
+      assert.equal(await list.getAttribute('role'), 'listbox');
+      const billRequest = page.waitForRequest(r => r.url().endsWith('/busca-projetos.json'));
+      await input.focus();
+      await billRequest;
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.locator('#search-examples button:focus').count(), 1);
+      assert.equal(await list.getByRole('button', { includeHidden: true }).count(), 0);
+
+      const painted = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      for (const dismiss of ['Tab', 'Enter', 'Escape']) {
+        await input.fill(dismiss === 'Enter' ? 'Quem mais gastou?' : 'pl 12');
+        await input.press(dismiss);
+        if (dismiss === 'Escape') assert.equal(await input.evaluate(el => el === document.activeElement), true);
+        assert.equal(await input.getAttribute('aria-expanded'), 'false');
+        assert.equal(await input.getAttribute('aria-activedescendant'), null);
+      }
+      const billsLoaded = page.waitForResponse(r => r.url().endsWith('/busca-projetos.json'));
+      billsReady.resolve();
+      await (await billsLoaded).finished();
+      await painted();
+      assert.equal(await input.getAttribute('aria-expanded'), 'false');
+      await page.locator('#answer-slot .answer').waitFor();
+      await input.fill('cecilia');
+      await input.fill('joao sil');
+      const senateLoaded = page.waitForResponse(r => r.url().endsWith(`/senadores/${ano}.json`));
+      senateReady.resolve();
+      await (await senateLoaded).finished();
+      await painted();
+      await option('Deputados').waitFor();
+      assert.equal(await option('Senadores').count(), 0);
+      await input.fill('mandacaru');
+      await option('Votações').waitFor();
+      assert.equal(await option('Deputados').count(), 0);
+      assert.equal(await page.locator('#search-examples').isVisible(), false);
+      assert.equal(await page.locator('.editorial-search-examples').isVisible(), false);
+      for (const model of ['editorial', 'explorador']) {
+        await page.evaluate(model => { document.body.dataset.model = model; }, model);
+        assert.deepEqual(await list.evaluate(el => ({
+          list: el.scrollWidth <= el.clientWidth,
+          page: document.documentElement.scrollWidth <= innerWidth,
+          scrolls: el.scrollHeight > el.clientHeight,
+        })), { list: true, page: true, scrolls: true }, `${model} at ${width}`);
+      }
+      await page.evaluate(() => { document.body.dataset.model = 'editorial'; });
+
+      await input.fill('pl 12');
+      const billOption = option('Projetos');
+      assert.equal(await text(billOption), `PL 123/${manifest.defaultYear}`);
+      assert.equal(await billOption.getAttribute('rel'), 'noopener');
+      assert.equal(await billOption.getAttribute('target'), '_blank');
+      await input.press('ArrowDown');
+      assert.equal(await input.getAttribute('aria-activedescendant'), await billOption.getAttribute('id'));
+      await input.press('ArrowUp');
+      assert.equal(await input.getAttribute('aria-activedescendant'), await group('Projetos').getByRole('option').last().getAttribute('id'));
+      await input.press('ArrowDown');
+      assert.equal(await input.getAttribute('aria-activedescendant'), await billOption.getAttribute('id'));
+      const opened = page.context().waitForEvent('page');
+      await input.press('Enter');
+      const popup = await opened;
+      await popup.waitForURL('https://www.camara.leg.br/propostas-legislativas/77');
+      await popup.close();
+
+      await input.fill('joao silveira onerr');
+      const deputyOption = option('Deputados');
+      assert.equal(await text(deputyOption), name);
+      assert.equal(await deputyOption.locator('img').count(), 0);
+      await input.press('ArrowUp');
+      const active = await input.getAttribute('aria-activedescendant');
+      assert.equal(await list.locator('[aria-selected=true]').getAttribute('id'), active);
+      await input.press('ArrowDown');
+      assert.equal(await input.getAttribute('aria-activedescendant'), await list.getByRole('option').first().getAttribute('id'));
+      await input.press('Enter');
+      await page.waitForURL(url => url.pathname.startsWith(`/deputado/${deputy}-`));
+      assert.equal(await text(page.locator('#detail .profile-head h3')), name);
+      await page.locator('#detail [data-action=close]').first().click();
+      await page.waitForURL(url => url.pathname === '/');
+
+      await input.fill('cecilia');
+      await option('Senadores').click();
+      await page.waitForURL(url => url.pathname === '/senador/9201-cecilia-senado' && url.searchParams.get('ano') === String(ano));
+      await page.locator('#detail .profile-head').waitFor();
+      assert.match(await text(page.locator('#detail .profile-head')), new RegExp(`CEAPS ${ano}`));
+      await page.locator('#detail [data-action=close]').first().click();
+      await page.waitForURL(url => url.pathname === '/');
+
+      for (const [query, label, filter] of [['tst', 'Partidos', 'TST'], ['sao paulo', 'Estados', 'São Paulo']]) {
+        await input.fill(query);
+        await option(label).click();
+        const directory = page.locator('#pessoas');
+        assert.equal(await directory.getByRole('button', { name: `Limpar filtro: ${filter}` }).count(), 1);
+        assert.deepEqual(await directory.locator('.directory-card h3').allTextContents(), [name]);
+        assert.equal(await directory.locator('#roster-query:focus').count(), 1);
+      }
+      await input.fill('crisantemo');
+      await option('Votações').click();
+      await page.waitForURL(url => url.pathname === '/votacao/search-vote');
+      await recordsShown(page);
+      assert.match(await text(page.locator('#detail')), /Votação Crisantemo/);
+      assert.deepEqual([indexRequests, senateRequests, billRequests], [1, 1, 1]);
+    } finally {
+      billsReady.resolve();
+      senateReady.resolve();
+      await page.close();
+    }
+  }
+});
+
 check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures at 1440 and 390', async () => {
   const data = await published();
   const known = data.people[0];
@@ -3213,7 +3371,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     for (const { name, fn } of checks) {
       if (only && !name.toLowerCase().includes(only)) continue;
       ran++;
-      try { await fn(); console.log(`PASS ${name}`); }
+      try { await Promise.race([fn(), new Promise((_, reject) => setTimeout(() => reject(new Error('check timed out after 120 s')), 120e3).unref())]); console.log(`PASS ${name}`); }
       catch (error) {
         if (error instanceof NoCase) { skipped++; console.log(`SKIP ${name}\n  sem caso no dado: ${error.message}`); }
         else { failed++; console.log(`FAIL ${name}\n  ${String(error.message).split('\n').join('\n  ')}`); }

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {gzipSync} from 'node:zlib';
 import {openDB} from '../src/store.ts';
 import type {DB} from '../src/store.ts';
 import {publishDomain,recordDomainAudit} from '../src/publications.ts';
-import {buildSite,checkLimits,dataFolderId} from '../src/build-site.ts';
+import {billSearchIndex,buildSite,checkLimits,dataFolderId} from '../src/build-site.ts';
 import {snapshotId} from '../src/model.ts';
 import type {Expense,Snapshot} from '../src/model.ts';
 import {storePeopleCoverage} from '../src/people-publication.ts';
@@ -23,6 +24,13 @@ function version(records:Expense[],ids=[1,2]):Snapshot{
   return {...body,id:snapshotId(body)};
 }
 const report={checkedAt:'2025-03-02T00:00:00Z',status:'passed'};
+test('bill search index rejects fixtures over 150 KB gzipped',()=>{
+  const bills=Array.from({length:60_000},(_,i)=>({id:i+1,type:'PL',number:i+1,year:2025,summary:'Ementa '.repeat(100)}));
+  const json=billSearchIndex(bills.slice(0,20_000));
+  assert.ok(gzipSync(json).length<=150*1024);
+  assert.deepEqual(JSON.parse(json).at(-1),[20_000,'PL',20_000,2025]);
+  assert.throws(()=>billSearchIndex(bills),/150 KB em gzip/);
+});
 async function setup(task:(db:DB,dir:string,portraits:string)=>Promise<void>){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-site-')),portraits=path.join(dir,'portraits'),db=await openDB(true);
   await fs.mkdir(portraits);await fs.writeFile(path.join(portraits,'1.jpg'),'jpg');
@@ -445,7 +453,7 @@ test('two years write the extra year under its own folder with its own totals',(
   await fs.writeFile(path.join(portraits,'3.jpg'),'jpg3');
   await approve(db,b);await approve(db,a);
   const {storeBillsVersion}=await import('../src/bills-publication.ts');
-  const bill={id:9,type:'PL',number:9,year:2026,summary:'Ementa',situation:'x',situationAt:null,norm:null,authors:[{deputyId:3,proponent:true}],otherProponents:0,issues:[]},bodyBills={schema:'clareia.bills-version.v1' as const,metric:'camara.bills.authorship.v1' as const,scope:{years:[2025,2026],types:['PL']},bills:[bill],people:[1,2,3].map(id=>({id,proposed:id===3?1:0,joint:0,coauthored:0,norms:0}))};
+  const bill={id:9,type:'PL',number:9,year:2026,summary:'Ementa',situation:'x',situationAt:null,norm:null,authors:[{deputyId:1,proponent:false},{deputyId:3,proponent:true}],otherProponents:0,issues:[]},bodyBills={schema:'clareia.bills-version.v1' as const,metric:'camara.bills.authorship.v1' as const,scope:{years:[2025,2026],types:['PL']},bills:[bill],people:[1,2,3].map(id=>({id,proposed:id===3?1:0,joint:0,coauthored:id===1?1:0,norms:0}))};
   const bills={...bodyBills,id:hash(canonical(bodyBills)),sources:[],collectedAt:'2026-11-09T00:00:00Z',publishedAt:'2026-11-09T00:00:00Z'};
   await storeBillsVersion(db,bills as never);await recordDomainAudit(db,bills.id,'passed',report);
   const plan={defaultYear:2025,years:[{year:2026,publicationId:b.id,ceiling:null},{year:2025,publicationId:a.id,ceiling:null}]};
@@ -471,6 +479,9 @@ test('two years write the extra year under its own folder with its own totals',(
   assert.deepEqual((await fs.readdir(path.join(base,'portraits'))).sort(),['1.jpg','3.jpg']);
   assert.deepEqual((await fs.readdir(path.join(base,'atividade'))).sort(),['1.json','2.json','3.json']);
   assert.equal((await json(base,'atividade','3.json')).bills[0].id,9);
+  assert.equal((await json(base,'atividade','1.json')).bills[0].id,9);
+  assert.deepEqual(await json(base,'busca-projetos.json'),[[9,'PL',9,2026]]);
+  assert.match(await fs.readFile(path.join(dist,'index.html'),'utf8'),/src="\/search\.js\?v=[0-9a-f]{10}"/);
   const folderWith=await dataFolderId(path.join(dist,'data',built.publicationId));assert.equal(folderWith,built.publicationId);
 }));
 test('the default year must be the active version and every named year must be approved and of its year',()=>setup(async(db,dist,portraits)=>{

@@ -7,6 +7,7 @@ import * as ClareiaView from '../src/view.ts';
 
 const DATA_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'data.js'), 'utf8');
 const APP_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'app.js'), 'utf8');
+const SEARCH_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'search.js'), 'utf8');
 const PORTAL_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'portal.js'), 'utf8');
 const PAGES_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'pages.js'), 'utf8');
 
@@ -20,6 +21,8 @@ function bootAppJs(opts: {
   includeAmendmentsUrls?: boolean;
   fetchImpl?: AppFetch;
   portal?: boolean;
+  searchName?: string;
+  billsApproved?: boolean;
 } = {}) {
   const origin = 'https://clareia.test';
   const loc = { origin, pathname: '/', search: opts.search ?? '', href: '', assign(input: URL) { setUrl(input); } };
@@ -57,6 +60,8 @@ function bootAppJs(opts: {
     attrs: {} as Record<string, string>,
     dataset: {} as Record<string, string>,
     setAttribute(k: string, v: string) { this.attrs[k] = String(v); },
+    removeAttribute(k: string) { delete this.attrs[k]; },
+    closest() { return null; },
     focus(_opts?: unknown) {},
     scrollIntoView(_opts?: unknown) {},
     before() {},
@@ -101,7 +106,7 @@ function bootAppJs(opts: {
 
   const elements: Record<string, MockBox> = {
     '#app': makeBox(), '#universo': makeBox(), '#answer-slot': makeBox(), '#rank-slot': makeBox(),
-    '#editorial-feature': makeBox(), '#hero-portrait': makeBox(), '#query': makeBox(), '#suggestions': makeBox(),
+    '#editorial-feature': makeBox(), '#hero-portrait': makeBox(), '#query': makeBox(), '#suggestions': makeBox(), '#search-examples': makeBox(),
     '.search-wrap': makeBox(), '.editorial-search-examples': makeBox(), '.header-search': makeBox(),
     '#detail-title': makeBox(), '#detail-body': detailBody, '#detail .close-button': makeBox(), '#toast': makeBox(), '.footer': makeBox(),
   };
@@ -128,10 +133,11 @@ function bootAppJs(opts: {
     { id: '2', officialId: 2, name: 'Bruno Lima', photo: null, sourceUrl: '', social: [], uf: 'RJ', ufNote: null, party: 'PT', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 20000, count: 1 }], total: 20000 },
     { id: '3', officialId: 3, name: 'Carla Dias', photo: null, sourceUrl: '', social: [], uf: 'SP', ufNote: null, party: 'MDB', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 10000, count: 1 }], total: 10000 },
   ];
+  if (opts.searchName) people[0].name = opts.searchName;
 
   const includeUrls = opts.includeAmendmentsUrls !== false;
   const clareiaData: Record<string, unknown> = {
-    minMonths: 1, ceiling: null, coverageApproved: false, billsApproved: false, votesApproved: false, billsYears: [], votesYears: [],
+    minMonths: 1, ceiling: null, coverageApproved: false, billsApproved: opts.billsApproved ?? false, votesApproved: false, billsYears: [], votesYears: [],
     label: (c: string) => c, dataset: () => people, categories: ['TEST'],
     monthNames: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
     index: { snapshotId: 'snap1234567890', collectedAt: '2025-03-01T00:00:00Z', publishedAt: '2025-03-01T00:00:00Z', scope: { year: 2025, months: [1], ids: [1, 2, 3] }, validation: { sourceKind: 'annual', limitations: [] } },
@@ -173,7 +179,7 @@ function bootAppJs(opts: {
     addEventListener(type: string, fn: (ev: unknown) => void) {
       const list = docListeners.get(type) ?? []; list.push(fn); docListeners.set(type, list);
     },
-    dispatchEvent(event: { type: string }) { for (const fn of docListeners.get(event.type) ?? []) fn(event); },
+    dispatchEvent(event: { type: string; target?: unknown; key?: string; preventDefault?: () => void }) { for (const fn of docListeners.get(event.type) ?? []) fn(event); },
   };
   class CustomEvent { type: string; constructor(type: string) { this.type = type; } }
   const unrefTimeout = (fn: () => void, ms?: number) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
@@ -190,6 +196,7 @@ function bootAppJs(opts: {
     matchMedia: () => ({ matches: true, addEventListener() {} }), setTimeout: unrefTimeout, clearTimeout,
     fetch: fetchWrap,
   };
+  vm.runInNewContext(SEARCH_JS, win);
   vm.runInNewContext(APP_JS, sandbox);
   if (opts.portal) vm.runInNewContext(PORTAL_JS, { ...sandbox, ResizeObserver: class {}, addEventListener: win.addEventListener });
 
@@ -215,11 +222,78 @@ function bootAppJs(opts: {
       refresh: () => void;
     },
     dialog, elements, requests, downloads, location: loc,
+    document: doc,
     clickTab, clickHouse, clickAction,
     scrolledToAmendments: () => scrolledToAmendments,
     amendmentsHtml: () => profileAmendmentsEl?.innerHTML ?? '',
   };
 }
+
+test('unified search renders names as text and discards late results after dismissal or a new query', async () => {
+  for (const dismiss of ['Escape', 'blur', 'submit', 'new query']) {
+    let release!: (response: Awaited<ReturnType<AppFetch>>) => void;
+    const delayed = new Promise<Awaited<ReturnType<AppFetch>>>(resolve => { release = resolve; });
+    const app = bootAppJs({ senators: false, searchName: 'João Silva <img onerror>', fetchImpl: () => delayed });
+    const input = app.elements['#query'], list = app.elements['#suggestions'], doc = app.document;
+    input.id = 'query';
+    doc.activeElement = input;
+    input.value = 'Quem mais gastou?';
+    doc.dispatchEvent({ type: 'input', target: input });
+    assert.equal(list.hidden, true);
+    if (dismiss === 'Escape') doc.dispatchEvent({ type: 'keydown', key: 'Escape', target: input });
+    if (dismiss === 'blur') {
+      doc.activeElement = doc.body;
+      doc.dispatchEvent({ type: 'focusout', target: input });
+    }
+    if (dismiss === 'submit') doc.dispatchEvent({ type: 'submit', target: { id: 'search-form' }, preventDefault() {} });
+    if (dismiss === 'new query') {
+      input.value = 'joao sil';
+      doc.dispatchEvent({ type: 'input', target: input });
+    }
+    release({ ok: true, json: async () => ({ votes: [{ id: 'late-vote', date: '2025-03-01', description: 'Quem mais gastou?' }] }) });
+    await flush();
+    assert.equal(list.hidden, dismiss !== 'new query', dismiss);
+    assert.doesNotMatch(list.innerHTML, /late-vote|Quem mais gastou\?/);
+    if (dismiss === 'new query') {
+      assert.match(list.innerHTML, />João Silva &lt;img onerror&gt;<\/div>/);
+      assert.doesNotMatch(list.innerHTML, /<img/);
+    }
+    if (dismiss === 'submit') assert.match(app.elements['#answer-slot'].innerHTML, /João/);
+    doc.activeElement = input;
+    input.value = 'Quem mais gastou?';
+    doc.dispatchEvent({ type: 'focusin', target: input });
+    await flush();
+    assert.equal(list.hidden, false);
+    assert.match(list.innerHTML, /Quem mais gastou\?/);
+  }
+});
+
+test('unified search keeps other groups available and retries a failed bill index on refocus', async () => {
+  let attempts = 0;
+  const app = bootAppJs({ senators: false, billsApproved: true, fetchImpl: async url => {
+    if (!url.endsWith('/busca-projetos.json')) return { ok: true, json: async () => ({ votes: [] }) };
+    if (++attempts === 1) return { ok: false, status: 503, json: async () => null };
+    return { ok: true, json: async () => [[77, 'PL', 123, 2025]] };
+  } });
+  const input = app.elements['#query'], list = app.elements['#suggestions'], doc = app.document;
+  assert.equal(attempts, 0);
+  input.id = 'query';
+  input.value = 'pl';
+  doc.activeElement = input;
+  doc.dispatchEvent({ type: 'focusin', target: input });
+  await flush();
+  assert.equal(attempts, 1);
+  assert.equal(list.hidden, false);
+  assert.match(list.innerHTML, /aria-label="Partidos"/);
+  assert.doesNotMatch(list.innerHTML, /aria-label="Projetos"/);
+  doc.activeElement = doc.body;
+  doc.dispatchEvent({ type: 'focusout', target: input });
+  doc.activeElement = input;
+  doc.dispatchEvent({ type: 'focusin', target: input });
+  await flush();
+  assert.equal(attempts, 2);
+  assert.match(list.innerHTML, /PL 123\/2025/);
+});
 
 const SAMPLE_INDEX = {
   schema: 'clareia.amendments-index.v1',
