@@ -7,10 +7,9 @@
   "ratelimits": [
     { "name": "POLL_RATE_LIMIT", "namespace_id": "242", "simple": { "limit": 20, "period": 60 } }
   ],
-  // Para ativar as enquetes, configure o UUID do banco D1 seguindo o README.
-  // "d1_databases": [
-  //   { "binding": "POLLS", "database_name": "clareia-polls", "database_id": "<UUID do banco>" }
-  // ],
+  "d1_databases": [
+    { "binding": "POLLS", "database_name": "clareia-polls", "database_id": "f012bab1-ae0d-4a05-9587-5ed855a66823" }
+  ],
   "routes": [
     { "pattern": "clareia.org", "custom_domain": true },
     { "pattern": "www.clareia.org", "custom_domain": true }
