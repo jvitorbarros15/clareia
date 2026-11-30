@@ -214,6 +214,16 @@ Para incluir o recorte em uma montagem, aponte `patrimonyRun` na configuração 
 
 O build produz `dist/` para hospedagem estática. A versão de teste é publicada manualmente no Cloudflare Workers, como site estático e fora dos buscadores. O [CI](.github/workflows/ci.yml) executa a checagem de tipos e os testes em pushes e pull requests.
 
+#### Enquetes nas votações-chave
+
+Para ativar a enquete, crie um [banco D1](https://developers.cloudflare.com/d1/get-started/) com `npx wrangler d1 create clareia-polls`, configure o binding `POLLS` em `wrangler.jsonc` com o UUID retornado e aplique as migrações com `npx wrangler d1 migrations apply POLLS --remote`. Na primeira publicação, passe `--secrets-file CAMINHO` ao fluxo de deploy do Clareia, com `POLL_RATE_SECRET` e `TURNSTILE_SECRET` definidos em um arquivo local privado. Use um valor aleatório de pelo menos 32 bytes em `POLL_RATE_SECRET`. Para teste local, use `--local` na migração e defina os segredos em um arquivo `.env.local` lido por `wrangler dev`.
+
+O voto exige o [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/). Crie um widget para `clareia.org` no painel do Cloudflare, use a chave secreta em `TURNSTILE_SECRET` e escreva a chave do site na constante `TURNSTILE_SITE_KEY` de `real/app.js`. Sem a chave do site ninguém vota e a enquete só mostra um voto já registrado. Sem `TURNSTILE_SECRET` a enquete não aparece.
+
+Para encerrar uma enquete, rode `npx wrangler d1 execute POLLS --remote --command "INSERT INTO poll_totals (vote_id, yes, no, closed) VALUES ('ID', 0, 0, 1) ON CONFLICT (vote_id) DO UPDATE SET closed = 1"`. O banco apaga os registros de cada voto dessa votação, mantém os totais e deixa de aceitar votos nela.
+
+Cada navegador guarda uma chave aleatória por votação. Para cada voto, o D1 guarda o identificador da votação, o hash da chave e a escolha. O limite do Worker usa um hash de IP (o prefixo /64 nos endereços IPv6) com janela horária no [contador temporário do Cloudflare](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/). O placar fica disponível após o voto, junto dos partidos cuja maioria dos votos Sim e Não coincidiu com a escolha. O visitante pode trocar de opção pelo placar e continua contando como um único voto. A enquete aparece quando o banco e os bindings estão configurados.
+
 ## Evolução da plataforma
 
 A expansão segue a validação das fontes e das regras de cada domínio:

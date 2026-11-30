@@ -1,5 +1,6 @@
 import {parse} from 'csv-parse/sync';
 import {canonical,hash} from './model.ts';
+import {redactCpf} from './cpf-scan.ts';
 import {ballotsHash,voteFileUrl,votesContentId} from './votes.ts';
 import type {Ballot,VotesReport,VoteSource} from './votes.ts';
 
@@ -36,6 +37,8 @@ export async function auditVotes(report:VotesReport,ballots:Ballot[],read:(sourc
     if(d.data!==v.date||d.siglaOrgao!==v.organ||(d.descricao.search(/cpf|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}/i)<0&&d.descricao!==v.description))failures.push('fields-'+d.id);
     const expectedMatters=(mattersOf.get(d.id)??[]).map(m=>[/^[1-9][0-9]*$/.test(m.proposicao_id)?Number(m.proposicao_id):null,clean(m.proposicao_titulo)]);
     if(canonical(expectedMatters)!==canonical(v.objects.map(o=>[o.billId,clean(o.title??'')])))failures.push('matters-'+d.id);
+    const summaries=(mattersOf.get(d.id)??[]).map(m=>m.proposicao_ementa?redactCpf(m.proposicao_ementa):null);
+    if(canonical(summaries)!==canonical(v.objects.map(o=>o.summary??null)))failures.push('summaries-'+d.id);
     if(canonical(issues.sort())!==canonical(v.issues))failures.push('issues-'+d.id);
     if(canonical(Object.entries(tally).sort(([a],[b])=>a.localeCompare(b)))!==canonical(Object.entries(v.observed).sort(([a],[b])=>a.localeCompare(b)))||v.ballots!==n)failures.push('tally-'+d.id);
     total+=n;if(issues.length)held++;
