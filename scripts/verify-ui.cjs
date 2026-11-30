@@ -207,7 +207,14 @@ check('scope labels follow the coverage', async () => {
 
 check('Panorama header separates the number of deputies from the word', async () => {
   const page = await at(1440);
-  assert.doesNotMatch(clean(await page.locator('.p-overview-head span').innerText()), /^\d+deputados?/, 'the count runs into the word');
+  assert.doesNotMatch(clean(await page.locator('.p-overview-head span:not(.year-collecting)').innerText()), /^\d+deputados?/, 'the count runs into the word');
+  const manifest = await (await page.request.get(base + '/manifest.json')).json();
+  const notice = page.locator('.p-overview-head .year-collecting');
+  if ((manifest.years ?? []).some(y => [2023, 2024].includes(Number(y.year)))) {
+    assert.equal(await notice.count(), 0, 'the Panorama notice is hidden once either year is published');
+  } else {
+    assert.equal(await text(notice), 'Despesas de 2023 e 2024 em coleta e conferência; entram nas próximas semanas.');
+  }
   await page.close();
 });
 
@@ -1768,7 +1775,7 @@ check('a link without uf never matches deputies who have no uf, so a question st
   for (const search of [`?q=${encodeURIComponent('Quem mais gastou?')}`, `?q=${encodeURIComponent('Quem mais gastou?')}&uf=`]) {
     const page = await at(1440, { search });
     assert.equal(await page.evaluate(() => window.Clareia.state.uf), 'Brasil', `uf stays Brasil for ${search}`);
-    assert.match(await text(page.locator('.p-overview-head span')), /deputados · /, 'the Panorama scope line renders');
+    assert.match(await text(page.locator('.p-overview-head span:not(.year-collecting)')), /deputados · /, 'the Panorama scope line renders');
     assert.deepEqual(page.errors, [], `no errors for ${search}`);
     await page.close();
   }
