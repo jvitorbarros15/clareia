@@ -88,8 +88,9 @@ export function supplierDisplayNames(records:Expense[],names:SupplierNames={}):M
   const byName=new Map<string,typeof entries>(),taken=new Set(entries.map(e=>e.name)),out=new Map<string,string>();
   for(const e of entries){const list=byName.get(e.name);if(list)list.push(e);else byName.set(e.name,[e]);}
   // Same name, different CNPJ: typed-name entries keep the plain name, then CNPJs in supplierKey order (deterministic within a publication, not guaranteed across publications); the others get " · 2", " · 3"…
+  const clashes=[...byName].filter(([,same])=>same.length>1&&same.some(e=>e.reviewed)).map(([name])=>name);
+  if(clashes.length)throw new Error('Nome revisado colide com outro fornecedor: '+clashes.join('; '));
   for(const [name,same] of byName){
-    if(same.length>1&&same.some(e=>e.reviewed))throw new Error('Nome revisado colide com outro fornecedor: '+name);
     same.sort((a,b)=>Number(a.verified)-Number(b.verified)||(a.id<b.id?-1:1));
     let n=1;
     for(const [i,e] of same.entries()){

@@ -8,14 +8,14 @@ const hashes={temporalSha256:'t',crosscheckSha256:'x'};
 const pair2024={historyRun:'h24',legacyRun:'l24'};
 const threeYears=()=>({...base(),expenseYears:{'2024':['a24'],'2025':['a'],'2026':['a26']}});
 
-test('the checked-in config keeps both years on the top-level coverage pair',async()=>{
+test('the checked-in config keeps 2025 and 2026 on the top-level coverage pair and 2023 and 2024 on their own',async()=>{
   const raw=JSON.parse(await fs.readFile('config/full-site.json','utf8'));
-  assert.equal(Object.hasOwn(raw,'coverageRuns'),false);
   const config=parseFullSiteConfig(raw);
-  assert.equal(config.defaultYear,2025);assert.deepEqual(Object.keys(config.expenseYears),['2025','2026']);
-  assert.deepEqual(config.coverageRuns,{});
+  assert.equal(config.defaultYear,2025);assert.deepEqual(Object.keys(config.expenseYears),['2023','2024','2025','2026']);
+  assert.deepEqual(Object.keys(config.coverageRuns),['2023','2024']);
   const {historyRun,legacyRun}=config;
   for(const year of [2025,2026])assert.deepEqual(coverageOf(config,year),{historyRun,legacyRun});
+  for(const year of [2023,2024])assert.deepEqual(coverageOf(config,year),config.coverageRuns[year]);
 });
 test('config accepts several years and a year without a ceiling',()=>{
   const config=parseFullSiteConfig({...base(),expenseYears:{'2025':['a'],'2026':['c26']}});
