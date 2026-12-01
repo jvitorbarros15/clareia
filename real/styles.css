@@ -47,6 +47,10 @@ dialog{color:var(--ink);background:var(--surface);border:1px solid var(--line);p
 
 /* Text floor: every rule below 12px raised for the editorial model. :where() keeps the original specificity, so file order decides. */
 :where(body[data-model=editorial]) .suggestions p{font-size:12px}
+.suggestions[role=listbox]{max-height:min(320px,45vh);overflow:auto;overscroll-behavior:contain;color:var(--ink)}
+.suggestions [role=group]+[role=group]{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.suggestions [role=option]{display:block;padding:8px;border-radius:4px;font-size:13px;overflow-wrap:anywhere;text-decoration:none;cursor:pointer}
+.suggestions [role=option]:hover,.suggestions [aria-selected=true]{background:var(--accent-soft);color:var(--ink)}
 :where(body[data-model=editorial]) .eyebrow{font-size:13px}
 :where(body[data-model=editorial]) .answer .eyebrow{font-size:12px}
 :where(body[data-model=editorial]) .card-info .text-button{font-size:13px}
