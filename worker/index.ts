@@ -27,6 +27,29 @@ export async function serve(request:Request,assets:Assets):Promise<Response>{
   if((request.method==='GET'||request.method==='HEAD')&&APP_ROUTE.test(url.pathname))return withAsset(request,assets,'/');
   return withAsset(request,assets,'/404');
 }
+type Visits={writeDataPoint(point:{blobs:string[];indexes:string[];doubles:number[]}):void};
+type Env=PollEnv&{VISITS?:Visits};
+const BOT=/bot|crawl|spider|headless/i;
+const IP_HOST=/^[\d.]+$|^\[/;
+function referrerHost(request:Request,url:URL):string{
+  try{
+    const host=new URL(request.headers.get('referer')??'').hostname;
+    return host===url.hostname||IP_HOST.test(host)?'':host;
+  }catch{return '';}
+}
+export function trackVisit(request:Request,response:Response,env:{VISITS?:Visits}):void{
+  try{
+    const url=new URL(request.url);
+    if(request.method!=='GET'||response.status!==200||url.pathname.startsWith('/api/')||url.pathname.startsWith('/data/'))return;
+    if(!(response.headers.get('content-type')??'').toLowerCase().startsWith('text/html'))return;
+    const cf=(request as Request&{cf?:{country?:string;botManagement?:{verifiedBot?:boolean}}}).cf;
+    const bot=cf?.botManagement?.verifiedBot===true||BOT.test(request.headers.get('user-agent')??'');
+    const utm=Array.from(url.searchParams.get('utm_source')??'').slice(0,40).join('');
+    env.VISITS?.writeDataPoint({
+      blobs:[url.pathname,cf?.country||'XX',referrerHost(request,url),utm,bot?'bot':'human'],
+      indexes:[url.pathname.slice(0,96)],doubles:[1]});
+  }catch{}
+}
 const EMBED_CSP="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *; sandbox allow-popups allow-popups-to-escape-sandbox";
 export async function serveEmbed(request:Request,assets:Assets):Promise<Response>{
   const response=await assets.fetch(request);
@@ -36,9 +59,10 @@ export async function serveEmbed(request:Request,assets:Assets):Promise<Response
   headers.set('Cache-Control','no-store');headers.set('Content-Type','text/plain; charset=utf-8');
   return new Response(request.method==='HEAD'?null:'Não encontrado',{status:404,headers});
 }
-export default {fetch:(request:Request,env:PollEnv)=>{
+export default {fetch:async(request:Request,env:Env)=>{
   const path=new URL(request.url).pathname;
   if(path.startsWith('/api/enquetes/'))return servePoll(request,env);
-  if(path.startsWith('/embed/'))return serveEmbed(request,env.ASSETS);
-  return serve(request,env.ASSETS);
+  const response=path.startsWith('/embed/')?await serveEmbed(request,env.ASSETS):await serve(request,env.ASSETS);
+  trackVisit(request,response,env);
+  return response;
 }};
