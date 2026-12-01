@@ -1037,7 +1037,7 @@
     });
     turnstileScript.then(() => {
       const done = settle => value => { window.turnstile.remove(widget); settle(value); };
-      const widget = window.turnstile.render(host, { sitekey: TURNSTILE_SITE_KEY, appearance: 'interaction-only', callback: done(resolve), 'error-callback': done(reject) });
+      const widget = window.turnstile.render(host, { sitekey: TURNSTILE_SITE_KEY, action: 'poll', appearance: 'interaction-only', callback: done(resolve), 'error-callback': done(reject) });
     }).catch(reject);
   });
   const canStore = () => {
