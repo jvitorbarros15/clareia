@@ -134,7 +134,7 @@ export async function openRenderer(assets:ShareAssets,concurrency=4):Promise<Ren
   };
 }
 
-export type ShareResult={names:Map<number,{name:string;alt:string}>;rendered:number;reused:number;ms:number};
+export type ShareResult={names:Map<number,{name:string;alt:string}>;facts:Map<number,ShareFact>;rendered:number;reused:number;ms:number};
 const exists=(file:string)=>fs.access(file).then(()=>true,()=>false);
 
 export async function generateShareImages(o:{outDir:string;publicationId:string;deputies:Deputy[];period:Period;portraitsDir:string;pageDir:string;cacheDir:string;ceilingNote?:string;renderer?:Renderer}):Promise<ShareResult>{
@@ -174,5 +174,5 @@ export async function generateShareImages(o:{outDir:string;publicationId:string;
   const served=new Set([...names.values()].flatMap(n=>[`${n.name}.jpg`,`${n.name}-square.jpg`,'index.json']));
   for(const f of await fs.readdir(dir))if(!served.has(f))await fs.rm(path.join(dir,f));
   await fs.writeFile(path.join(dir,'index.json'),JSON.stringify(Object.fromEntries([...names].sort((a,b)=>a[0]-b[0]).map(([id,n])=>[id,n.name]))));
-  return {names,rendered:todo.length,reused:plan.length*2-todo.length,ms:Date.now()-started};
+  return {names,facts:new Map(plan.map(({id,fact})=>[id,fact])),rendered:todo.length,reused:plan.length*2-todo.length,ms:Date.now()-started};
 }
