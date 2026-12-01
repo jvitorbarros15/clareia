@@ -1,7 +1,48 @@
 {
   "historyRun": "history-20261118",
   "legacyRun": "legacy-20261118",
+  "coverageRuns": {
+    "2023": {
+      "historyRun": "history-2023-l57-20261130",
+      "legacyRun": "legacy-2023-l57-20261130"
+    },
+    "2024": {
+      "historyRun": "history-2024-20261130",
+      "legacyRun": "legacy-2024-20261130"
+    }
+  },
   "expenseYears": {
+    "2023": [
+      "expenses-2023-lot00-20261130",
+      "expenses-2023-lot01-20261130",
+      "expenses-2023-lot02-20261130",
+      "expenses-2023-lot03-20261130",
+      "expenses-2023-lot04-20261130",
+      "expenses-2023-lot05-20261130",
+      "expenses-2023-lot06-20261130",
+      "expenses-2023-lot07-20261130",
+      "expenses-2023-lot08-20261130",
+      "expenses-2023-lot09-20261130",
+      "expenses-2023-lot10-20261130",
+      "expenses-2023-lot11-20261130",
+      "expenses-2023-lot12-20261130",
+      "expenses-2023-lot13-20261130"
+    ],
+    "2024": [
+      "expenses-2024-lot00-20261130",
+      "expenses-2024-lot01-20261130",
+      "expenses-2024-lot02-20261130",
+      "expenses-2024-lot03-20261130",
+      "expenses-2024-lot04-20261130",
+      "expenses-2024-lot05-20261130",
+      "expenses-2024-lot06-20261130",
+      "expenses-2024-lot07-20261130",
+      "expenses-2024-lot08-20261130",
+      "expenses-2024-lot09-20261130",
+      "expenses-2024-lot10-20261130",
+      "expenses-2024-lot11-20261130",
+      "expenses-2024-lot12-20261130"
+    ],
     "2025": [
       "expenses-2025-lot00-20261118",
       "expenses-2025-lot01-20261118",
@@ -32,6 +73,7 @@
     ]
   },
   "ceilingRuns": {
+    "2024": "ceiling-2024-20261130",
     "2025": "ceiling-2025-20261111",
     "2026": "ceiling-2026-20261127"
   },

@@ -27,3 +27,6 @@ docs/superpowers/plans/
 build/
 .wrangler/
 .test-tmp-*/
+content/
+output/
+.verify-*/
