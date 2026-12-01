@@ -8,6 +8,10 @@ export {ceilingUse,tenthsOf,ufStandings} from "./ceiling-use.ts";
 export {yearFolder,yearFolderOf,partialLabel,provisionalMonths,cutoffLine} from "./year-view.ts";
 export {rankingCsv,csvWarning} from "./ranking-csv.ts";
 
+export function fullExercise(months:readonly {month:number;exercise?:string|null;exerciseReview?:unknown}[]|null|undefined,scopeMonths:readonly number[]):boolean{
+  return Boolean(months?.length && scopeMonths.every(month => months.some(m => m.month === month && m.exercise === 'full' && !m.exerciseReview)));
+}
+
 // Monthly spend for senators divides the published totalCents by the count of months whose exercise is full or partial; with zero such months, no monthly value is computed and the senator stays out of the monthly ranking.
 export function senatorExercisedMonths(months:readonly {exercise?:string}[]|null|undefined):number{
   if(!Array.isArray(months))return 0;
