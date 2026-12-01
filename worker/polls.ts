@@ -28,6 +28,7 @@ const hex = (value: ArrayBuffer) => Array.from(new Uint8Array(value), n => n.toS
 const json = (body: object, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, {status, headers: {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers}});
 
+// Published vote ids per manifest base, kept per Worker isolate so repeated requests skip the index fetch and parse.
 const PUBLISHED_TTL_MS = 60_000;
 let publishedCache: {base: string; expires: number; ids: Set<string>} | undefined;
 
