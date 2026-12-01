@@ -18,7 +18,8 @@
   const state = {
     highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
     favorites: new Set((Array.isArray(read('clareia-favorites', [])) ? read('clareia-favorites', []) : []).filter(id => C.person(id))),
-    motion: !reduced.matches
+    motion: !reduced.matches,
+    compareMode: 'percent'
   };
   const UF = {
     AC: ['Acre',2,2], RO:['Rondônia',4,2], AM:['Amazonas',3,1], RR:['Roraima',4,0], PA:['Pará',5,1], AP:['Amapá',6,0],
@@ -62,9 +63,9 @@
     if (editorial) {
       const n=people.filter(p=>!p.noExercise).length, recs=C.count(people.flatMap(C.cells));
       const stat=(key,value,text,format='number')=>{const final=format==='money'?compact(value):number(value);return `<button class="p-stat" data-p-summary="${key}" aria-label="${final} ${text}"><strong data-counter="${value}" data-format="${format}" aria-hidden="true">${final}</strong> <span aria-hidden="true">${text}</span></button>`;};
-      return `<div class="p-overview-head"><h2 class="p-overview-title">Panorama de ${C.state.year}</h2><span>${scopeText()}</span>${C.yearSelector()}</div><p class="p-overview-sentence">Neste recorte, ${stat('people',n,n===1?'deputado':'deputados')} ${n===1?'soma':'somam'} ${stat('expenses',total,'em despesas','money')}, distribuídos em ${stat('records',recs,'registros')}, e ${n===1?'teve':'tiveram'} ${stat('coverage',window.ClareiaData.coverage.length,'meses publicados')} (${C.span()}).${window.ClareiaData.billsApproved?'':' Projetos de lei ainda não foram coletados.'}</p>`;
+      return `<div class="p-overview-head"><h2 class="p-overview-title">Panorama de ${C.state.year}</h2><span>${scopeText()}</span>${C.yearSelector()}${C.yearCollectingNote()}</div><p class="p-overview-sentence">Neste recorte, ${stat('people',n,n===1?'deputado':'deputados')} ${n===1?'soma':'somam'} ${stat('expenses',total,'em despesas','money')}, distribuídos em ${stat('records',recs,'registros')}, e ${n===1?'teve':'tiveram'} ${stat('coverage',window.ClareiaData.coverage.length,'meses publicados')} (${C.span()}).${window.ClareiaData.billsApproved?'':' Projetos de lei ainda não foram coletados.'}</p>`;
     }
-    return `<div class="p-overview-head">${editorial?`<h2 class="p-overview-title">Panorama de ${C.state.year}</h2>`:label('01',`Panorama de ${C.state.year}`)}<span>${scopeText()}</span>${C.yearSelector()}</div><div class="p-stats">${[
+    return `<div class="p-overview-head">${editorial?`<h2 class="p-overview-title">Panorama de ${C.state.year}</h2>`:label('01',`Panorama de ${C.state.year}`)}<span>${scopeText()}</span>${C.yearSelector()}${C.yearCollectingNote()}</div><div class="p-stats">${[
       ['Pessoas no recorte',people.length,'perfis para conhecer','people'],
       ['Despesas da cota',total,'registros que você pode conferir','expenses'],
       
@@ -196,14 +197,58 @@
   function atlas() {
     return `${intro('03','Atlas de representantes','O Brasil, mais perto.','Escolha um estado. Descubra as pessoas por trás dos números e leve o recorte para o restante da página.',badge(`27 UFs · ${new Set(C.all().map(p=>p.uf).filter(Boolean)).size} com deputados neste recorte`))}<div class="atlas-grid"><div class="map-canvas"><div class="map-topline"><span>BRASIL / UNIDADES FEDERATIVAS</span><button data-p="map-reset">Visão inicial ↺</button></div>${mapControls()}${tileMap()}<div class="map-key"><span><i class="filled"></i>Com dados</span><span><i></i>Sem dados</span>${Object.keys(UF).some(uf=>mapValue(uf)<0)?'<span><i class="negative"></i>Valor líquido negativo</span>':''}</div><p class="p-small">Mapa esquemático por UF, não geográfico.</p>${ufNoteLine(C.all().filter(p=>!p.noExercise))}<label class="map-select">Escolher estado<select id="map-select"><option value="" ${state.mapUF?'':'selected'}>Escolha um estado</option>${Object.entries(UF).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR')).map(([uf,[name]])=>`<option value="${uf}" ${state.mapUF===uf?'selected':''}>${name}</option>`).join('')}</select></label></div><div class="atlas-detail" id="atlas-detail" aria-live="polite">${atlasDetail()}</div></div>`;
   }
+  const comparisonModes=['percent','ratio','amount'];
+  let comparisonHoverTimer;
+  function comparisonCenter(a,b,av,bv){
+    const cmp=C.compareValues(av,bv),an=esc(a.name.split(' ')[0]),bn=esc(b.name.split(' ')[0]);
+    const direction=`a ${cmp.more?'mais':'menos'} para ${an} do que para ${bn}`;
+    const percent=cmp.equal
+      ? [cmp.percent===null?money(0):'0%','Valores iguais']
+      : cmp.percent===null
+        ? [compact(cmp.diff),`${direction}. ${bv>0?an:bn} tem valor ${bv===0?'zero':'negativo'} neste recorte, então não há base para uma porcentagem.`]
+        : [`${number(cmp.percent)}%`,direction];
+    const ratio=av>0&&bv>0?Math.max(av,bv)/Math.min(av,bv):null;
+    const times=ratio===null
+      ? ['—','A comparação em vezes exige dois valores positivos.']
+      : [`${ratio.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}×`,cmp.equal?'Valores iguais':`Valor de ${cmp.more?an:bn} em relação ao de ${cmp.more?bn:an}`];
+    const amount=[money(cmp.diff),cmp.equal?'Valores iguais':direction];
+    const readings={percent,ratio:times,amount};
+    return `<div class="comparison-center"><span class="vs">×</span><div class="compare-summary" aria-live="polite">
+      <button type="button" class="compare-reading-toggle" data-p="compare-cycle" aria-label="Alternar formato da comparação. ${readings[state.compareMode][0]}" aria-describedby="compare-reading-note">${comparisonModes.map(mode=>
+        `<span data-compare-reading="${mode}" aria-hidden="${mode!==state.compareMode}"><strong>${readings[mode][0]}</strong></span>`).join('')}</button>
+      <div id="compare-reading-note">${comparisonModes.map(mode=>
+        `<p data-compare-note="${mode}" aria-hidden="${mode!==state.compareMode}">${readings[mode][1]}</p>`).join('')}</div></div>
+      ${editorial&&a.months!==b.months&&C.state.metric!=='mensal'?`<p class="tenure-note">Meses no recorte diferentes (${a.months} × ${b.months}). Compare por mês.</p>`:''}<button data-p="compare-evidence">Como chegamos nisso? →</button></div>`;
+  }
+  function cycleComparisonReading(){
+    state.compareMode=comparisonModes[(comparisonModes.indexOf(state.compareMode)+1)%comparisonModes.length];
+    for(const reading of document.querySelectorAll('#comparacao :is([data-compare-reading],[data-compare-note])')){
+      const mode=reading.dataset.compareReading??reading.dataset.compareNote;
+      reading.setAttribute('aria-hidden',String(mode!==state.compareMode));
+    }
+    const toggle=$('#comparacao .compare-reading-toggle');
+    const current=toggle?.querySelector('[aria-hidden="false"]');
+    if(current)toggle.setAttribute('aria-label',`Alternar formato da comparação. ${current.textContent}`);
+  }
+  function stopComparisonHover(){
+    clearInterval(comparisonHoverTimer);
+    comparisonHoverTimer=undefined;
+  }
+  function startComparisonHover(toggle){
+    stopComparisonHover();
+    comparisonHoverTimer=setInterval(()=>{
+      if(!toggle.isConnected||!toggle.matches(':hover')||document.hidden){stopComparisonHover();return;}
+      cycleComparisonReading();
+    },3000);
+  }
   function comparison() {
-    const a=C.person(state.a),b=C.person(state.b), get=p=>C.sum(C.cells(p))/(C.state.metric==='mensal'?p.months:1), av=get(a),bv=get(b),cmp=C.compareValues(av,bv),an=esc(a.name.split(' ')[0]),bn=esc(b.name.split(' ')[0]);
+    const a=C.person(state.a),b=C.person(state.b), get=p=>C.sum(C.cells(p))/(C.state.metric==='mensal'?p.months:1), av=get(a),bv=get(b);
     const blocked=[a,b].filter(p=>!C.comparable(p));
     const head=`${intro('04','Comparação com contexto','Lado a lado. Sem atalhos.','Escolha duas pessoas e compare a mesma métrica, no mesmo período. Abra as evidências antes de tirar conclusões.')}
       <div class="compare-controls"><div class="person-pick"><label>Primeiro representante<select id="compare-a">${peopleOptions(state.a)}</select></label>${personFilter('compare-a')}</div><button class="swap-button" data-p="swap" aria-label="Inverter representantes">⇄</button><div class="person-pick"><label>Segundo representante<select id="compare-b">${peopleOptions(state.b)}</select></label>${personFilter('compare-b')}</div><div class="p-metric" role="group" aria-label="Comparação total ou por mês"><button data-p-metric="total" aria-pressed="${C.state.metric==='total'}">Total</button><button data-p-metric="mensal" aria-pressed="${C.state.metric==='mensal'}">Por mês</button></div></div>`;
     if(blocked.length)return head+`<div class="compare-blocked" role="note">${blocked.map(p=>`<p><strong>${esc(p.name)}</strong>: ${p.noExercise?`não tem exercício de mandato confirmado em ${C.state.year}, então não há gastos para comparar.`:esc(C.exclusionNote(p))}</p>`).join('')}<button class="p-link" data-action="profile" data-id="${blocked[0].id}">Abrir o perfil de ${esc(blocked[0].name.split(' ')[0])} →</button></div>`;
     return `${head}
-      <div class="comparison-board"><div class="compare-person">${C.avatar(a)}<div><p>${a.months} meses no recorte</p><h3>${esc(a.name)}</h3>${followButton(a.id,true)}</div><button data-action="evidence" data-id="${a.id}" data-kind="gastos" class="compare-total">${compact(av)} →</button></div><div class="comparison-center"><span class="vs">×</span>${cmp.equal?`<strong>${cmp.percent===null?money(0):'0%'}</strong><p>Valores iguais</p>`:cmp.percent===null?`<strong>${compact(cmp.diff)}</strong><p>${cmp.more?'a mais':'a menos'} para ${an} do que para ${bn}. ${bv>0?an:bn} tem valor ${bv===0?'zero':'negativo'} neste recorte, então não há base para uma porcentagem.</p>`:`<strong>${number(cmp.percent)}%</strong><p>${cmp.more?'a mais':'a menos'} para ${an} do que para ${bn}</p>`}${editorial&&a.months!==b.months&&C.state.metric!=='mensal'?`<p class="tenure-note">Meses no recorte diferentes (${a.months} × ${b.months}). Compare por mês.</p>`:''}<button data-p="compare-evidence">Como chegamos nisso? →</button></div><div class="compare-person second">${C.avatar(b)}<div><p>${b.months} meses no recorte</p><h3>${esc(b.name)}</h3>${followButton(b.id,true)}</div><button data-action="evidence" data-id="${b.id}" data-kind="gastos" class="compare-total">${compact(bv)} →</button></div></div>
+      <div class="comparison-board"><div class="compare-person">${C.avatar(a)}<div><p>${a.months} meses no recorte</p><h3>${esc(a.name)}</h3>${followButton(a.id,true)}</div><button data-action="evidence" data-id="${a.id}" data-kind="gastos" class="compare-total">${compact(av)} →</button></div>${comparisonCenter(a,b,av,bv)}<div class="compare-person second">${C.avatar(b)}<div><p>${b.months} meses no recorte</p><h3>${esc(b.name)}</h3>${followButton(b.id,true)}</div><button data-action="evidence" data-id="${b.id}" data-kind="gastos" class="compare-total">${compact(bv)} →</button></div></div>
       <div class="compare-breakdown">${(()=>{const cats=window.ClareiaData.categories,val=(p,cat)=>C.sum(C.cells(p).filter(r=>r.category===cat))/(C.state.metric==='mensal'?p.months:1),max=Math.max(1,...cats.flatMap(cat=>[Math.abs(val(a,cat)),Math.abs(val(b,cat))])),has=(p,cat)=>C.cells(p).some(r=>r.category===cat);return cats.filter(cat=>has(a,cat)||has(b,cat)).map(cat=>{const x=val(a,cat),y=val(b,cat);return `<div class="compare-category"><span>${compact(x)}</span><div class="left-bar"><i style="width:${Math.abs(x)/max*100}%"></i></div><b>${esc(lab(cat))}</b><div class="right-bar"><i style="width:${Math.abs(y)/max*100}%"></i></div><span>${compact(y)}</span></div>`;}).join('')})()}</div>${window.ClareiaData.billsApproved?`<div class="compare-projects">${(()=>{const pmax=Math.max(1,a.approved??0,b.approved??0),cell=p=>`<button data-action="evidence" data-id="${p.id}" data-kind="projetos"><b>${p.approved===null?C.pending:C.approvedText(p)}</b></button>`,bar=(p,side)=>`<div class="${side}-bar"><i style="width:${(p.approved??0)/pmax*100}%"></i></div>`;return `<div class="compare-category">${cell(a)}${bar(a,'left')}<b>Projetos aprovados <small>${C.billsPeriod()}</small></b>${bar(b,'right')}${cell(b)}</div>`;})()}<p>PL, PLP e PEC em que o deputado é proponente (autor) e que viraram norma jurídica. Mede produção legislativa e não tem relação com o valor gasto.</p></div>`:''}<div class="compare-foot"><p>${C.span()} · ${catText(C.state.category)} · ${C.state.metric==='mensal'?'média por mês no recorte':'total de despesas'}${a.months!==b.months?' · tempos em exercício diferentes':''}</p><button class="p-link" data-p="ask-comparison">Investigar esta comparação ${icon('arrow')}</button></div>${linkedExplorer()}`;
   }
   function directoryCards() {
@@ -262,12 +307,52 @@
 
 
   function voteSection() {
-    if(window.ClareiaData.votesApproved){queueMicrotask(hydrateActivity);return `${intro('06','O voto e seu contexto','Como decidiram?',`Votações nominais de ${window.ClareiaData.votesYears.join(', ')}. Voto registrado não é presença nem falta.`)}${activitySelect('votes')}<div id="votes-list" aria-live="polite"><p class="p-small">Carregando…</p></div>`;}
-    return `${intro('06','O voto e seu contexto','Como decidiram?', 'O objeto da votação vem antes do placar. Veja a etapa, o texto em discussão e a participação de cada pessoa.',badge('Próxima etapa'))}<div class="empty-state real-pending"><b>Votações nominais ainda não foram coletadas.</b><p>A próxima etapa separa a votação do projeto da votação de requerimentos e destaques. Nenhum número aparece aqui antes de ser conferido com a fonte oficial.</p></div>`;
+    const heading = window.ClareiaData.votesApproved
+      ? intro('06','O voto e seu contexto','Como decidiram?',`Votações nominais de ${window.ClareiaData.votesYears.join(', ')}. Voto registrado não é presença nem falta.`)
+      : intro('06','O voto e seu contexto','Como decidiram?','O objeto da votação vem antes do placar. Veja a etapa, o texto em discussão e a participação de cada pessoa.',badge('Próxima etapa'));
+    return `${heading}<aside class="key-vote-home" id="votacao-chave" aria-label="Última votação-chave" hidden></aside><div id="vote-activity">${voteActivity()}</div>`;
+  }
+  function voteActivity() {
+    if(window.ClareiaData.votesApproved){queueMicrotask(hydrateActivity);return `${activitySelect('votes')}<div id="votes-list" aria-live="polite"><p class="p-small">Carregando…</p></div>`;}
+    return '<div class="empty-state real-pending"><b>Votações nominais ainda não foram coletadas.</b><p>A próxima etapa separa a votação do projeto da votação de requerimentos e destaques. Nenhum número aparece aqui antes de ser conferido com a fonte oficial.</p></div>';
   }
 
+  let homePatrimony;
+  let jumpToPatrimony=location.hash==='#dimensoes';
+  function renderPatrimonyResult() {
+    const deputy=C.person(state.patrimonyDeputy);
+    const result=$('#patrimony-result');
+    if(deputy&&result)result.innerHTML=`${C.patrimonyDeclarations(homePatrimony,deputy.officialId)}<a class="outline-button" href="${esc(C.deputyPath(deputy))}" data-action="profile" data-id="${esc(deputy.id)}">Abrir perfil ${icon('arrow')}</a>`;
+  }
+  async function hydratePatrimonyPanel() {
+    const panel=$('#patrimony-panel');
+    if(!panel)return;
+    try{
+      const data=await C.loadPatrimony();
+      if(!panel.isConnected)return;
+      const people=[...C.all()].sort(byName);
+      const selected=C.person(state.patrimonyDeputy)??people.find(person=>data.deputies[person.officialId]?.some(row=>row.status==='declarado'))??people[0];
+      if(!selected)throw new Error();
+      state.patrimonyDeputy=selected.id;
+      homePatrimony=data;
+      panel.innerHTML=`<div class="person-pick"><label class="activity-person">Deputado<select id="patrimony-person">${people.map(person=>`<option value="${esc(person.id)}" ${person.id===selected.id?'selected':''}>${esc(person.name)}</option>`).join('')}</select></label>${personFilter('patrimony-person')}</div><div id="patrimony-result" aria-live="polite"></div>`;
+      renderPatrimonyResult();
+      if(jumpToPatrimony){
+        jumpToPatrimony=false;
+        void (document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>{
+          if(location.hash==='#dimensoes')$('#dimensoes')?.scrollIntoView({block:'start',behavior:'instant'});
+        }));
+      }
+    }catch{
+      if(panel.isConnected)panel.innerHTML='<p class="records-note">Declarações indisponíveis no momento.</p>';
+    }
+  }
   function moreSection() {
-    return `${intro('07','Conecte as peças','Um mandato tem muitas dimensões.','Trajetória, eleições e patrimônio declarado entram nas próximas etapas. Emendas individuais já aparecem no perfil de cada deputado e na aba Emendas.')}<div class="empty-state real-pending"><b>Eleições e patrimônio ainda não foram coletados.</b><p>Essas camadas dependem de outras fontes oficiais (TSE). Nenhum número aparece aqui antes de ser conferido com a fonte oficial. Para emendas individuais, consulte o perfil do deputado ou a aba Emendas no ranking.</p></div>`;
+    if(window.ClareiaData.patrimonyVersion){
+      queueMicrotask(hydratePatrimonyPanel);
+      return `${intro('07','Dados do TSE','Patrimônio declarado ao TSE','Consulte os valores informados nas candidaturas a deputado federal, em reais da época.')}<div class="patrimony-panel" id="patrimony-panel"><p class="records-note" role="status">Carregando declarações…</p></div>`;
+    }
+    return `${intro('07','Conecte as peças','Um mandato tem muitas dimensões.','Trajetória, eleições e patrimônio declarado entram nas próximas etapas. Emendas individuais já aparecem no perfil de cada deputado e na aba Emendas.')}<div class="empty-state real-pending"><b>Eleições e patrimônio ainda não foram coletados.</b><p>Essas camadas dependem de outras fontes oficiais. Os dados passam por conferência antes de aparecerem no Clareia.</p></div>`;
   }
 
   function events(id) { const p=C.person(id); return [
@@ -297,9 +382,18 @@
     const box = $('#votacao-chave');
     if (!box) return;
     if (!latestKeyVote) { box.innerHTML = ''; box.hidden = true; return; }
-    const v = latestKeyVote;
-    box.innerHTML = `<div class="key-vote-home-inner"><p class="p-kicker">Última votação-chave</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p><div class="key-vote-actions"><a class="outline-button primary" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div></div>`;
+    const v = latestKeyVote, context = C.voteContext(v);
+    box.innerHTML = `<div class="key-vote-home-inner">
+      <div class="key-vote-info"><p class="p-kicker">Última votação-chave</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
+      ${C.votePollMarkup('home')}
+      <div class="key-vote-actions"><a class="outline-button" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido ${icon('arrow')}</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div>
+    </div>`;
     box.hidden = C.state.house === 'senado';
+    // Content above the card (images, the poll) can still shift the page, so the anchor is scrolled again once it settles.
+    const anchor = () => { if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'}); };
+    anchor();
+    if (document.readyState !== 'complete') addEventListener('load', anchor, {once:true});
+    void Promise.resolve(C.mountVotePoll(box.querySelector('.visitor-poll'), v.id)).finally(anchor);
   }
   function hydrateKeyVote() {
     C.loadVotesIndex().then(data => {
@@ -316,7 +410,7 @@
     const main=$('#main');
     main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a><a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
     C.scopeChip();
-    main.insertAdjacentHTML('beforeend',`<div class="full-portal"><aside class="key-vote-home" id="votacao-chave" aria-label="Última votação-chave" hidden></aside>${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
+    main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
     hydrateKeyVote();
     fillFooter();
     document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta na busca':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
@@ -373,7 +467,15 @@
     $('#despesas output')&&($('#despesas output').textContent=rangeText());
     $('#spend-range')?.setAttribute('aria-valuetext',rangeValueText());
   }
-  function updateAll() { syncHouse(); if(C.state.house==='senado')return; sections.forEach(([id,render])=>renderPart(id,render));watchMotion(); }
+  function updateAll() {
+    syncHouse();
+    if(C.state.house==='senado')return;
+    for(const [id,render] of sections){
+      if(id==='votacoes')renderPart('vote-activity',voteActivity);
+      else renderPart(id,render);
+    }
+    watchMotion();
+  }
   function updateFollowCount() {
     const count = $('#saved-count'), n = state.favorites.size;
     const changed = count.textContent !== String(n || '');
@@ -426,7 +528,10 @@
   }
 
 
-  function dossier() { C.showDialog('Ainda não coletado','<p>Eleições e patrimônio ainda não foram coletados e conferidos. Emendas individuais estão disponíveis no perfil de cada deputado e na aba Emendas.</p>'); }
+  function dossier() {
+    const coverage=window.ClareiaData.patrimonyVersion?'Os resultados eleitorais ficam para outra etapa. O patrimônio declarado ao TSE aparece no perfil do deputado.':'Eleições e patrimônio ainda não foram coletados e conferidos.';
+    C.showDialog('Cobertura',`<p>${coverage} Emendas individuais estão disponíveis no perfil de cada deputado e na aba Emendas.</p>`);
+  }
 
   function summary(key) {
     if(key==='expenses'||key==='records'){expenseEvidence(undefined,undefined,12);return;}
@@ -450,6 +555,11 @@
   });
   document.addEventListener('click',e=>{
     const b=e.target.closest('[data-p-highlight],[data-p],[data-p-follow],[data-p-uf],[data-p-category],[data-p-supplier],[data-p-evidence-person],[data-p-drill],[data-p-month],[data-p-metric],[data-p-topic],[data-p-dossier],[data-p-event],[data-p-summary],[data-p-ask],[data-p-add-compare]');if(!b)return;
+    if(b.dataset.p==='compare-cycle'){
+      cycleComparisonReading();
+      if(comparisonHoverTimer!==undefined)startComparisonHover(b);
+      return;
+    }
     if(b.dataset.pHighlight===OTHERS){state.othersOpen=!state.othersOpen;state.highlightCategory=null;updateSpending();focusMatch(`[data-donut-slice][data-p-highlight="${OTHERS}"]`);previewDonut(null);return;}
     if(b.dataset.pHighlight){state.othersOpen=false;const slice=b.hasAttribute('data-donut-slice');state.highlightCategory=state.highlightCategory===b.dataset.pHighlight?null:b.dataset.pHighlight;updateSpending();focusMatch(`${slice?'[data-donut-slice]':'.donut-legend button'}[data-p-highlight="${CSS.escape(b.dataset.pHighlight)}"]`);previewDonut(null);return;}
     if(b.dataset.pEvidencePerson){personEvidence(b.dataset.pEvidencePerson);return;}
@@ -497,7 +607,7 @@
       case 'brief':brief();break;
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
       case 'top':window.scrollTo({top:0,behavior:state.motion?'smooth':'instant'});break;
-      case 'coverage':C.showDialog('Cobertura desta versão',`<div class="text-content"><h3>O que esta versão cobre.</h3><p>${C.all().length} deputados, ${C.span()}, despesas da cota parlamentar com dados oficiais da Câmara. Emendas individuais com ligação revisada de autoria (Portal da Transparência/CGU) ficam no perfil do deputado e na aba Emendas.</p><p>${window.ClareiaData.billsApproved||window.ClareiaData.votesApproved?`${[window.ClareiaData.billsApproved?'':'Projetos',window.ClareiaData.votesApproved?'':'Votações','Eleições e patrimônio'].filter(Boolean).join(', ')} ainda não foram coletados nesta versão.`:'Projetos, votações, eleições e patrimônio ainda não foram coletados; as seções aparecem com o aviso “ainda não coletado”.'}</p><p>A busca usa regras locais, sem IA conectada. Favoritos ficam só neste navegador.</p></div>`);break;
+      case 'coverage':C.showDialog('Cobertura desta versão',`<div class="text-content"><h3>O que esta versão cobre.</h3><p>${C.all().length} deputados, ${C.span()}, despesas da cota parlamentar com dados oficiais da Câmara. Emendas individuais com ligação revisada de autoria (Portal da Transparência/CGU) ficam no perfil do deputado e na aba Emendas.</p><p>${window.ClareiaData.billsApproved||window.ClareiaData.votesApproved?`${[window.ClareiaData.billsApproved?'':'Projetos',window.ClareiaData.votesApproved?'':'Votações',window.ClareiaData.patrimonyVersion?'Resultados eleitorais':'Eleições e patrimônio'].filter(Boolean).join(', ')} ainda não foram coletados nesta versão.`:window.ClareiaData.patrimonyVersion?'Projetos, votações nominais e resultados eleitorais ainda não foram coletados.':'Projetos, votações, eleições e patrimônio ainda não foram coletados.'}</p>${window.ClareiaData.patrimonyVersion?'<p>Patrimônio declarado nas candidaturas, com dados oficiais do TSE, fica no perfil do deputado.</p>':''}<p>A busca usa regras locais, sem IA conectada. Favoritos ficam só neste navegador.</p></div>`);break;
       case 'reset-saved':state.favorites.clear();save('clareia-favorites',[]);updateAll();updateFollowCount();C.toast('Favoritos locais apagados.');break;
     }
   });
@@ -533,6 +643,14 @@
   // mousedown keeps the focus in the box until the choice is made.
   document.addEventListener('mousedown',e=>{const li=e.target.closest?.('.person-options [role=option]');if(!li)return;e.preventDefault();pickPerson($('#'+li.closest('.person-options').id.replace(/-options$/,'')+'-filter'),li.dataset.value);});
   document.addEventListener('focusout',e=>{const input=e.target.closest?.('.person-filter');if(!input)return;setTimeout(()=>{const list=$('#'+input.dataset.filter+'-options');if(list&&document.activeElement!==input){list.hidden=true;input.setAttribute('aria-expanded','false');}},120);});
+  document.addEventListener('pointerover',e=>{
+    const toggle=e.target.closest?.('.compare-reading-toggle');
+    if(e.pointerType==='mouse'&&toggle&&!toggle.contains(e.relatedTarget))startComparisonHover(toggle);
+  });
+  document.addEventListener('pointerout',e=>{
+    const toggle=e.target.closest?.('.compare-reading-toggle');
+    if(e.pointerType==='mouse'&&toggle&&!toggle.contains(e.relatedTarget))stopComparisonHover();
+  });
   document.addEventListener('input',e=>{
     if(e.target.classList.contains('person-filter')){filterPeople(e.target);return;}
     if(e.target.id==='supplier-search'){state.supplierQuery=e.target.value;state.supplierLimit=8;updateSpending();return;}
@@ -548,6 +666,7 @@
     if(id==='map-select'){state.mapUF=val||null;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch('#map-select');}
     if(id==='activity-bills'||id==='activity-votes'){state.activity=val;activityShown=null;for(const list of Object.values(listState)){list.limit=LIST_STEP;list.query='';}document.querySelectorAll('#activity-bills,#activity-votes').forEach(select=>{select.value=val;});document.querySelectorAll('#bills-list,#votes-list').forEach(el=>el.setAttribute('aria-busy','true'));hydrateActivity();return;}
     if(id==='compare-a'||id==='compare-b'){const k=id==='compare-a'?'a':'b',other=k==='a'?'b':'a';if(state[other]===val)state[other]=state[k];state[k]=val;renderPart('comparacao',comparison);focusMatch('#'+id);if(editorial&&id==='compare-a'){state.voter=val;state.timeline=val;renderPart('votacoes',voteSection);renderPart('acompanhar',following);watchMotion();focusMatch('#compare-a');}}
+    if(id==='patrimony-person'){state.patrimonyDeputy=val;renderPatrimonyResult();return;}
     if(id==='timeline-person'){state.timeline=val;renderPart('acompanhar',following);watchMotion();focusMatch('#timeline-person');}
     if(id==='roster-uf'||id==='roster-party'){state[id==='roster-uf'?'rosterUF':'rosterParty']=val;renderPart('directory-grid',directoryCards);}
   });

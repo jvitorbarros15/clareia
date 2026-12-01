@@ -1,3 +1,5 @@
+import {servePoll,type PollEnv} from './polls.ts';
+
 type Assets={fetch(request:Request):Promise<Response>};
 
 const APP_ROUTE=/^\/(deputado\/[^/.]+|senador\/[^/.]+|estado\/[A-Za-z]{2})\/?$/;
@@ -25,4 +27,6 @@ export async function serve(request:Request,assets:Assets):Promise<Response>{
   if((request.method==='GET'||request.method==='HEAD')&&APP_ROUTE.test(url.pathname))return withAsset(request,assets,'/');
   return withAsset(request,assets,'/404');
 }
-export default {fetch:(request:Request,env:{ASSETS:Assets})=>serve(request,env.ASSETS)};
+export default {fetch:(request:Request,env:PollEnv)=>new URL(request.url).pathname.startsWith('/api/enquetes/')
+  ? servePoll(request,env)
+  : serve(request,env.ASSETS)};

@@ -16,6 +16,7 @@
     "collect:people:legacy": "tsx scripts/collect-people-legacy.ts",
     "publish:bills": "tsx scripts/publish-bills.ts",
     "collect:amendments": "tsx scripts/collect-amendments.ts",
+    "collect:patrimony": "tsx scripts/collect-patrimony.ts",
     "publish:votes": "tsx scripts/publish-votes.ts",
     "publish:amendments": "tsx scripts/publish-amendments.ts",
     "publish:expenses": "tsx scripts/publish-expenses.ts",

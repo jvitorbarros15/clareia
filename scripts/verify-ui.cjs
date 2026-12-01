@@ -207,7 +207,14 @@ check('scope labels follow the coverage', async () => {
 
 check('Panorama header separates the number of deputies from the word', async () => {
   const page = await at(1440);
-  assert.doesNotMatch(clean(await page.locator('.p-overview-head span').innerText()), /^\d+deputados?/, 'the count runs into the word');
+  assert.doesNotMatch(clean(await page.locator('.p-overview-head span:not(.year-collecting)').innerText()), /^\d+deputados?/, 'the count runs into the word');
+  const manifest = await (await page.request.get(base + '/manifest.json')).json();
+  const notice = page.locator('.p-overview-head .year-collecting');
+  if ((manifest.years ?? []).some(y => [2023, 2024].includes(Number(y.year)))) {
+    assert.equal(await notice.count(), 0, 'the Panorama notice is hidden once either year is published');
+  } else {
+    assert.equal(await text(notice), 'Despesas de 2023 e 2024 em coleta e conferência; entram nas próximas semanas.');
+  }
   await page.close();
 });
 
@@ -488,6 +495,32 @@ check('comparison keeps the two people side by side on mobile', async () => {
   assert.ok(info.scroll, 'no horizontal scroll');
   assert.ok(info.rows.every(r => r.lines <= 2 && r.right <= 390), `category labels: ${JSON.stringify(info.rows)}`);
   await page.close();
+});
+
+check('comparison aligns the representative pickers and profiles with their bars', async () => {
+  for (const width of [1440, 760, 390]) {
+    const page = await at(width);
+    try {
+      const centers = await page.locator('#comparacao').evaluate(section => {
+        const center = node => {
+          const rect = node.getBoundingClientRect();
+          return rect.left + rect.width / 2;
+        };
+        const pickers = [...section.querySelectorAll('.compare-controls > .person-pick')].map(center);
+        const profiles = [...section.querySelectorAll('.comparison-board .compare-person')].map(center);
+        const tracks = [...section.querySelectorAll('.compare-category')].map(row =>
+          ['.left-bar', '.right-bar'].map(selector => center(row.querySelector(selector))));
+        return {pickers, profiles, tracks};
+      });
+      assert.ok(centers.tracks.length, `comparison renders bars at ${width}`);
+      for (const row of centers.tracks) {
+        for (const [side, center] of row.entries()) {
+          assert.ok(Math.abs(centers.pickers[side] - center) <= 1, `picker follows bar ${side} at ${width}`);
+          assert.ok(Math.abs(centers.profiles[side] - center) <= 1, `profile follows bar ${side} at ${width}`);
+        }
+      }
+    } finally { await page.close(); }
+  }
 });
 
 const searchFor = async (page, q) => { await page.locator('#query').fill(q); await page.locator('#query').press('Enter'); await page.waitForTimeout(400); };
@@ -1024,12 +1057,12 @@ check('comparison with a zero or negative base has no percentage', async () => {
   assert.ok(tiririca < 0 && acacio === 0, 'the published data has a negative and a zero total in the category');
   const diff = Math.abs(tiririca - acacio);
   await pickPair(page, data, neg, nil);
-  let center = clean(await page.locator('.comparison-center').innerText());
+  let center = clean(await page.locator('.compare-summary').innerText());
   assert.ok(!center.includes('%'), `no percent when the base is zero: ${center}`);
   assert.ok(center.includes(clean(brlCompact(diff))), `difference ${brlCompact(diff)} in: ${center}`);
   assert.ok(center.includes(`a menos para ${negName} do que para ${nilName}`), `direction a < b: ${center}`);
   await page.locator('[data-p=swap]').click();
-  center = clean(await page.locator('.comparison-center').innerText());
+  center = clean(await page.locator('.compare-summary').innerText());
   assert.ok(!center.includes('%'), `no percent after swap (base is negative): ${center}`);
   assert.ok(center.includes(clean(brlCompact(diff))), `difference after swap: ${center}`);
   assert.ok(center.includes(`a mais para ${nilName} do que para ${negName}`), `direction a > b after swap: ${center}`);
@@ -1061,8 +1094,26 @@ check('comparison with a positive base keeps its percentage', async () => {
   assert.ok(b > 0 && a > b, 'the two leaders have positive totals, the first larger');
   await pickPair(page, data, first.name, second.name);
   const expected = (Math.abs(a - b) / b * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-  const center = clean(await page.locator('.comparison-center').innerText());
+  const center = clean(await page.locator('.compare-summary').innerText());
   assert.ok(center.includes(`${expected}%`) && center.includes(`a mais para ${first.name.split(' ')[0]}`), `${expected}% in: ${center}`);
+  const toggle = page.getByRole('button', {name:/Alternar formato da comparação/});
+  const reading = page.locator('[data-compare-reading]:visible strong');
+  const times = `${(a/b).toFixed(2).replace('.', ',')}×`;
+  await toggle.hover();
+  assert.equal(await reading.innerText(), `${expected}%`);
+  await page.locator('[data-compare-reading="ratio"]:visible').waitFor({timeout:4200});
+  assert.equal(await reading.innerText(), times);
+  await page.locator('[data-compare-reading="amount"]:visible').waitFor({timeout:4200});
+  assert.equal(clean(await reading.innerText()), clean(brl(Math.abs(a-b))));
+  await page.mouse.move(0, 0);
+  await toggle.click();
+  assert.equal(await reading.innerText(), `${expected}%`);
+  await page.keyboard.press('Enter');
+  assert.equal(await reading.innerText(), times);
+  await page.locator('[data-p=swap]').click();
+  assert.equal(await reading.innerText(), times);
+  await toggle.click();
+  assert.equal(clean(await reading.innerText()), clean(brl(Math.abs(a-b))));
   await page.close();
 });
 
@@ -1724,7 +1775,7 @@ check('a link without uf never matches deputies who have no uf, so a question st
   for (const search of [`?q=${encodeURIComponent('Quem mais gastou?')}`, `?q=${encodeURIComponent('Quem mais gastou?')}&uf=`]) {
     const page = await at(1440, { search });
     assert.equal(await page.evaluate(() => window.Clareia.state.uf), 'Brasil', `uf stays Brasil for ${search}`);
-    assert.match(await text(page.locator('.p-overview-head span')), /deputados · /, 'the Panorama scope line renders');
+    assert.match(await text(page.locator('.p-overview-head span:not(.year-collecting)')), /deputados · /, 'the Panorama scope line renders');
     assert.deepEqual(page.errors, [], `no errors for ${search}`);
     await page.close();
   }
@@ -3224,11 +3275,12 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     approved: '0',
     matchesDeclared: true,
   };
+  const summary = 'Regula a transparência de <contratos> públicos.';
   const voteLatest = {
     id: 'v-latest',
     date: '2025-11-20',
     description: 'Aprovado o substitutivo',
-    objects: [{ billId: 42, title: 'PL 42/2025 — Reforma <teste> "chave"' }],
+    objects: [{ billId: 42, title: 'PL 42/2025 — Reforma <teste> "chave"', summary }],
     declared: { yes: 318, no: 135, other: 10 },
     approved: '1',
     matchesDeclared: false,
@@ -3259,8 +3311,18 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       });
     }
   };
-  const routeVotes = async page => {
+  const routeVotes = async (page, { siteKey = 'test-key', voted = false } = {}) => {
     await routeShell(page);
+    // app.js may be published without a Turnstile site key, which leaves the poll read-only: the checks vote with a test key and a stand-in widget.
+    await page.route(/\/app\.js(\?|$)/, async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(/TURNSTILE_SITE_KEY = '[^']*'/, `TURNSTILE_SITE_KEY = '${siteKey}'`) });
+    });
+    page.turnstileLoads = 0;
+    await page.route('https://challenges.cloudflare.com/**', route => {
+      page.turnstileLoads++;
+      return route.fulfill({ contentType: 'text/javascript', body: `window.turnstile = { render(host, options) { host.textContent = options.sitekey; setTimeout(() => options.callback('turnstile-ok')); return host; }, remove(host) { host.textContent = ''; } };` });
+    });
     await page.route('**/votacoes/*.json', async route => {
       const url = new URL(route.request().url()).pathname;
       if (url.endsWith('/votacoes/index.json')) return route.fallback();
@@ -3270,20 +3332,86 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       return route.fulfill({ json: fixture });
     });
     await page.route('**/votacoes/index.json', route => route.fulfill({ json: indexFixture }));
+    let browserToken = voted ? 'c'.repeat(64) : null, browserChoice = voted ? 'yes' : null, yes = 7, revision = 0;
+    await page.route('**/api/enquetes/*', async route => {
+      if (!route.request().url().endsWith('/v-latest')) return route.fulfill({ status: 204 });
+      const headers = route.request().headers();
+      if (route.request().method() === 'POST') {
+        assert.match(headers['x-poll-token'] || '', /^[0-9a-f]{64}$/);
+        assert.equal(headers['x-turnstile-token'], 'turnstile-ok');
+        const choice = headers['x-poll-choice'];
+        assert.ok(['yes', 'no'].includes(choice));
+        browserToken = headers['x-poll-token'];
+        if (browserChoice && browserChoice !== choice) yes += choice === 'yes' ? 1 : -1;
+        if (browserChoice !== choice) revision++;
+        browserChoice = choice;
+      }
+      return route.fulfill({ json: browserToken && browserToken === headers['x-poll-token']
+        ? { choice: browserChoice, yes, no: 10 - yes, revision } : { choice: null } });
+    });
   };
 
   for (const width of [1440, 390]) {
-    const home = await at(width, { before: routeVotes });
+    const home = await at(width, { search: '#votacao-chave', before: routeVotes });
     try {
       const block = home.locator('#votacao-chave');
       await block.waitFor({ state: 'visible' });
+      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .key-vote-home')), `card follows the Votações heading at ${width}`);
+      assert.equal(await home.locator('#votacoes').evaluate(el => el.previousElementSibling?.id), 'projetos', `Votações follows Projetos at ${width}`);
+      assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
       assert.ok(blockText.includes('PL 42/2025 — Reforma <teste> "chave"'), `home block shows latest vote title at ${width}: ${blockText}`);
       assert.ok(blockText.includes('20/11/2025'), `home block shows latest date at ${width}`);
       assert.ok(blockText.includes('Aprovado 318 a 135'), `home block shows latest result at ${width}`);
+      assert.equal(await text(block.locator('.vote-context')), summary);
+      const homePoll = block.locator('.visitor-poll');
+      await homePoll.waitFor({state: 'visible'});
+      assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
+      assert.equal(await homePoll.locator('.visitor-poll-people').getAttribute('aria-hidden'), 'true');
+      assert.equal(await homePoll.locator('.visitor-poll-people .icon:visible').count(), 3);
+      assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), 'Vote para ver o placar.');
+      assert.equal(await homePoll.locator('.visitor-poll-result').isHidden(), true);
+      if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-${width}.png`) });
+      const choices = [['yes', 'rgb(21, 81, 255)'], ['no', 'rgb(156, 47, 40)']];
+      for (const [value, color] of choices) {
+        const button = homePoll.locator(`button[value="${value}"]`);
+        await button.hover();
+        await home.waitForFunction(({value, color}) =>
+          getComputedStyle(document.querySelector(`#votacao-chave .visitor-poll button[value="${value}"]`)).backgroundColor === color, {value, color});
+      }
+      const choice = width === 390 ? 'Não' : 'Sim';
+      assert.equal(home.turnstileLoads, 0, 'Turnstile is not loaded before a vote');
+      await homePoll.getByRole('button', {name: choice, exact: true}).click();
+      const homeResult = homePoll.locator('.visitor-poll-result');
+      await homeResult.waitFor({state: 'visible'});
+      assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
+      assert.equal(await homePoll.locator('.visitor-poll-prompt').isHidden(), true);
+      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%');
+      assert.equal(await text(homeResult.locator('[data-side="no"] strong')), '30%');
+      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${choice}.`);
+      assert.equal(await block.evaluate(el => {
+        document.dispatchEvent(new CustomEvent('clareia:change'));
+        return document.querySelector('#votacoes > .key-vote-home') === el;
+      }), true, `filter refresh keeps the live poll mounted at ${width}`);
+      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${choice}.`);
+      if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-resultado-${width}.png`) });
       assert.equal(await block.locator('a[href="/votacao/v-latest"]').count(), 1, `home block links to /votacao/v-latest at ${width}`);
       assert.equal(await block.locator('a[href="/votacoes"]').count(), 1, `home block links to /votacoes at ${width}`);
       assert.equal(await home.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no home horizontal overflow at ${width}`);
+      await block.locator('a[href="/votacao/v-latest"]').click();
+      const openedResult = home.locator('#detail[open] .visitor-poll-result');
+      await openedResult.waitFor({state: 'visible'});
+      assert.match(await text(openedResult), new RegExp(`Seu voto foi ${choice}`));
+      const otherChoice = choice === 'Sim' ? 'Não' : 'Sim';
+      await openedResult.getByRole('button', {name: `Trocar meu voto para ${otherChoice}`}).click();
+      await openedResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor();
+      assert.equal(await text(openedResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${otherChoice}.`);
+      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${otherChoice}.`);
+      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), otherChoice === 'Sim' ? '80%' : '60%');
+      assert.equal(home.turnstileLoads, 1, 'two votes load the Turnstile script once');
+      await home.reload();
+      await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor({state: 'attached'});
+      assert.match(await text(openedResult), new RegExp(`Seu voto foi ${otherChoice}`));
       assert.deepEqual(home.errors, [], `home party-vote errors at ${width}`);
     } finally { await home.close(); }
 
@@ -3294,6 +3422,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(items.length, 2, `two key votes listed at ${width}`);
       assert.ok(items.some(i => i.href === '/votacao/v-latest' && i.text.includes('PL 42/2025 — Reforma <teste> "chave"') && i.text.includes('20/11/2025') && i.text.includes('Aprovado 318 a 135')), `latest vote item at ${width}`);
       assert.ok(items.some(i => i.href === '/votacao/v-old' && i.text.includes('Rejeitado requerimento de urgência') && i.text.includes('10/03/2025') && i.text.includes('Rejeitado 120 a 280')), `old vote item at ${width}`);
+      assert.equal(await text(listPage.locator('#detail .vote-context')), summary);
       const overflow = await listPage.evaluate(() => { const d = document.querySelector('#detail'); return { page: document.documentElement.scrollWidth > window.innerWidth, dialog: d.scrollWidth > d.clientWidth }; });
       assert.equal(overflow.page, false, `no page overflow on /votacoes at ${width}`);
       assert.equal(overflow.dialog, false, `no dialog overflow on /votacoes at ${width}`);
@@ -3303,6 +3432,29 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     const votePage = await at(width, { search: 'votacao/v-latest', before: routeVotes });
     try {
       await votePage.waitForSelector('#detail[open] .party-vote-rows');
+      assert.ok((await text(votePage.locator('#detail .vote-context'))).endsWith(summary));
+      assert.equal(await text(votePage.locator('#detail .vote-detail-desc')), 'Aprovado o substitutivo');
+      const poll = votePage.locator('#detail .visitor-poll');
+      await poll.waitFor({state: 'visible'});
+      assert.match(await text(poll.locator('.visitor-poll-note')), /não é pesquisa estatística nem dado oficial da Câmara/);
+      assert.equal(await poll.locator('.visitor-poll-result').isHidden(), true);
+      if (process.env.VOTE_SCREENSHOTS) await votePage.locator('#detail').screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `enquete-${width}.png`) });
+      await poll.getByRole('button', {name: 'Sim', exact: true}).click();
+      const result = poll.locator('.visitor-poll-result');
+      await result.waitFor({state: 'visible'});
+      assert.equal(await text(result.locator('[data-side="yes"] small')), '7 votos');
+      assert.equal(await text(result.locator('[data-side="no"] small')), '3 votos');
+      assert.match(await text(result), /10 votos · Seu voto foi Sim/);
+      assert.match(await text(result), /MDB, PL/);
+      assert.doesNotMatch(await text(result), /\bPT\b|Partido não confirmado/);
+      assert.equal(await poll.getByRole('button', {name:'Sim', exact:true}).count(), 0, 'initial choices are hidden after voting');
+      assert.equal(await text(result.getByRole('button')), 'Trocar meu voto para Não');
+      const homeResult = votePage.locator('#votacao-chave .visitor-poll-result');
+      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%', 'the home poll updates after a vote from the dialog');
+      await votePage.reload();
+      await result.waitFor({state: 'visible'});
+      assert.match(await text(result), /Seu voto foi Sim/);
+      if (process.env.VOTE_SCREENSHOTS) await votePage.locator('#detail').screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `painel-${width}.png`) });
       const labels = await votePage.locator('#detail .party-vote-label').allInnerTexts();
       assert.deepEqual(labels.map(clean), ['PL (5)', 'MDB (2)', 'PT (2)', 'Partido não confirmado (2)'], `party bar order with Partido não confirmado last at ${width}`);
 
@@ -3344,6 +3496,20 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     } finally { await votePage.close(); }
   }
 
+  // Without a site key, or when the browser refuses to store the token, a vote already cast is shown and no vote is offered.
+  const voter = () => localStorage.setItem('clareia.poll.v-latest', 'c'.repeat(64));
+  const blocked = () => { localStorage.setItem('clareia.poll.v-latest', 'c'.repeat(64)); Storage.prototype.setItem = () => { throw new DOMException('blocked', 'SecurityError'); }; };
+  for (const [label, init, siteKey] of [['no site key', voter, ''], ['blocked localStorage', blocked, 'test-key']]) {
+    const readOnly = await at(1440, { search: 'votacao/v-latest', init, before: page => routeVotes(page, { siteKey, voted: true }) });
+    try {
+      const poll = readOnly.locator('#detail .visitor-poll');
+      await poll.locator('.visitor-poll-result').waitFor({ state: 'visible' });
+      assert.match(await text(poll), /10 votos · Seu voto foi Sim/, label);
+      assert.equal(await readOnly.locator('.visitor-poll button:visible').count(), 0, `${label}: no vote buttons`);
+      assert.deepEqual(readOnly.errors, [], label);
+    } finally { await readOnly.close(); }
+  }
+
   const missingVote = await at(1440, { search: 'votacao/nao-existe', before: routeVotes });
   try {
     await missingVote.waitForSelector('#detail[open] [role="alert"]');
@@ -3362,6 +3528,29 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     assert.equal(await home404.locator('.full-portal').isVisible(), true, 'home page remains intact when index returns 404');
     assert.deepEqual(home404.errors.filter(e => !/404/.test(e)), [], 'no JS errors on home when index returns 404');
   } finally { await home404.close(); }
+});
+
+check('patrimony: held and no-assets declarations show no amount in the profile', async () => {
+  const manifest = await (await fetch(`${base}/manifest.json`)).json();
+  needCase(Boolean(manifest.domains?.patrimonio), 'the built site has no patrimonio.json published');
+  const index = await (await fetch(`${base}/${manifest.base}/index.json`)).json(), data = await (await fetch(`${base}/${manifest.base}/patrimonio.json`)).json();
+  const texts = { retido: 'Declaração em revisão.', 'sem-bens-publicados': 'Candidatura localizada, sem bens publicados nessa captura.' };
+  const people = new Set(Object.keys(texts).map(status => index.people.find(p => data.deputies[p.id]?.some(row => row.status === status))).filter(Boolean));
+  needCase(people.size > 0, 'the published patrimony has no held or no-assets declaration');
+  for (const p of people) {
+    const slug = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''), page = await at(1440, { search: `deputado/${p.id}-${slug}` });
+    await page.waitForSelector('#profile-patrimony .patrimony-list');
+    // textContent, not innerText: the elections without a link sit in a closed <details>.
+    const shown = await page.locator('#profile-patrimony .patrimony-list > div').evaluateAll(rows => rows.map(row => ({ year: Number(row.querySelector('dt').textContent.replace(/\D/g, '')), value: row.querySelector('.patrimony-value').textContent.trim(), text: row.textContent })));
+    assert.deepEqual(shown.map(row => row.year).sort(), data.elections.map(e => e.year).sort(), `one row per election for deputy ${p.id}`);
+    const declared = new Map(data.deputies[p.id].map(row => [row.year, row.status]));
+    for (const { year, value, text } of shown) {
+      if (declared.get(year) === 'declarado') { assert.match(value, /R\$/, `${year} shows the declared total`); continue; }
+      assert.equal(value, texts[declared.get(year)] ?? 'Sem candidatura vinculada com segurança.', `${year} for deputy ${p.id}`);
+      assert.doesNotMatch(text, /R\$/, `${year} for deputy ${p.id} shows no amount`);
+    }
+    await page.close();
+  }
 });
 
 (async () => {

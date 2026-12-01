@@ -112,6 +112,9 @@
       external: '<path d="M8 5h11v11M19 5 5 19"/>',
       share: '<path d="M12 16V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/>',
       info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>',
+      person: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20v-1.1a4.9 4.9 0 0 1 4.9-4.9h3.2a4.9 4.9 0 0 1 4.9 4.9V20"/>',
+      check: '<path d="m5 12 4 4L19 6"/>',
+      cross: '<path d="m6 6 12 12M6 18 18 6"/>',
       table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>',
       database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v13c0 4 16 4 16 0V5M4 11c0 4 16 4 16 0"/>',
       Instagram: '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.4"/><path d="M16.6 7.4v.01"/>',
@@ -268,6 +271,12 @@
     if (state.tab === 'projetos' || state.tab === 'emendas') return '';
     const monthly = state.metric === 'mensal';
     return `<div class="editorial-follow-up"><span>Continue investigando</span><button type="button" data-metric="${monthly ? 'total' : 'mensal'}">${monthly ? 'E se compararmos o total do período?' : 'A ordem muda quando comparamos por mês?'} →</button></div>`;
+  }
+  function yearsCollecting() {
+    return state.house !== 'senado' && !D.years.some(y => [2023, 2024].includes(Number(y.year)));
+  }
+  function yearCollectingNote() {
+    return yearsCollecting() ? '<span class="year-collecting">Despesas de 2023 e 2024 em coleta e conferência; entram nas próximas semanas.</span>' : '';
   }
   function yearSelector() {
     const note = [D.partial ? D.partialLabel : '', D.provisional?.length ? `provisório: ${D.provisionalNote}` : ''].filter(Boolean).join(' · ');
@@ -900,7 +909,14 @@
   const senatorUrl = s => senatorPath(s) + (String(s.year) === D.defaultYear && state.year === D.defaultYear ? '' : `?ano=${s.year}`);
   const SAFE_VOTE_ID = /^[A-Za-z0-9._-]+$/;
   const isSafeVoteId = id => typeof id === 'string' && SAFE_VOTE_ID.test(id) && id !== '.' && id !== '..' && id.toLowerCase() !== 'index';
-  const voteTitle = v => (Array.isArray(v?.objects) ? v.objects : []).map(o => typeof o?.title === 'string' ? o.title.trim() : '').find(Boolean) || String(v?.description ?? '');
+  const voteText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  const voteObject = v => Array.isArray(v?.objects) ? v.objects.find(o => voteText(o?.title)) ?? v.objects[0] : null;
+  const voteTitle = v => voteText(voteObject(v)?.title) || voteText(v?.description);
+  const voteSummary = v => {
+    const summary = voteText(voteObject(v)?.summary);
+    return summary !== voteTitle(v) && summary !== voteText(v?.description) ? summary : '';
+  };
+  const voteContext = v => voteSummary(v) || (voteText(v?.description) !== voteTitle(v) ? voteText(v?.description) : '');
   const voteResult = v => `${v?.approved === '1' || v?.approved === 1 || v?.approved === true ? 'Aprovado' : 'Rejeitado'} ${Number(v?.declared?.yes ?? 0)} a ${Number(v?.declared?.no ?? 0)}`;
   let votesIndexPromise = null, votesIndexData = null;
   const voteDetailCache = new Map(), voteDetailData = new Map();
@@ -980,9 +996,151 @@
   function renderVotesIndexDialog(data, target) {
     const votes = (data.votes || []).filter(v => isPlainObj(v) && isSafeVoteId(v.id));
     const body = votes.length
-      ? `<p class="dialog-subtitle">Votações nominais-chave da Câmara dos Deputados por partido.</p><ul class="party-votes-list">${votes.map(v => `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}"><strong class="party-vote-title">${escape(voteTitle(v))}</strong><span class="party-vote-meta">${escape(day(v.date))} · ${escape(voteResult(v))}</span></a></li>`).join('')}</ul>`
+      ? `<p class="dialog-subtitle">Votações nominais-chave da Câmara dos Deputados por partido.</p><ul class="party-votes-list">${votes.map(v => {
+        const context = voteContext(v);
+        return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}"><strong class="party-vote-title">${escape(voteTitle(v))}</strong><span class="party-vote-meta">${escape(day(v.date))} · ${escape(voteResult(v))}</span>${context ? `<span class="vote-context">${escape(context)}</span>` : ''}</a></li>`;
+      }).join('')}</ul>`
       : '<p class="records-note">Nenhuma votação-chave publicada nesta versão.</p>';
     showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido — Clareia' });
+  }
+  // Public Turnstile site key. While it is empty nobody can vote: the poll only shows a vote already cast.
+  const TURNSTILE_SITE_KEY = '0x4AAAAAAGZ3cjte1awX3XCn';
+  const votePollMarkup = placement => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" hidden>
+    <div class="visitor-poll-heading">
+      <h3 id="visitor-poll-title-${placement}">Como os visitantes do Clareia votaram</h3>
+      <div class="visitor-poll-people" aria-hidden="true"><span>${icon('person')}</span><span>${icon('person')}</span><span>${icon('person')}</span></div>
+    </div>
+    <div class="visitor-poll-controls">
+      <p class="visitor-poll-prompt">Vote para ver o placar.</p>
+      <div class="visitor-poll-actions">
+        <button type="button" class="visitor-poll-button" value="yes">${icon('check')} Sim</button>
+        <button type="button" class="visitor-poll-button" value="no">${icon('cross')} Não</button>
+      </div>
+    </div>
+    <div class="visitor-poll-result" tabindex="-1" hidden></div>
+    <div class="visitor-poll-check"></div>
+    <p class="visitor-poll-status" role="status"></p>
+    <p class="visitor-poll-note">Enquete informal dos visitantes do Clareia — não é pesquisa estatística nem dado oficial da Câmara.</p>
+  </section>`;
+  const votePolls = new WeakMap();
+  // Turnstile is loaded on the first vote, so a visit that never votes sends nothing to it.
+  let turnstileScript = null;
+  const turnstileToken = host => new Promise((resolve, reject) => {
+    turnstileScript ??= new Promise((ready, failed) => {
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.onload = ready;
+      script.onerror = () => { turnstileScript = null; script.remove(); failed(new Error()); };
+      document.head.append(script);
+    });
+    turnstileScript.then(() => {
+      const done = settle => value => { window.turnstile.remove(widget); settle(value); };
+      const widget = window.turnstile.render(host, { sitekey: TURNSTILE_SITE_KEY, appearance: 'interaction-only', callback: done(resolve), 'error-callback': done(reject) });
+    }).catch(reject);
+  });
+  const canStore = () => {
+    try { localStorage.setItem('clareia.poll', '1'); localStorage.removeItem('clareia.poll'); return true; } catch { return false; }
+  };
+  function validPollResult(data) {
+    return (data?.choice === 'yes' || data?.choice === 'no') &&
+      Number.isSafeInteger(data.yes) && Number.isSafeInteger(data.no) &&
+      Number.isSafeInteger(data.revision) && data.revision >= 0 &&
+      data.yes >= 0 && data.no >= 0 && data.yes + data.no > 0;
+  }
+  async function mountVotePoll(box, id, rows) {
+    const key = `clareia.poll.${id}`, url = `/api/enquetes/${encodeURIComponent(id)}`;
+    const controls = box.querySelector('.visitor-poll-controls'), resultBox = box.querySelector('.visitor-poll-result');
+    const status = box.querySelector('.visitor-poll-status');
+    const canVote = Boolean(TURNSTILE_SITE_KEY) && canStore();
+    const readToken = () => {
+      try { return localStorage.getItem(key); } catch { return null; }
+    };
+    const getToken = () => {
+      const existing = readToken();
+      if (existing) return existing;
+      const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(key, token);
+      return token;
+    };
+    let shownRevision = -1;
+    const showResult = (data, focus = false) => {
+      if (data.revision <= shownRevision) return;
+      shownRevision = data.revision;
+      const total = data.yes + data.no;
+      const yes = data.choice === 'yes';
+      const yesTenths = Math.round(data.yes / total * 1000);
+      const sides = [['yes', 'Sim', yesTenths, data.yes], ['no', 'Não', 1000 - yesTenths, data.no]];
+      resultBox.innerHTML = `<div class="visitor-poll-percentages">${sides.map(([side, label, tenths, count]) =>
+        `<div data-side="${side}"><strong>${number(tenths / 10)}%</strong> ${label}<small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
+        <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>
+        <p class="visitor-poll-tally">${number(total)} ${total === 1 ? 'voto' : 'votos'} <span aria-hidden="true">·</span> Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
+        <p class="visitor-poll-parties" hidden></p>
+        ${canVote ? `<button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>` : ''}`;
+      controls.hidden = true;
+      resultBox.hidden = false;
+      status.textContent = '';
+      box.hidden = false;
+      if (focus) resultBox.focus();
+      const partiesNote = resultBox.querySelector('.visitor-poll-parties');
+      const showParties = officialRows => {
+        if (!partiesNote.isConnected) return;
+        const parties = officialRows.filter(({ row, counts }) => row.party && (yes ? counts.sim > counts.nao : counts.nao > counts.sim))
+          .map(({ row }) => row.label).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+        partiesNote.textContent = parties.length
+          ? `Seu voto coincidiu com a maioria da bancada em ${parties.join(', ')}, considerando os votos Sim e Não.`
+          : 'Nenhum partido confirmado teve maioria de votos Sim e Não no mesmo sentido que você.';
+        partiesNote.hidden = false;
+      };
+      if (rows) showParties(rows);
+      else void loadVoteDetail(id).then(v => showParties(v.rows.map(row => ({row, counts: partyRowCounts(row)})))).catch(() => {});
+    };
+    votePolls.set(box, {id, showResult});
+    const publishResult = (data, focus = false) => {
+      for (const mountedBox of document.querySelectorAll('.visitor-poll')) {
+        const mounted = votePolls.get(mountedBox);
+        if (mounted?.id === id) mounted.showResult(data, focus && mountedBox === box);
+      }
+    };
+    try {
+      const token = readToken();
+      const response = await fetch(url, { headers: token ? { 'X-Poll-Token': token } : {} });
+      if (!response.ok || response.status === 204 || !box.isConnected) return;
+      const data = await response.json();
+      if (!box.isConnected) return;
+      if (validPollResult(data)) publishResult(data);
+    } catch { return; }
+    if (!canVote) return;
+    box.hidden = false;
+    box.addEventListener('click', async event => {
+      const button = event.target.closest('button');
+      if (!button || button.disabled) return;
+      const buttons = [...box.querySelectorAll('button')];
+      buttons.forEach(btn => { btn.disabled = true; });
+      status.textContent = resultBox.hidden ? 'Registrando voto…' : 'Alterando voto…';
+      try {
+        const proof = await turnstileToken(box.querySelector('.visitor-poll-check'));
+        const save = () => fetch(url, { method: 'POST', headers: { 'X-Poll-Token': getToken(), 'X-Poll-Choice': button.value, 'X-Turnstile-Token': proof } });
+        const response = await (navigator.locks ? navigator.locks.request(key, save) : save());
+        if (response.status === 429) {
+          status.textContent = 'Muitas tentativas. Aguarde um minuto e tente novamente.';
+          return;
+        }
+        if (response.status === 409) {
+          controls.hidden = true;
+          status.textContent = 'Esta enquete foi encerrada.';
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!validPollResult(data)) throw new Error();
+        publishResult(data, true);
+        status.textContent = '';
+      } catch {
+        status.textContent = 'Não foi possível confirmar seu voto. Tente novamente.';
+      } finally {
+        buttons.forEach(btn => { btn.disabled = false; });
+      }
+    });
   }
   function renderVoteDialog(v, target) {
     const title = voteTitle(v), dateText = day(v.date), resultText = voteResult(v);
@@ -1018,11 +1176,14 @@
       const depHtml = deputies.map(d => `<li class="party-deputy-item"><a href="${escape(d.href)}">${escape(d.name)}</a><span class="party-deputy-ballot">${escape(d.ballot)}</span></li>`).join('');
       return `<li class="party-vote-row" data-party-row="${escape(row.party ?? '__unconfirmed')}"><button type="button" class="party-vote-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="party-deputies-${i}"><span class="party-vote-head"><strong class="party-vote-label">${escape(row.label)} (${counts.total})</strong><span class="party-vote-counts">${escape(countsText)}</span></span><span class="vote-bar" role="img" aria-label="${escape(barAria)}">${barSegs}</span></button><ul id="party-deputies-${i}" class="party-deputies" hidden>${depHtml}</ul></li>`;
     }).join('');
-    const descHtml = v.description && v.description.trim() !== title ? `<p class="context vote-detail-desc">${escape(v.description)}</p>` : '';
+    const summary = voteSummary(v), description = voteText(v.description);
+    const summaryHtml = summary ? `<p class="vote-context"><strong>Ementa da proposição</strong> ${escape(summary)}</p>` : '';
+    const descHtml = description && description !== title ? `<p class="context vote-detail-desc">${escape(description)}</p>` : '';
     const sourceUrl = `https://dadosabertos.camara.leg.br/api/v2/votacoes/${encodeURIComponent(v.id)}`;
-    const html = `<h3 class="vote-detail-title">${escape(title)}</h3><p class="vote-detail-meta">${escape(dateText)} · ${escape(resultText)}</p>${descHtml}${mismatchHtml}${legendHtml}<ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
+    const html = `<h3 class="vote-detail-title">${escape(title)}</h3><p class="vote-detail-meta">${escape(dateText)} · ${escape(resultText)}</p>${summaryHtml}${descHtml}${votePollMarkup('detail')}${mismatchHtml}${legendHtml}<ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
     showDialog('Votação por partido', html, true, { url: target, title: `${title} — Clareia` });
     $('#detail').classList.add('records-wide');
+    void mountVotePoll($('#detail .visitor-poll'), v.id, rows);
   }
   let voteRouteRun = 0;
   async function openVotesIndexRoute(target) {
@@ -1308,22 +1469,66 @@
     if (!D.provisional?.length) return '';
     return `<section class="detail-section provisional-section"><h3>Meses provisórios</h3><ul class="provisional-list">${D.provisional.map(i => `<li><strong>${months[i]}</strong>: provisório</li>`).join('')}</ul><p class="context">${escape(D.provisionalNote)}.</p></section>`;
   }
+  let patrimonyPromise;
+  function patrimonySection() {
+    return D.patrimonyVersion ? '<section class="detail-section" id="profile-patrimony"><h3>Patrimônio declarado ao TSE</h3><p class="records-note" role="status">Carregando…</p></section>' : '';
+  }
+  function loadPatrimony() {
+    patrimonyPromise ??= fetch(`${D.sharedBase}/patrimonio.json`).then(async response => {
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (data.schema !== 'clareia.patrimonio-site.v1' || data.version !== D.patrimonyVersion || !Array.isArray(data.elections) || !data.elections.length || !isPlainObj(data.deputies)) throw new Error();
+      return data;
+    }).catch(error => { patrimonyPromise = null; throw error; });
+    return patrimonyPromise;
+  }
+  function patrimonyDeclarations(data, officialId) {
+    const rows = data.deputies[officialId] ?? [];
+    const missing = {
+      'sem-bens-publicados': 'Candidatura localizada, sem bens publicados nessa captura.',
+      retido: 'Declaração em revisão.',
+    };
+    const linkedYears = new Map(rows.map(row => [row.year, row]));
+    const linked = [], unlinked = [];
+    for (const {year, declared, deputies, source} of data.elections) {
+      if (!Number.isInteger(year) || year < 2006 || year > 9999 || source !== `https://dadosabertos.tse.jus.br/dataset/candidatos-${year}` || !Number.isSafeInteger(declared) || !Number.isSafeInteger(deputies)) throw new Error();
+      const row = linkedYears.get(year);
+      const detail = row?.status === 'declarado' && Number.isSafeInteger(row.totalCents) && row.totalCents >= 0 && Number.isSafeInteger(row.items) && row.items > 0
+        ? `<strong>${money(row.totalCents)}</strong><span>${number(row.items)} ${row.items === 1 ? 'bem declarado' : 'bens declarados'}</span>`
+        : escape(missing[row?.status] ?? 'Sem candidatura vinculada com segurança.');
+      (row ? linked : unlinked).push(`<div><dt>Eleição de ${year}</dt><dd class="patrimony-value">${detail}</dd><dd class="context"><a href="${escape(source)}" target="_blank" rel="noopener noreferrer">Fonte TSE ↗︎</a> · ${number(declared)} de ${number(deputies)} deputados com total disponível nesta versão</dd></div>`);
+    }
+    const visible = linked.length ? `<dl class="patrimony-list">${linked.join('')}</dl>` : '<p class="records-note">Sem candidatura vinculada com segurança nas eleições deste recorte.</p>';
+    const hidden = unlinked.length ? `<details class="patrimony-unlinked"><summary>${number(unlinked.length)} ${unlinked.length === 1 ? 'eleição sem vínculo confirmado' : 'eleições sem vínculo confirmado'}</summary><dl class="patrimony-list">${unlinked.join('')}</dl></details>` : '';
+    return `${visible}${hidden}<p class="context">Fonte consultada em ${escape(date(data.collectedAt))} (Brasília).</p>`;
+  }
+  async function hydratePatrimony(officialId) {
+    const slot = $('#profile-patrimony');
+    if (!slot) return;
+    try {
+      const data = await loadPatrimony();
+      if (slot.isConnected) slot.innerHTML = `<h3>Patrimônio declarado ao TSE</h3><p class="context">Valores informados nas candidaturas a deputado federal, em reais da época.</p>${patrimonyDeclarations(data, officialId)}`;
+    } catch {
+      if (slot.isConnected) slot.innerHTML = '<h3>Patrimônio declarado ao TSE</h3><p class="records-note">Declarações indisponíveis no momento.</p>';
+    }
+  }
   function profile(id, { focusAmendments = false } = {}) {
     const p = person(id), peer = comparable(p) ? byTotal().find(other => other.id !== id) : null;
     const route = { url: withYear(deputyPath(p)), title: `${p.name} — Clareia` };
     const run = ++amendmentsProfileRun;
-    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p)}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button></div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : ''}<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button><button class="share-button" data-action="copy-link" data-id="${id}">Compartilhar</button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}${safeUrl(p.sourceUrl) ? `<a class="outline-button" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ↗︎</a>` : ''}</div>${sourceNote()}`, true, route);
+    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p)}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button></div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : ''}<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button><button class="share-button" data-action="copy-link" data-id="${id}">Compartilhar</button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}${safeUrl(p.sourceUrl) ? `<a class="outline-button" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ↗︎</a>` : ''}</div>${sourceNote()}`, true, route);
     if (!navigating && dialogView) {
       dialogView.render = () => profile(id, { focusAmendments });
       if (session?.views[session.d]) session.views[session.d].render = dialogView.render;
     }
     if (focusAmendments) $('#profile-amendments')?.scrollIntoView?.({ block: 'start' });
     hydrateProfileAmendments(p, run);
+    void hydratePatrimony(p.officialId);
   }
   function methodologyBody() {
     const v = index.validation, audit = index.audit, P = window.ClareiaPages;
     const auditLine = audit ? ` Releitura independente do arquivo anual: <b>${audit.status === 'passed' ? 'sem divergências' : 'divergência encontrada'}</b> (${number(audit.selected)} linhas, ${audit.groupsCompared !== undefined ? `${number(audit.groupsCompared)} grupos pessoa/mês/categoria` : `${number(audit.competences)} competências deputado/mês`}, ${date(audit.checkedAt)}).` : '';
-    return `${P.pages.metodologia.somamos(union())}${P.pages.metodologia.conferimos(auditLine)}${P.pages.metodologia.senado}${window.ClareiaData.billsApproved ? `<h3>Projetos aprovados</h3><p>Contamos PL, PLP e PEC apresentados em ${billsPeriod()} em que o deputado aparece como proponente na lista de autores da Câmara e cuja norma (lei ordinária, lei complementar ou emenda constitucional) foi identificada no despacho oficial. Coautoria não conta. Projetos com a situação 'Transformado em Norma Jurídica' sem norma identificável, ou retidos para revisão, ficam fora, e por isso a contagem pode ficar abaixo do total real. Deputados sem proposições coletadas não entram no ranking.</p>` : ''}${ceilingMethod()}${P.pages.metodologia.anos(D.years, D.defaultYear)}${P.pages.metodologia.naoConcluimos}<h3>Limites desta versão</h3><ul>${v.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul>${P.pages.metodologia.privacidade}<h3>Versão</h3><dl class="trace"><dt>Identificador</dt><dd><code class="hash" tabindex="0" title="${escape(index.snapshotId)}">${escape(index.snapshotId)}</code></dd><dt>Métrica</dt><dd><code>${escape(index.metric)}</code></dd><dt>Coleta</dt><dd>${date(index.collectedAt)} (Brasília)</dd><dt>Publicação</dt><dd>${date(index.publishedAt)} (Brasília)</dd></dl><p><a href="https://dadosabertos.camara.leg.br/howtouse/2023-12-26-dados-ceap.html" target="_blank" rel="noopener noreferrer">Dicionário oficial da CEAP ↗︎</a> · <a href="https://dadosabertos.camara.leg.br/swagger/api.html" target="_blank" rel="noopener noreferrer">Documentação da API ↗︎</a></p>`;
+    return `${P.pages.metodologia.somamos(union())}${P.pages.metodologia.conferimos(auditLine)}${P.pages.metodologia.senado}${window.ClareiaData.billsApproved ? `<h3>Projetos aprovados</h3><p>Contamos PL, PLP e PEC apresentados em ${billsPeriod()} em que o deputado aparece como proponente na lista de autores da Câmara e cuja norma (lei ordinária, lei complementar ou emenda constitucional) foi identificada no despacho oficial. Coautoria não conta. Projetos com a situação 'Transformado em Norma Jurídica' sem norma identificável, ou retidos para revisão, ficam fora, e por isso a contagem pode ficar abaixo do total real. Deputados sem proposições coletadas não entram no ranking.</p>` : ''}${D.patrimonyVersion ? P.pages.metodologia.patrimonio : ''}${ceilingMethod()}${P.pages.metodologia.anos(D.years, D.defaultYear, yearsCollecting())}${P.pages.metodologia.naoConcluimos}<h3>Limites desta versão</h3><ul>${v.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul>${P.pages.metodologia.privacidade}<h3>Versão</h3><dl class="trace"><dt>Identificador</dt><dd><code class="hash" tabindex="0" title="${escape(index.snapshotId)}">${escape(index.snapshotId)}</code></dd><dt>Métrica</dt><dd><code>${escape(index.metric)}</code></dd><dt>Coleta</dt><dd>${date(index.collectedAt)} (Brasília)</dd><dt>Publicação</dt><dd>${date(index.publishedAt)} (Brasília)</dd></dl><p><a href="https://dadosabertos.camara.leg.br/howtouse/2023-12-26-dados-ceap.html" target="_blank" rel="noopener noreferrer">Dicionário oficial da CEAP ↗︎</a> · <a href="https://dadosabertos.camara.leg.br/swagger/api.html" target="_blank" rel="noopener noreferrer">Documentação da API ↗︎</a></p>`;
   }
   function auditTiles() {
     const a = index.audit;
@@ -1640,7 +1845,7 @@
   markTab(false);
   scopeChip();
   document.fonts?.ready.then(() => markTab(false));
-  window.Clareia = { yearSelector, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, voteTitle, voteResult, day, isSafeVoteId,
+  window.Clareia = { yearSelector, yearCollectingNote, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, votePollMarkup, mountVotePoll, voteTitle, voteContext, voteResult, day, isSafeVoteId, loadPatrimony, patrimonyDeclarations,
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));

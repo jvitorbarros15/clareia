@@ -14,6 +14,9 @@ import {storePeopleCoverage} from '../src/people-publication.ts';
 import type {PeopleCoverage} from '../src/people-publication.ts';
 import {assertSuppliersMatchSummary,buildSiteSummary,buildSupplierSummary,withSupplierLabels} from '../src/site-summary.ts';
 import {canonical,hash} from '../src/model.ts';
+import {capturePatrimonyAudit,chamberSource,sourceDigest,tseSource} from '../src/patrimony.ts';
+import type {PatrimonyReport} from '../src/patrimony.ts';
+import {scanCpfs,validCpf} from '../src/cpf-scan.ts';
 
 function record(cents:number,personId:number,index:number):Expense{
   return {id:`r${personId}-${index}`,personId,year:2025,month:1,category:'TEST',supplier:'Fornecedor',supplierKey:'k',supplierVerified:false,documentId:'1',documentNumber:'1',date:null,receipt:null,cents,documentCents:cents,disallowedCents:0,source:{url:'https://dadosabertos.camara.leg.br/api/v2/x',sha256:'s',row:index,fetchedAt:'2025-03-01T00:00:00Z'}};
@@ -61,6 +64,26 @@ test('the same publication produces identical bytes',()=>setup(async(db,dist,por
   await buildSite(db,dist,portraits);const first=await tree(dist);
   await buildSite(db,dist,portraits);
   assert.deepEqual(await tree(dist),first);
+}));
+test('only the reviewed patrimony capture is emitted as a versioned profile asset',()=>setup(async(db,dist,portraits)=>{
+  const a=version([record(100,1,0)]);
+  await publishDomain(db,'despesas',a);await recordDomainAudit(db,a.id,'passed',report);
+  const bytes=Buffer.from('test fixture');
+  // An 11-digit total with valid CPF check digits: the scan must exempt this field and nothing else.
+  let cpfShaped=10_000_000_000;while(!validCpf(String(cpfShaped)))cpfShaped++;
+  const input:PatrimonyReport={schema:'clareia.patrimonio.v1',chamber:sourceDigest(chamberSource,bytes),elections:[{
+    year:2022,candidates:sourceDigest(tseSource(2022,'consulta_cand'),bytes),assets:sourceDigest(tseSource(2022,'bem_candidato'),bytes),
+    declarations:[{deputyId:1,method:'cpf',status:'declarado',totalCents:0,items:1},{deputyId:2,method:'cpf',status:'declarado',totalCents:cpfShaped,items:1},{deputyId:3,method:'cpf',status:'declarado',totalCents:1000,items:1}],
+  }]};
+  const audit=capturePatrimonyAudit(input,input,'2026-11-28T00:00:00.000Z','2026-11-28T00:01:00.000Z');
+  const plan={defaultYear:2025,years:[{year:2025,publicationId:a.id,ceiling:null}],patrimony:{report:input,audit}};
+  const built=await buildSite(db,dist,portraits,{},plan);
+  const manifest=await json(dist,'manifest.json');
+  assert.equal(manifest.domains.patrimonio.version,audit.reportSha256);
+  assert.deepEqual((await json(dist,'data',built.publicationId,'patrimonio.json')).deputies,{1:[{year:2022,status:'declarado',totalCents:0,items:1}],2:[{year:2022,status:'declarado',totalCents:cpfShaped,items:1}]});
+  assert.equal(scanCpfs(await fs.readFile(path.join(dist,'data',built.publicationId,'patrimonio.json'),'utf8'),new Set()),1);
+  await assert.rejects(buildSite(db,dist,portraits,{},{...plan,patrimony:{report:input,audit:{...audit,status:'failed'}}}),/auditoria/);
+  assert.equal((await json(dist,'manifest.json')).base,manifest.base);
 }));
 test('a new publication gets a new data path',()=>setup(async(db,dist,portraits)=>{
   const a=version([record(100,1,0)]),b=version([record(200,1,0)]);
@@ -164,7 +187,8 @@ test('_headers marks data as immutable and manifest as revalidated',()=>setup(as
   assert.doesNotMatch(headers,/Strict-Transport-Security:[^\n]*preload/);
   assert.match(headers,/Permissions-Policy: camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\), browsing-topics=\(\)/);
   for(const file of ['app.js','portal.js','data.js','analytics.js','view.js','styles.css'])assert.match(headers,new RegExp(`\\n/${file.replace('.','\\.')}\\s+Cache-Control: max-age=0, must-revalidate`));
-  assert.match(headers,/script-src 'self' https:\/\/static\.cloudflareinsights\.com;/);
+  assert.match(headers,/script-src 'self' https:\/\/static\.cloudflareinsights\.com https:\/\/challenges\.cloudflare\.com;/);
+  assert.match(headers,/frame-src https:\/\/challenges\.cloudflare\.com;/);
   assert.match(headers,/connect-src 'self' https:\/\/cloudflareinsights\.com;/);
   for(const file of ['index.html','404.html','app.js','analytics.js','view.js','styles.css'])await fs.access(path.join(dist,file));
 }));
@@ -310,7 +334,7 @@ test('approved bills must cover the year shown on the site',()=>{
   assert.throws(()=>buildSiteSummary({...input,billsYears:[2024]}),/não cobrem/);assert.equal(buildSiteSummary({...input,billsYears:[2025]}).billsYears[0],2025);
 });
 
-const activityVote={id:'ok',date:'2025-01-15',organ:'PLEN',approved:'1',kind:'merito' as const,description:'Aprovado o Projeto',objects:[{billId:5,title:'PL 5/2025',summary:null}],declared:{yes:1,no:0,other:0},observed:{Sim:1},ballots:1,issues:[]};
+const activityVote={id:'ok',date:'2025-01-15',organ:'PLEN',approved:'1',kind:'merito' as const,description:'Aprovado o Projeto',objects:[{billId:5,title:'PL 5/2025',summary:'Altera as regras de transparência.'}],declared:{yes:1,no:0,other:0},observed:{Sim:1},ballots:1,issues:[]};
 const activityVotes=[{...activityVote,id:'held',issues:['empty-ballot']},activityVote,{...activityVote,id:'nobill',objects:[]}];
 const activityBallots:[string,number,string][]=[['ok',1,'Sim'],['held',1,'Sim'],['nobill',1,'Sim']];
 const activityVotesMeta={schema:'clareia.votes-version.v1' as const,metric:'camara.votes.nominal.v1' as const,scope:{years:[2025]}};
@@ -338,7 +362,7 @@ test('active votes and people coverage publish party votes without changing depu
   const coverage=coverageVersion('PL');await storePeopleCoverage(db,coverage);await recordDomainAudit(db,coverage.id,'passed',report);
   const after=path.join(dist,'data',(await buildSite(db,dist,portraits,{siteUrl:'https://example.test',sitemap:true})).publicationId),dir=path.join(after,'votacoes');
   const {id,date,description,declared,approved}=activityVote;
-  const entry={id,date,description,objects:[{billId:5,title:'PL 5/2025'}],declared,approved,matchesDeclared:true};
+  const entry={id,date,description,objects:activityVote.objects,declared,approved,matchesDeclared:true};
   assert.deepEqual(await json(dir,'index.json'),{schema:'clareia.party-votes-index.v1',votes:[{...entry,id:'nobill',objects:[]},entry]});
   assert.deepEqual((await fs.readdir(dir)).sort(),['index.json','nobill.json','ok.json']);
   assert.deepEqual(await json(dir,'ok.json'),{...entry,differences:{yes:0,no:0,other:0},rows:[
@@ -347,6 +371,7 @@ test('active votes and people coverage publish party votes without changing depu
   assert.deepEqual(await tree(path.join(after,'atividade')),activity);
   assert.ok((await fs.readFile(path.join(dist,'votacoes.html'),'utf8')).includes('PL 5/2025'));
   assert.ok((await fs.readFile(path.join(dist,'votacao','ok.html'),'utf8')).includes('<title>PL 5/2025 — Clareia</title>'));
+  assert.ok((await fs.readFile(path.join(dist,'votacao','ok.html'),'utf8')).includes(activityVote.objects[0].summary));
   assert.ok((await fs.readFile(path.join(dist,'votacao','nobill.html'),'utf8')).includes('Aprovado o Projeto'));
   const sitemap=await fs.readFile(path.join(dist,'sitemap.xml'),'utf8');
   assert.ok(sitemap.includes('https://example.test/votacoes')&&sitemap.includes('https://example.test/votacao/ok')&&sitemap.includes('https://example.test/votacao/nobill'));

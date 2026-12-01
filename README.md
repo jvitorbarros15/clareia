@@ -49,7 +49,7 @@ O site publicado cobre os deputados da legislatura 57 em 2025 e 2026, sendo 2026
 - A amostra é técnica: as ordenações não representam um ranking nacional.
 - Os valores medem despesas registradas na CEAP no período, não o custo total nem a qualidade de um mandato.
 - Com uma cobertura de pessoas aprovada, partido e UF são os de cada mês de competência; sem ela, o site mostra o cadastro atual, marcado como “(atual)”. Quem não tem exercício confirmado no ano aparece assim, nunca com R$ 0,00.
-- Projetos de lei e votações nominais têm coletores e publicações próprios e só aparecem no site depois de aprovados. Emendas já têm coletor, mas ainda não são exibidas; eleições e patrimônio ainda não foram coletados.
+- Projetos de lei e votações nominais têm coletores e publicações próprios e só aparecem no site depois de aprovados. Emendas e patrimônio declarado aparecem no perfil quando a montagem inclui suas coletas auditadas. Resultados eleitorais ainda não foram integrados.
 - A busca atual não usa um modelo de IA ou RAG. O acompanhamento salva favoritos localmente, sem enviar notificações.
 
 ## Dados e metodologia
@@ -204,9 +204,25 @@ clareia/
 
 `dist/`, `data/` nas pastas de execução e `output/qa/` são artefatos locais; não fazem parte da distribuição do código.
 
+### Patrimônio declarado ao TSE
+
+`npm run collect:patrimony -- --run NOME [--data-root data]` confere duas capturas dos cadastros oficiais da Câmara e dos arquivos nacionais de candidaturas e bens do TSE nas eleições gerais de 2006 a 2026. Os arquivos brutos ficam apenas em memória. A execução grava os totais auditados, o registro da conferência e a lista de revisão (`review.json`, com deputado, ano e motivo de cada vínculo retido) em `data/private/patrimony/NOME/`. O contrato da fonte está em [docs/source-contracts/tse-patrimony.md](docs/source-contracts/tse-patrimony.md).
+
+Para incluir o recorte em uma montagem, aponte `patrimonyRun` na configuração do `build:full` para essa execução. A página inicial e o perfil mostram o ano eleitoral, o total nominal em reais, quantos bens foram declarados e a cobertura da versão. Ausência de bens publicados, vínculo incerto e declaração retida ficam sem valor. Um total de R$ 0 exige itens registrados. As fontes são o cadastro de deputados da Câmara e os conjuntos [Candidatos 2022](https://dadosabertos.tse.jus.br/dataset/candidatos-2022) e [Candidatos 2026](https://dadosabertos.tse.jus.br/dataset/candidatos-2026) do TSE.
+
 ### Atualização e publicação
 
 O build produz `dist/` para hospedagem estática. A versão de teste é publicada manualmente no Cloudflare Workers, como site estático e fora dos buscadores. O [CI](.github/workflows/ci.yml) executa a checagem de tipos e os testes em pushes e pull requests.
+
+#### Enquetes nas votações-chave
+
+Para ativar a enquete, crie um [banco D1](https://developers.cloudflare.com/d1/get-started/) com `npx wrangler d1 create clareia-polls`, configure o binding `POLLS` em `wrangler.jsonc` com o UUID retornado e aplique as migrações com `npx wrangler d1 migrations apply POLLS --remote`. Na primeira publicação, passe `--secrets-file CAMINHO` ao fluxo de deploy do Clareia, com `POLL_RATE_SECRET` e `TURNSTILE_SECRET` definidos em um arquivo local privado. Use um valor aleatório de pelo menos 32 bytes em `POLL_RATE_SECRET`. Para teste local, use `--local` na migração e defina os segredos em um arquivo `.env.local` lido por `wrangler dev`.
+
+O voto exige o [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/). Crie um widget para `clareia.org` no painel do Cloudflare, use a chave secreta em `TURNSTILE_SECRET` e escreva a chave do site na constante `TURNSTILE_SITE_KEY` de `real/app.js`. Sem a chave do site ninguém vota e a enquete só mostra um voto já registrado. Sem `TURNSTILE_SECRET` a enquete não aparece.
+
+Para encerrar uma enquete, rode `npx wrangler d1 execute POLLS --remote --command "INSERT INTO poll_totals (vote_id, yes, no, closed) VALUES ('ID', 0, 0, 1) ON CONFLICT (vote_id) DO UPDATE SET closed = 1"`. O banco apaga os registros de cada voto dessa votação, mantém os totais e deixa de aceitar votos nela.
+
+Cada navegador guarda uma chave aleatória por votação. Para cada voto, o D1 guarda o identificador da votação, o hash da chave e a escolha. O limite do Worker usa um hash de IP (o prefixo /64 nos endereços IPv6) com janela horária no [contador temporário do Cloudflare](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/). O placar fica disponível após o voto, junto dos partidos cuja maioria dos votos Sim e Não coincidiu com a escolha. O visitante pode trocar de opção pelo placar e continua contando como um único voto. A enquete aparece quando o banco e os bindings estão configurados.
 
 ## Evolução da plataforma
 
