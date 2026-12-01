@@ -1129,15 +1129,22 @@
         if (mounted?.id === id) mounted.showResult(data, focus && mountedBox === box);
       }
     };
+    // A poll that cannot load gives back the space it reserved, so the carousel never shows a blank block.
+    const dropPoll = () => {
+      if (!box.hasAttribute('data-poll-pending')) return;
+      box.hidden = true;
+      box.removeAttribute('data-poll-pending');
+    };
     try {
       const token = readToken();
       const response = await fetch(url, { headers: token ? { 'X-Poll-Token': token } : {} });
-      if (!response.ok || response.status === 204 || !box.isConnected) return;
+      if (!box.isConnected) return;
+      if (!response.ok || response.status === 204) return dropPoll();
       const data = await response.json();
       if (!box.isConnected) return;
       if (validPollResult(data)) publishResult(data);
-    } catch { return; }
-    if (!canVote) return;
+    } catch { return dropPoll(); }
+    if (!canVote) return dropPoll();
     showPoll();
     box.addEventListener('click', async event => {
       const button = event.target.closest('button');
