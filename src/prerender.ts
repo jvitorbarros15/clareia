@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
 import type {Person} from './model.ts';
-import {ceilingUse} from './ceiling-use.ts';
+import {ceilingUse,tenthsOf} from './ceiling-use.ts';
 import {cutoffLine} from './year-view.ts';
 import type {CeilingUse} from './ceiling-use.ts';
 import type {SiteSummary,SupplierSummary} from './site-summary.ts';
@@ -145,6 +145,43 @@ export function renderState(shell:string,uf:string,deputies:Deputy[],period:Peri
   return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:icon(siteUrl)},noscript);
 }
 
+export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publicationId:string):string{
+  const people=inState(deputies,uf),uses=people.map(p=>p.use);
+  const total=people.length?money(people.reduce((n,p)=>n+p.cents,0)):'indisponível';
+  let percent='indisponível';
+  if(uses.length&&uses.every(use=>use?.status==='ok')&&uses.every(use=>use.counted.every(m=>m.uf===uf))){
+    const expense=uses.reduce((n,use)=>n+use.expenseCents,0),ceiling=uses.reduce((n,use)=>n+use.ceilingCents,0);
+    const value=(tenthsOf(expense,ceiling)/10).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+    percent=`${value}% (${money(expense)} de ${money(ceiling)} de teto)`;
+  }
+  const partial=people.filter(p=>p.heldMonths.length).length,unconfirmed=people.filter(p=>p.ufNote).length;
+  const name=esc(UFS[uf]);
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>${name} — Clareia</title>
+  <style>body{font:1rem/1.5 system-ui,sans-serif;margin:1rem}h1{font-size:1.25rem}p{margin:.5rem 0}</style>
+</head>
+<body>
+  <main>
+    <h1>${name}</h1>
+    <p>Total: ${esc(total)}</p>
+    <p>Percentual do teto: ${esc(percent)}</p>
+    ${uses.some(use=>use?.excluded.length)?'<p>Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</p>':''}
+    <p>Período: ${esc(spanOf(period))} · ${esc(cutoffOf(period))}</p>
+    <p>Versão dos dados: ${esc(publicationId)}</p>
+    <p>Dados oficiais da Câmara dos Deputados. Indisponível não significa zero. Gastar abaixo do teto, por si só, não indica regularidade nem irregularidade.
+    ${partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:''}
+    ${unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:''}</p>
+    <p><a href="${esc(DEFAULT_SITE_URL+statePath(uf))}" target="_blank" rel="noopener noreferrer">Ver no Clareia</a></p>
+  </main>
+</body>
+</html>`;
+}
+
 const SENATOR_PHOTO=/^\/senadores\/portraits\/\d+\.jpg$/;
 const senatorParty=(months:Senator['months']):string|null=>{
   const parties=[...new Set(months.map(m=>m.party).filter((p):p is string=>Boolean(p)))];
@@ -266,6 +303,12 @@ export async function writeStaticPages(outDir:string,options:ResolvedOptions):Pr
   await writeApiPage(outDir,shell,pages,options);
 }
 
+async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deputy[],period:Period):Promise<void>{
+  const dir=path.join(outDir,'embed','estado');
+  await fs.mkdir(dir,{recursive:true});
+  for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
+}
+
 export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[]):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   for(const {p,period:own} of [{deputies,period},...extras].flatMap(x=>x.deputies.map(p=>({p,period:x.period})))){
@@ -287,6 +330,7 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
     await fs.mkdir(path.join(outDir,'estado'),{recursive:true});
     await fs.writeFile(path.join(outDir,'estado',`${uf}.html`),renderState(shell,uf,deputies,period,options.siteUrl));
   }
+  await writeEmbedPages(outDir,publicationId,deputies,period);
   if(votes.length){
     await fs.writeFile(path.join(outDir,'votacoes.html'),renderVotesIndex(shell,votes,options.siteUrl));
     await fs.mkdir(path.join(outDir,'votacao'),{recursive:true});

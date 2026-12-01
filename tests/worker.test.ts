@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker,{serveData} from '../worker/index.ts';
+import fs from 'node:fs/promises';
+import worker,{serve,serveData} from '../worker/index.ts';
+import {servePoll} from '../worker/polls.ts';
 
 const immutable={'Cache-Control':'public, max-age=31536000, immutable','X-Test':'kept'};
 const assets=(status:number)=>({fetch:async()=>new Response(status===200?'ok':status===304?null:'Not found',{status,headers:immutable})});
@@ -77,4 +79,72 @@ test('a missing data file keeps the plain 404 and never reaches the 404 page',as
     const a=site(),r=await worker.fetch(new Request(`https://clareia.example${path}`),{ASSETS:a});
     assert.equal(r.status,404,path);assert.equal(r.headers.get('Cache-Control'),'no-store',path);assert.equal(await r.text(),'Not found',path);assert.deepEqual(a.seen,[path],path);
   }
+});
+
+const globalHeaders=new Headers((await fs.readFile(new URL('../real/_headers',import.meta.url),'utf8'))
+  .split(/\r?\n\r?\n/)[0].split(/\r?\n/).slice(1).map((line):[string,string]=>{
+    const colon=line.indexOf(':');
+    return [line.slice(0,colon).trim(),line.slice(colon+1).trim()];
+  }));
+const embedCsp="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *; sandbox allow-popups allow-popups-to-escape-sandbox";
+
+test('only /embed/ routes change the asset framing headers',async()=>{
+  const existing=['/','/404','/estado/SP','/deputado/1-a','/data/x/y.json'];
+  const ASSETS={fetch:async(r:Request)=>{
+    const path=new URL(r.url).pathname;
+    return new Response(existing.includes(path)?`<html>${path}`:'Not found',{status:existing.includes(path)?200:404,headers:globalHeaders});
+  }};
+  for(const path of [...existing.filter(p=>p!=='/404'),'/missing','/embed']){
+    const request=new Request(`https://clareia.example${path}`);
+    const expected=await serve(request,ASSETS),actual=await worker.fetch(request,{ASSETS});
+    assert.equal(actual.status,expected.status,path);
+    assert.deepEqual([...actual.headers],[...expected.headers],path);
+    assert.match(actual.headers.get('Content-Security-Policy')??'',/frame-ancestors 'none'/);
+    if(!existing.includes(path)){
+      assert.equal(actual.status,404,path);
+      assert.equal(actual.headers.get('Cache-Control'),'no-store',path);
+      assert.equal(await actual.text(),'<html>/404',path);
+    }
+  }
+});
+test('embed responses preserve security headers and turn other asset statuses into plain 404s',async()=>{
+  const seen:string[]=[];
+  const ASSETS={fetch:async(r:Request)=>{
+    const path=new URL(r.url).pathname;
+    seen.push(path);
+    const status=path==='/embed/estado/SP'?(r.headers.has('If-None-Match')?304:200):path.endsWith('/')?307:404;
+    const headers=new Headers(globalHeaders);
+    headers.set('X-Frame-Options','DENY');
+    headers.set('Cache-Control','max-age=600');
+    headers.set('Content-Type','text/html');
+    return new Response(status===304||r.method==='HEAD'?null:'<html>asset',{status,headers});
+  }};
+  for(const {path,status,body,init} of [
+    {path:'/embed/estado/SP',status:200,body:'<html>asset'},
+    {path:'/embed/estado/SP',status:304,body:'',init:{headers:{'If-None-Match':'"card"'}}},
+    {path:'/embed/estado/ZZ',status:404,body:'Não encontrado'},
+    {path:'/embed/estado/sp',status:404,body:'Não encontrado'},
+    {path:'/embed/estado/SP/',status:404,body:'Não encontrado'},
+    {path:'/embed/estado/xx',status:404,body:'',init:{method:'HEAD'}},
+  ]){
+    const r=await worker.fetch(new Request(`https://clareia.example${path}`,init),{ASSETS});
+    assert.equal(r.status,status,path);
+    assert.equal(await r.text(),body,path);
+    assert.deepEqual(seen.splice(0),[path]);
+    assert.equal(r.headers.get('Content-Security-Policy'),embedCsp);
+    assert.equal(r.headers.has('X-Frame-Options'),false);
+    for(const name of ['Strict-Transport-Security','X-Content-Type-Options','Referrer-Policy','Permissions-Policy']){
+      assert.equal(r.headers.get(name),globalHeaders.get(name),name);
+    }
+    assert.equal(r.headers.get('Cache-Control'),status===404?'no-store':'max-age=600');
+    assert.equal(r.headers.get('Content-Type'),status===404?'text/plain; charset=utf-8':'text/html');
+  }
+});
+test('the poll API still goes to servePoll',async()=>{
+  const request=new Request('https://clareia.example/api/enquetes/v1',{method:'POST'});
+  const env={ASSETS:{fetch:async()=>{assert.fail('unexpected asset fetch');}}};
+  const expected=await servePoll(request,env),actual=await worker.fetch(request,env);
+  assert.equal(actual.status,expected.status);
+  assert.deepEqual([...actual.headers],[...expected.headers]);
+  assert.equal(await actual.text(),await expected.text());
 });

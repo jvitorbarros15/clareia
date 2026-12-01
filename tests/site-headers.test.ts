@@ -1,8 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import {addNoindex,assertHeaders,latestCheckedAt} from '../src/site-headers.ts';
 
 const base='/*\n  X-Content-Type-Options: nosniff\n  Content-Security-Policy: default-src \'self\'\n  Strict-Transport-Security: max-age=1\n\n/data/*\n  Cache-Control: immutable\n';
+
+test('asset headers deny framing in the single global block',async()=>{
+  const headers=await fs.readFile(new URL('../real/_headers',import.meta.url),'utf8');
+  const blocks=headers.match(/^\/\*[ \t]*\r?\n(?:[ \t]+[^\r\n]+\r?\n)*/gm);
+  assert.equal(blocks?.length,1);
+  assert.match(blocks![0],/frame-ancestors 'none'/);
+  assert.doesNotMatch(headers,/frame-ancestors\s+\*|X-Frame-Options:\s*ALLOWALL/i);
+});
+test('the worker runs first for embed paths and the poll API',async()=>{
+  const config=JSON.parse(await fs.readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+  assert.deepEqual(config.assets.run_worker_first,['/api/enquetes/*','/embed/*']);
+});
 
 test('noindex goes inside the single /* block',()=>{
   const text=addNoindex(base);
