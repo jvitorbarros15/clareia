@@ -18,6 +18,6 @@
   "assets": {
     "directory": "./build/site",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/enquetes/*"]
+    "run_worker_first": ["/api/enquetes/*", "/embed/*"]
   }
 }

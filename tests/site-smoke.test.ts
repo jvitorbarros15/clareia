@@ -9,15 +9,32 @@ const files:Record<string,string>={'manifest.json':'{"base":"data/abc"}','data/a
 const made:string[]=[];
 after(()=>Promise.all(made.map(dir=>fs.rm(dir,{recursive:true,force:true}))));
 const setup=async()=>{const dir=await fs.mkdtemp(path.join(os.tmpdir(),'smoke-'));made.push(dir);for(const [f,c] of Object.entries(files)){await fs.mkdir(path.dirname(path.join(dir,f)),{recursive:true});await fs.writeFile(path.join(dir,f),c);}return dir;};
+const embedCsp="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *; sandbox allow-popups allow-popups-to-escape-sandbox";
 const good=async(u:string,headers?:Record<string,string>)=>{
   const p=new URL(u).pathname.slice(1);
   if(p.startsWith('api/'))return /^[0-9a-f]{64}$/.test(headers?.['X-Poll-Token']??'')?Response.json({choice:null}):new Response(null,{status:400});
   if(p==='')return new Response('<html>',{headers:{'content-security-policy':'x','strict-transport-security':'x','x-robots-tag':'noindex, nofollow'}});
+  if(p==='embed/estado/SP')return new Response('<html>card',{headers:{'content-security-policy':embedCsp}});
   if(p in files)return new Response(files[p],{headers:{'cache-control':p.startsWith('data/')?'public, immutable':'max-age=0'}});
   return new Response('no',{status:404,headers:{'cache-control':'no-store'}});
 };
 
 test('a correct deployment passes',async()=>{assert.deepEqual(await smokeSite('https://x.dev',await setup(),good),[]);});
+test('each embed smoke failure is reported',async()=>{
+  const dir=await setup();
+  for(const [path,response,failure] of [
+    ['/embed/estado/SP',new Response(null,{status:404}),'status 404, esperado 200'],
+    ['/embed/estado/SP',new Response('<html>card',{headers:{'content-security-policy':embedCsp.replace('frame-ancestors *',"frame-ancestors 'none'")}}),'content-security-policy sem frame-ancestors *'],
+    ['/embed/estado/SP',new Response('<html>card',{headers:{'content-security-policy':'frame-ancestors *'}}),'content-security-policy sem sandbox'],
+    ['/embed/estado/SP',new Response('<html>card',{headers:{'content-security-policy':embedCsp,'x-frame-options':'DENY'}}),'x-frame-options presente'],
+    ['/embed/estado/SP',new Response('<script src="/app.js"></script>',{headers:{'content-security-policy':embedCsp}}),'HTML contém <script'],
+    ['/embed/estado/xx',new Response('<html>card'),'status 200, esperado 404'],
+    ['/embed/estado/xx',new Response(null,{status:404,headers:{'cache-control':'public, max-age=600'}}),'cache-control sem no-store'],
+  ] as const){
+    const get=(u:string,headers?:Record<string,string>)=>new URL(u).pathname===path?Promise.resolve(response):good(u,headers);
+    assert.deepEqual(await smokeSite('https://x.dev',dir,get),[`${path}: ${failure}`]);
+  }
+});
 test('missing headers, changed bytes and cached 404 are reported',async()=>{
   const bad=async(u:string)=>{
     const p=new URL(u).pathname.slice(1);

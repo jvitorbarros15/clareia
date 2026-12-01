@@ -11,7 +11,7 @@ import {createApp} from '../src/app.ts';
 import {snapshotId} from '../src/model.ts';
 import type {Expense,Snapshot} from '../src/model.ts';
 import {partyFieldsOf} from '../src/site-summary.ts';
-import {FIXED_PAGES,deputiesOf,loadStaticPages,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderHome,renderImprensa,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
+import {FIXED_PAGES,deputiesOf,loadStaticPages,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderEmbedState,renderHome,renderImprensa,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
 import type {Deputy,PartyVote,Period,Senator} from '../src/prerender.ts';
 import {loadSpec} from '../src/api-docs.ts';
 import {DISCLAIMER,FORMATS,shareFactOf} from '../src/share-facts.ts';
@@ -105,6 +105,66 @@ test('state pages are factual and cover all 27 UFs',()=>{
   assert.ok(html.includes('<title>São Paulo — Clareia</title>'));
   assert.equal(meta(html,'og:url'),`${SITE}/estado/SP`);
   assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
+});
+test('the embed sums confirmed ceiling use in the state and shows the full state total',()=>{
+  const counted={month:1,uf:'SP',expenseCents:10000,ceilingCents:40000,records:1};
+  const use={status:'ok' as const,counted:[counted],excluded:[],outside:[],expenseCents:10000,ceilingCents:40000,tenths:250};
+  const first={...normal,cents:15000,use};
+  const secondMonth={...counted,expenseCents:20000,ceilingCents:50000};
+  const second={...normal,id:101,cents:25000,use:{...use,counted:[secondMonth],expenseCents:20000,ceilingCents:50000,tenths:400}};
+  const html=renderEmbedState('SP',[first,second,{...first,uf:'BA'},{...first,noExercise:true}],period,'pub<1');
+  for(const expected of [
+    '<h1>São Paulo</h1>',
+    '<p>Total: R$ 400,00</p>',
+    '<p>Percentual do teto: 33,3% (R$ 300,00 de R$ 900,00 de teto)</p>',
+    '<p>Período: Jan–Dez 2025 · Dados até dezembro de 2025 · data de coleta não informada</p>',
+    '<p>Versão dos dados: pub&lt;1</p>',
+    'Dados oficiais da Câmara dos Deputados. Indisponível não significa zero. Gastar abaixo do teto, por si só, não indica regularidade nem irregularidade.',
+    '<meta name="robots" content="noindex">',
+    '<a href="https://clareia.org/estado/SP" target="_blank" rel="noopener noreferrer">Ver no Clareia</a>',
+  ])assert.ok(html.includes(expected),expected);
+  assert.doesNotMatch(html,/<script/i);
+  assert.ok(!html.includes('pub<1'));
+
+  const excluded=renderEmbedState('SP',[{...first,heldMonths:[1],ufNote:'UF dos eventos',use:{...use,excluded:[{month:2,reason:'held'}]}}],period,'pub1');
+  assert.ok(excluded.includes('<p>Percentual do teto: 25,0% (R$ 100,00 de R$ 400,00 de teto)</p>'));
+  assert.ok(excluded.includes('<p>Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</p>'));
+  assert.ok(excluded.includes('Inclui 1 deputado com total parcial; meses em revisão ficam fora da soma.'));
+  assert.ok(excluded.includes('Inclui 1 deputado com UF não confirmada mês a mês.'));
+
+  for(const deputy of [
+    {...second,use:{status:'unconfirmed' as const,counted:[],excluded:[],outside:[],missing:[1]}},
+    {...second,use:{...second.use,counted:[counted,{...counted,month:2,uf:'RJ'}],expenseCents:20000,ceilingCents:80000,tenths:250}},
+  ]){
+    const unavailable=renderEmbedState('SP',[first,deputy],period,'pub1');
+    assert.ok(unavailable.includes('<p>Total: R$ 400,00</p>'));
+    assert.ok(unavailable.includes('<p>Percentual do teto: indisponível</p>'));
+    assert.ok(!unavailable.includes('0%'));
+  }
+  const empty=renderEmbedState('AC',[first],period,'pub1');
+  assert.ok(empty.includes('<p>Total: indisponível</p>'));
+  assert.ok(empty.includes('<p>Percentual do teto: indisponível</p>'));
+  assert.doesNotMatch(empty,/R\$|0%/);
+});
+test('the embed escapes the state name',()=>{
+  const name=UFS.SP;
+  UFS.SP='São <script>';
+  try{
+    const html=renderEmbedState('SP',[],period,'pub1');
+    assert.ok(html.includes('<h1>São &lt;script&gt;</h1>'));
+    assert.doesNotMatch(html,/<script/i);
+  }finally{UFS.SP=name;}
+});
+test('prerendering writes every embed and omits them from the sitemap and robots.txt',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-embed-'));
+  try{
+    await fs.writeFile(path.join(dir,'index.html'),shell);
+    await writePrerendered(dir,'pub1',[normal],period,resolveOptions({siteUrl:SITE,sitemap:true}));
+    const embedDir=path.join(dir,'embed','estado');
+    assert.deepEqual((await fs.readdir(embedDir)).sort(),Object.keys(UFS).sort().map(uf=>`${uf}.html`));
+    assert.equal(await fs.readFile(path.join(embedDir,'SP.html'),'utf8'),renderEmbedState('SP',[normal],period,'pub1'));
+    for(const file of ['sitemap.xml','robots.txt'])assert.ok(!(await fs.readFile(path.join(dir,file),'utf8')).includes('/embed/'));
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
 test('the home page gets canonical and og tags and keeps its own title',()=>{
   const html=renderHome(shell,SITE);
