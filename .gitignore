@@ -11,10 +11,9 @@ Thumbs.db
 .vercel/
 dist/
 dist.building/
-data/raw/
-data/private/
-data/local/
-data/runs/
+data/*
+.senate-test-tmp-*/
+tsx-*/
 data/pilot.lock
 output/qa/
 output/review/
