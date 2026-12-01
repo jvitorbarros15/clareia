@@ -1026,7 +1026,7 @@
   }
   // Public Turnstile site key. While it is empty nobody can vote: the poll only shows a vote already cast.
   const TURNSTILE_SITE_KEY = '0x4AAAAAAGZ3cjte1awX3XCn';
-  const votePollMarkup = placement => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" hidden>
+  const votePollMarkup = (placement, reserveSpace = false) => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" ${reserveSpace ? 'data-poll-pending inert' : 'hidden'}>
     <div class="visitor-poll-heading">
       <h3 id="visitor-poll-title-${placement}">Como os visitantes do Clareia votaram</h3>
       <div class="visitor-poll-people" aria-hidden="true"><span>${icon('person')}</span><span>${icon('person')}</span><span>${icon('person')}</span></div>
@@ -1084,6 +1084,13 @@
       return token;
     };
     let shownRevision = -1;
+    const showPoll = () => {
+      box.hidden = false;
+      if (box.hasAttribute('data-poll-pending')) {
+        box.removeAttribute('data-poll-pending');
+        box.inert = false;
+      }
+    };
     const showResult = (data, focus = false) => {
       if (data.revision <= shownRevision) return;
       shownRevision = data.revision;
@@ -1100,7 +1107,7 @@
       controls.hidden = true;
       resultBox.hidden = false;
       status.textContent = '';
-      box.hidden = false;
+      showPoll();
       if (focus) resultBox.focus();
       const partiesNote = resultBox.querySelector('.visitor-poll-parties');
       const showParties = officialRows => {
@@ -1131,7 +1138,7 @@
       if (validPollResult(data)) publishResult(data);
     } catch { return; }
     if (!canVote) return;
-    box.hidden = false;
+    showPoll();
     box.addEventListener('click', async event => {
       const button = event.target.closest('button');
       if (!button || button.disabled) return;
