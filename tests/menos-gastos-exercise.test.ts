@@ -115,4 +115,7 @@ test('Menos gastos shows the empty state and hides the bar section when everyone
   const app = await bootAppJs('?aba=menos', true);
   assert.match(app.html(), /<div class="empty-state"><b>Nenhum deputado com exercício completo e confirmado neste recorte\.<\/b><\/div>/);
   assert.doesNotMatch(app.html(), /class="bar-section"|data-action="csv-ranking"/);
+
+  const asked = await bootAppJs('?aba=menos&q=Quem+gastou+menos%3F', true);
+  assert.match(asked.answer(), /Nenhum deputado com exercício completo e confirmado neste recorte\./);
 });

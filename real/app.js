@@ -106,6 +106,10 @@
     return (list.length ? list : byTotal()).slice(0, 3);
   }
   if (!initial.get('destaque')) state.featured = featureTop()[0]?.id ?? state.featured;
+  else if (state.tab === 'menos') {
+    const eligible = ranking('gastos');
+    if (eligible.length && !eligible.some(p => p.id === state.featured)) state.featured = eligible[0].id;
+  }
   const icon = name => {
     const paths = {
       search: '<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>',
@@ -647,7 +651,7 @@
     if (!ppl.length || ppl.length < answer.ids.length && answer.ids.length === 2) {
       const left = answer.ids.map(person).filter(p => p && !comparable(p));
       const why = left.map(p => `<p><strong>${escape(p.name)}</strong>: ${p.noExercise ? `não tem exercício de mandato confirmado em ${state.year}, então não há gastos para comparar.` : escape(exclusionNote(p))}</p>`).join('');
-      return `<section class="answer"><p class="eyebrow">Resultado da investigação</p>${why || '<p>Nenhum deputado com exercício confirmado neste recorte.</p>'}</section>`;
+      return `<section class="answer"><p class="eyebrow">Resultado da investigação</p>${why || (state.tab === 'menos' && !answer.ids.length ? '<p>Nenhum deputado com exercício completo e confirmado neste recorte.</p>' : '<p>Nenhum deputado com exercício confirmado neste recorte.</p>')}</section>`;
     }
     const max = Math.max(1, ...ppl.map(p => Math.abs(value(p, answer.kind))));
     let summary = '';
