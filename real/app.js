@@ -98,7 +98,8 @@
   };
   const inScope = () => all().filter(p => comparable(p) && inUF(p));
   function ranking(kind = state.tab) {
-    return sortedBy(inScope(), p => state.tab === 'menos' ? -value(p, kind) : value(p, kind));
+    const pool = state.tab === 'menos' ? inScope().filter(p => p.fullExercise) : inScope();
+    return sortedBy(pool, p => state.tab === 'menos' ? -value(p, kind) : value(p, kind));
   }
   function featureTop() {
     const list = state.tab === 'gastos' || state.tab === 'menos' ? ranking('gastos') : byTotal();
@@ -208,7 +209,9 @@
     const projects = state.tab === 'projetos' && window.ClareiaData.billsApproved;
     if (projects && !projectRanking().length) return `<div class="empty-state"><b>Nenhum deputado com proposições coletadas neste recorte.</b><p>Quem não teve as proposições coletadas não aparece com zero projetos aprovados.</p><button class="outline-button" data-tab="gastos">Ver gastos</button></div>`;
     if (state.tab === 'projetos' && !projects) return `<div class="empty-state"><b>Projetos de lei ainda não foram coletados.</b><p>A próxima etapa inclui PL, PLP e PEC da Câmara, separando autoria principal de coautoria. Nenhum número é mostrado antes da conferência.</p><button class="outline-button" data-tab="gastos">Ver gastos</button></div>`;
-    return (projects ? projectRanking() : ranking()).slice(0, 3).map((p, i) => `<article class="rank-card editorial-card" data-person="${p.id}">
+    const ranked = projects ? projectRanking() : ranking();
+    if (state.tab === 'menos' && !ranked.length) return '<div class="empty-state"><b>Nenhum deputado com exercício completo e confirmado neste recorte.</b></div>';
+    return ranked.slice(0, 3).map((p, i) => `<article class="rank-card editorial-card" data-person="${p.id}">
       <button class="portrait-button" data-action="profile" data-id="${p.id}" aria-label="Abrir perfil de ${escape(p.name)}">${photo(p)}<span class="rank-number">0${i + 1}</span></button>
       <div class="card-info"><h3 class="person-name">${escape(p.name)}</h3><p class="editorial-person-context">${escape(cardContext(p))}</p><button class="value-button" data-action="evidence" data-id="${p.id}" aria-label="${escape(p.name)}: ${projects ? approvedText(p) : money(value(p))}. Como chegamos nisso?">${formatted(p)}</button>
       <p class="card-caption">${projects ? `Projetos aprovados · ${billsPeriod()}` : caption(p)}</p><div class="card-proofs"><button class="editorial-proof" data-action="evidence" data-id="${p.id}">Como chegamos nisso? →</button>${ceilingPill(p, projects)}</div></div></article>`).join('');
@@ -225,7 +228,7 @@
       const scope = all().filter(inUF).length, included = projectRanking().length, excluded = scope - included;
       return `Projetos aprovados: PL, PLP e PEC apresentados em ${billsPeriod()} em que o deputado é proponente (autor), não apenas signatário, e que viraram norma jurídica: lei ordinária, lei complementar ou emenda constitucional, com a norma identificada no despacho oficial da Câmara. Só conta a autoria; a coautoria fica de fora. Projetos apresentados não equivalem a leis aprovadas. Inclui ${included} de ${scope} deputados${state.uf === 'Brasil' ? '' : ` de ${escape(state.uf)}`}${excluded ? `; ${excluded} ficam fora porque as proposições deles não foram coletadas, e não aparecem com zero` : ', todos com proposições coletadas'}. Projetos cuja norma não pôde ser confirmada no despacho ou que estão retidos para revisão não entram na contagem. <button class="text-button" data-action="methodology">Fontes e metodologia →</button>`;
     }
-    return state.tab === 'projetos' ? 'Projetos apresentados não equivalem a leis aprovadas.' : `Inclui quem exerceu o mandato em pelo menos ${MIN_MONTHS} meses do recorte, sem meses em revisão: ${ranking('gastos').length} de ${all().filter(p => state.uf === 'Brasil' || p.uf === state.uf).length} deputados${state.uf === 'Brasil' ? '' : ` de ${escape(state.uf)}`}. Cota parlamentar é a verba mensal para despesas do mandato, como passagens, combustível e divulgação. Gasto maior não significa irregularidade.`;
+    return state.tab === 'projetos' ? 'Projetos apresentados não equivalem a leis aprovadas.' : `Inclui quem exerceu o mandato em pelo menos ${MIN_MONTHS} meses do recorte, sem meses em revisão: ${inScope().length} de ${all().filter(p => state.uf === 'Brasil' || p.uf === state.uf).length} deputados${state.uf === 'Brasil' ? '' : ` de ${escape(state.uf)}`}. Cota parlamentar é a verba mensal para despesas do mandato, como passagens, combustível e divulgação. Gasto maior não significa irregularidade.`;
   }
   // Long lists grow in steps; only the visible rows are drawn.
   const listMore = (total, limit, step, kind, noun) => total <= step ? '' : `<div class="list-more"><p class="list-count">Mostrando ${Math.min(limit, total)} de ${total} ${noun}</p>${total > limit ? `<button class="outline-button" data-action="${kind}-more">Mostrar mais ${Math.min(step, total - limit)}</button>` : ''}${limit > step ? `<button class="outline-button" data-action="${kind}-less">Mostrar menos</button>` : ''}</div>`;
@@ -234,8 +237,9 @@
     const projects = state.tab === 'projetos', amendments = state.tab === 'emendas';
     if (projects && (!window.ClareiaData.billsApproved || !projectRanking().length)) return '';
     if (amendments && (amendmentsState.status !== 'ready' || !amendmentRanking().length)) return '';
-    const standings = !projects && !amendments && D.ceiling && state.category === 'Todas' ? ClareiaView.ufStandings(all()) : new Map();
     const ranked = projects ? projectRanking() : amendments ? amendmentRanking() : ranking();
+    if (state.tab === 'menos' && !ranked.length) return '';
+    const standings = !projects && !amendments && D.ceiling && state.category === 'Todas' ? ClareiaView.ufStandings(all()) : new Map();
     const amount = p => projects ? p.approved : amendments ? Math.abs(amendmentPaid(p)) : Math.abs(value(p));
     const shown = p => projects ? approvedText(p) : amendments ? money(amendmentPaid(p)) : money(value(p));
     const max = Math.max(1, ...ranked.map(amount));
@@ -618,13 +622,19 @@
   }
   function rankingSection() {
     if (state.house === 'senado') return senatorRankingSection();
+    let menosRule = '';
+    if (state.tab === 'menos') {
+      const excluded = inScope().filter(p => !p.fullExercise).length;
+      const count = excluded === 0 ? 'Nenhum deputado ficou de fora.' : excluded === 1 ? '1 deputado ficou de fora.' : `${excluded} deputados ficaram de fora.`;
+      menosRule = `<p class="menos-rule">Além dessa base, só entram deputados que exerceram o mandato em todos os meses do período, com exercício confirmado nas fontes oficiais. Quem ficou poucos meses no cargo, como suplentes, gasta menos por estar menos tempo, não por economizar. ${count}</p>`;
+    }
     const noMetric = state.tab === 'projetos' || state.tab === 'emendas';
     const periodLabel = state.tab === 'projetos' && D.billsApproved && D.billsYears.length
       ? `Projetos apresentados em ${billsPeriod()}`
       : state.tab === 'emendas'
         ? `Emendas individuais · ano ${escape(state.year)}`
         : span();
-    return `<section class="editorial-rank" id="rankings" aria-labelledby="editorial-rank-title"><h2 id="editorial-rank-title" class="sr-only">Deputados de ${state.year}</h2>${tabs()}<div class="editorial-controls"><div class="selects">${yearSelector()}<span class="real-year">${periodLabel}</span><p class="context cutoff">${cutoff()}</p></div>${noMetric ? '' : metricToggle()}</div><div class="cards">${cards()}</div><p class="ranking-context">${rankNote()}</p>${barSection()}${editorialFollowUp()}</section>`;
+    return `<section class="editorial-rank" id="rankings" aria-labelledby="editorial-rank-title"><h2 id="editorial-rank-title" class="sr-only">Deputados de ${state.year}</h2>${tabs()}<div class="editorial-controls"><div class="selects">${yearSelector()}<span class="real-year">${periodLabel}</span><p class="context cutoff">${cutoff()}</p></div>${noMetric ? '' : metricToggle()}</div><div class="cards">${cards()}</div><p class="ranking-context">${rankNote()}</p>${menosRule}${barSection()}${editorialFollowUp()}</section>`;
   }
   function answerHTML() {
     if (!state.answer) return '';
@@ -1525,7 +1535,7 @@
   function methodologyBody() {
     const v = index.validation, audit = index.audit, P = window.ClareiaPages;
     const auditLine = audit ? ` Releitura independente do arquivo anual: <b>${audit.status === 'passed' ? 'sem divergências' : 'divergência encontrada'}</b> (${number(audit.selected)} linhas, ${audit.groupsCompared !== undefined ? `${number(audit.groupsCompared)} grupos pessoa/mês/categoria` : `${number(audit.competences)} competências deputado/mês`}, ${date(audit.checkedAt)}).` : '';
-    return `${P.pages.metodologia.somamos(union())}${P.pages.metodologia.conferimos(auditLine)}${P.pages.metodologia.senado}${window.ClareiaData.billsApproved ? `<h3>Projetos aprovados</h3><p>Contamos PL, PLP e PEC apresentados em ${billsPeriod()} em que o deputado aparece como proponente na lista de autores da Câmara e cuja norma (lei ordinária, lei complementar ou emenda constitucional) foi identificada no despacho oficial. Coautoria não conta. Projetos com a situação 'Transformado em Norma Jurídica' sem norma identificável, ou retidos para revisão, ficam fora, e por isso a contagem pode ficar abaixo do total real. Deputados sem proposições coletadas não entram no ranking.</p>` : ''}${D.patrimonyVersion ? P.pages.metodologia.patrimonio : ''}${ceilingMethod()}${P.pages.metodologia.anos(D.years, D.defaultYear, yearsCollecting())}${P.pages.metodologia.naoConcluimos}<h3>Limites desta versão</h3><ul>${v.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul>${P.pages.metodologia.privacidade}<h3>Versão</h3><dl class="trace"><dt>Identificador</dt><dd><code class="hash" tabindex="0" title="${escape(index.snapshotId)}">${escape(index.snapshotId)}</code></dd><dt>Métrica</dt><dd><code>${escape(index.metric)}</code></dd><dt>Coleta</dt><dd>${date(index.collectedAt)} (Brasília)</dd><dt>Publicação</dt><dd>${date(index.publishedAt)} (Brasília)</dd></dl><p><a href="https://dadosabertos.camara.leg.br/howtouse/2023-12-26-dados-ceap.html" target="_blank" rel="noopener noreferrer">Dicionário oficial da CEAP ↗︎</a> · <a href="https://dadosabertos.camara.leg.br/swagger/api.html" target="_blank" rel="noopener noreferrer">Documentação da API ↗︎</a></p>`;
+    return `${P.pages.metodologia.somamos(union())}${P.pages.metodologia.conferimos(auditLine)}<p>Em “Menos gastos”, só entram deputados que exerceram o mandato em todos os meses do período, com exercício confirmado nas fontes oficiais. Quem ficou poucos meses no cargo, como suplentes, gasta menos por estar menos tempo, não por economizar.</p>${P.pages.metodologia.senado}${window.ClareiaData.billsApproved ? `<h3>Projetos aprovados</h3><p>Contamos PL, PLP e PEC apresentados em ${billsPeriod()} em que o deputado aparece como proponente na lista de autores da Câmara e cuja norma (lei ordinária, lei complementar ou emenda constitucional) foi identificada no despacho oficial. Coautoria não conta. Projetos com a situação 'Transformado em Norma Jurídica' sem norma identificável, ou retidos para revisão, ficam fora, e por isso a contagem pode ficar abaixo do total real. Deputados sem proposições coletadas não entram no ranking.</p>` : ''}${D.patrimonyVersion ? P.pages.metodologia.patrimonio : ''}${ceilingMethod()}${P.pages.metodologia.anos(D.years, D.defaultYear, yearsCollecting())}${P.pages.metodologia.naoConcluimos}<h3>Limites desta versão</h3><ul>${v.limitations.map(l => `<li>${escape(l)}</li>`).join('')}</ul>${P.pages.metodologia.privacidade}<h3>Versão</h3><dl class="trace"><dt>Identificador</dt><dd><code class="hash" tabindex="0" title="${escape(index.snapshotId)}">${escape(index.snapshotId)}</code></dd><dt>Métrica</dt><dd><code>${escape(index.metric)}</code></dd><dt>Coleta</dt><dd>${date(index.collectedAt)} (Brasília)</dd><dt>Publicação</dt><dd>${date(index.publishedAt)} (Brasília)</dd></dl><p><a href="https://dadosabertos.camara.leg.br/howtouse/2023-12-26-dados-ceap.html" target="_blank" rel="noopener noreferrer">Dicionário oficial da CEAP ↗︎</a> · <a href="https://dadosabertos.camara.leg.br/swagger/api.html" target="_blank" rel="noopener noreferrer">Documentação da API ↗︎</a></p>`;
   }
   function auditTiles() {
     const a = index.audit;

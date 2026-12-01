@@ -1522,8 +1522,44 @@ const comparableIds = data => {
   }
   return ids;
 };
-const rankNames = (data, { category, ascending, uf }) => data.people.filter(p => comparableIds(data).has(p.id) && (!uf || p.uf === uf)).map(p => ({ name: p.name, cents: sumOf(p, category) }))
-  .sort((a, b) => (ascending ? a.cents - b.cents : b.cents - a.cents) || a.name.localeCompare(b.name, 'pt-BR'));
+const fullExerciseIds = data => new Set(data.summary.people.filter(p =>
+  p.months?.length && data.months.every(month => p.months.some(m => m.month === month && m.exercise === 'full' && !m.exerciseReview))
+).map(p => p.id));
+const rankNames = (data, { category, ascending, uf }) => {
+  if (ascending) {
+    const full = fullExerciseIds(data);
+    const idsInUF = uf ? new Set(data.index.people.filter(p => p.uf === uf).map(p => p.id)) : null;
+    return data.summary.people.filter(p => p.comparable && full.has(p.id) && (!idsInUF || idsInUF.has(p.id)))
+      .map(p => ({ name: p.name, cents: category ? p.categories.find(c => c.category === category)?.cents ?? 0 : p.cents }))
+      .sort((a, b) => a.cents - b.cents || a.name.localeCompare(b.name, 'pt-BR'));
+  }
+  const comparable = comparableIds(data);
+  return data.people.filter(p => comparable.has(p.id) && (!uf || p.uf === uf)).map(p => ({ name: p.name, cents: sumOf(p, category) }))
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, 'pt-BR'));
+};
+
+for (const width of [1440, 390]) check(`Menos gastos requires confirmed full exercise (${width})`, async () => {
+  const data = await published();
+  const full = fullExerciseIds(data), comparable = data.summary.people.filter(p => p.comparable);
+  const eligible = new Set(comparable.filter(p => full.has(p.id)).map(p => String(p.id)));
+  const excluded = comparable.length - eligible.size;
+  const count = excluded === 0 ? 'Nenhum deputado ficou de fora.' : excluded === 1 ? '1 deputado ficou de fora.' : `${excluded} deputados ficaram de fora.`;
+  const page = await at(width, { search: '?aba=menos' });
+  for (const metric of ['total', 'mensal']) {
+    await page.locator(`#rankings .metric-toggle [data-metric=${metric}]`).click();
+    assert.equal(await page.locator(`#rankings .metric-toggle [data-metric=${metric}]`).getAttribute('aria-pressed'), 'true');
+    const note = page.locator('.menos-rule');
+    assert.ok(await note.isVisible());
+    const message = await text(note);
+    assert.match(message, /todos os meses do período/);
+    assert.equal(message.split('. ').at(-1), count);
+    const cards = await page.locator('#rankings .rank-card').evaluateAll(els => els.map(el => el.dataset.person));
+    assert.equal(cards.length, Math.min(3, eligible.size));
+    for (const id of cards) assert.ok(eligible.has(id), `deputy ${id} has confirmed full exercise`);
+    if (!eligible.size) assert.ok(await page.locator('#rankings .empty-state').isVisible());
+  }
+  await page.close();
+});
 
 for (const [title, query, expected] of [
   ['question implies the category', '?q=Quem mais gastou com passagens?', { category: 'PASSAGEM AÉREA - SIGEPA', ascending: false }],
@@ -1540,9 +1576,11 @@ for (const [title, query, expected] of [
     assert.deepEqual(await page.locator('.answer-row b').allInnerTexts(), rank.map(r => r.name), 'answer order');
     assert.deepEqual((await page.locator('.answer-row strong').allInnerTexts()).map(clean), rank.map(r => clean(brl(r.cents))), 'answer values');
     assert.deepEqual(await page.locator('.rank-card .person-name').allInnerTexts(), rank.map(r => r.name), 'cards show the same slice');
-    const summary = clean(await page.locator('.answer-summary').innerText());
-    if (expected.ascending) assert.ok(!/lidera/.test(summary) && summary.includes(rank[0].name), `low-spenders summary: ${summary}`);
-    else assert.equal(summary, `${rank[0].name} lidera este recorte.`);
+    if (rank.length) {
+      const summary = clean(await page.locator('.answer-summary').innerText());
+      if (expected.ascending) assert.ok(!/lidera/.test(summary) && summary.includes(rank[0].name), `low-spenders summary: ${summary}`);
+      else assert.equal(summary, `${rank[0].name} lidera este recorte.`);
+    }
     await page.close();
   });
 }
@@ -2345,7 +2383,7 @@ check('every ranking tab renders rows or an explicit empty message with its reas
       const page = await at(1440, { search: `?aba=${tab}`, before });
       const rows = await page.locator('#rankings .bar-row').count(), empty = await page.locator('#rankings .empty-state').count();
       assert.ok(rows > 0 || empty > 0, `${label}, tab ${tab}: neither rows nor empty state`);
-      if (!rows) assert.match(await text(page.locator('#rankings .empty-state')), /coleta|coletad/i, `${label}, tab ${tab}: empty state gives no reason`);
+      if (!rows) assert.match(await text(page.locator('#rankings .empty-state')), tab === 'menos' ? /exercício completo e confirmado/ : /coleta|coletad/i, `${label}, tab ${tab}: empty state gives no reason`);
       await page.close();
     }
   }
@@ -2404,7 +2442,8 @@ check('each top-3 card has a pill with the % of the ceiling, or "% não confirma
   for (const tab of ['gastos', 'menos']) {
     await page.locator(`[data-tab=${tab}]`).click();
     const cards = await page.locator('.rank-card').evaluateAll(els => els.map(el => [el.dataset.person, el.querySelector('.ceiling-pill')?.textContent.trim() ?? null, el.querySelector('.ceiling-pill')?.tagName ?? null]));
-    assert.equal(cards.length, 3);
+    const total = tab === 'menos' ? await page.locator('#rankings .bar-row').count() : 3;
+    assert.equal(cards.length, Math.min(3, total));
     cards.forEach(([id, pill, tag], i) => {
       const r = byId.get(id);
       assert.equal(pill, r ? `${pct1(r.tenths)} do teto` : '% não confirmado', `${tab} card ${i + 1} pill`);
