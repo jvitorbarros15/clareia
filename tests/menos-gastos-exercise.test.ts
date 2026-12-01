@@ -37,7 +37,7 @@ async function bootAppJs(search: string, allExcluded = false) {
   let location = new URL(search, 'https://clareia.test');
   const clickListeners: ((event: unknown) => void)[] = [];
   const elements = new Map<string, ReturnType<typeof box>>();
-  const box = () => ({ innerHTML: '', dataset: {}, setAttribute() {}, addEventListener() {}, append() {}, before() {}, remove() {} });
+  const box = () => ({ innerHTML: '', value: '', dataset: {}, setAttribute() {}, addEventListener() {}, append() {}, before() {}, remove() {} });
   const element = (selector: string) => {
     if (!elements.has(selector)) elements.set(selector, box());
     return elements.get(selector)!;
