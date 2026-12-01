@@ -28,15 +28,27 @@ const hex = (value: ArrayBuffer) => Array.from(new Uint8Array(value), n => n.toS
 const json = (body: object, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, {status, headers: {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers}});
 
+// Published vote ids per manifest base, kept per Worker isolate so repeated requests skip the index fetch and parse.
+const PUBLISHED_TTL_MS = 60_000;
+let publishedCache: {base: string; expires: number; ids: Set<string>} | undefined;
+
 async function isPublished(request: Request, assets: PollEnv['ASSETS'], id: string): Promise<boolean> {
   const manifest = await assets.fetch(new Request(new URL('/manifest.json', request.url)));
   if (!manifest.ok) return false;
   const {base} = await manifest.json() as {base?: string};
   if (typeof base !== 'string' || !/^data\/[0-9a-f]{12}$/.test(base)) return false;
+  if (publishedCache && publishedCache.base === base && publishedCache.expires > Date.now()) return publishedCache.ids.has(id);
   const index = await assets.fetch(new Request(new URL(`/${base}/votacoes/index.json`, request.url)));
   if (!index.ok) return false;
-  const {schema, votes} = await index.json() as {schema?: string; votes?: {id: string}[]};
-  return schema === 'clareia.party-votes-index.v1' && Array.isArray(votes) && votes.some(vote => vote.id === id);
+  const {schema, votes} = await index.json() as {schema?: string; votes?: unknown[]};
+  if (schema !== 'clareia.party-votes-index.v1' || !Array.isArray(votes)) return false;
+  const ids = new Set<string>();
+  for (const vote of votes) {
+    const voteId = vote && typeof vote === 'object' ? (vote as {id?: unknown}).id : undefined;
+    if (typeof voteId === 'string') ids.add(voteId);
+  }
+  if (index.status === 200) publishedCache = {base, expires: Date.now() + PUBLISHED_TTL_MS, ids};
+  return ids.has(id);
 }
 
 async function rateKey(secret: string, ip: string): Promise<string> {

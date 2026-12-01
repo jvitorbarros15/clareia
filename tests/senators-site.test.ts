@@ -288,16 +288,21 @@ function bootAppJs(opts:{
   deputyPhoto?:string|null;
   pathname?:string;
   search?:string;
+  years?:number[];
+  withoutData?:number[];
+  title?:string;
   portal?:boolean;
   suppliersLoaded?:()=>boolean;
   loadSuppliers?:()=>Promise<void>;
   fetchImpl?:AppFetch;
 }={}){
   const origin='https://clareia.test';
-  const loc={origin,pathname:opts.pathname??'/',search:opts.search??'',href:'',assign(input:URL){setUrl(input);}};
+  const replacements:string[]=[];
+  const loc={origin,pathname:opts.pathname??'/',search:opts.search??'',href:'',assign(input:URL){setUrl(input);},replace(input:string){replacements.push(input);setUrl(input);}};
   const setUrl=(input:string|URL)=>{const u=new URL(String(input),origin);loc.pathname=u.pathname;loc.search=u.search;loc.href=u.href;};
   setUrl((opts.pathname??'/')+(opts.search??''));
-  const year=new URLSearchParams(loc.search).get('ano')??'2025';
+  const years=(opts.years??[2025,2024]).map(year=>({year,months:[1],partial:year===2025}));
+  const year=String(ClareiaView.yearFolder({base:'data/pub1',defaultYear:2025,years},new URLSearchParams(loc.search).get('ano')).year);
   const historyStack:{state:unknown;href:string}[]=[{state:null,href:loc.href}];
   let historyIdx=0;
   const winListeners=new Map<string,{fn:(ev?:unknown)=>void;once?:boolean}[]>();
@@ -410,10 +415,10 @@ function bootAppJs(opts:{
     minMonths:1,ceiling:null,coverageApproved:false,billsApproved:false,votesApproved:false,billsYears:[],votesYears:[],
     label:(c:string)=>c,dataset:()=>people,categories:['TEST'],
     monthNames:['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'],
-    index:{snapshotId:'snap1234567890',collectedAt:'2025-03-01T00:00:00Z',publishedAt:'2025-03-01T00:00:00Z',scope:{year:2025,months:[1],ids:[1,2]},validation:{sourceKind:'annual',limitations:[]}},
-    base:'/data/pub1',sharedBase:'/data/pub1',year,defaultYear:'2025',years:[{year:2025,months:[1],partial:true},{year:2024,months:[1],partial:false}],
+    index:{snapshotId:'snap1234567890',collectedAt:'2025-03-01T00:00:00Z',publishedAt:'2025-03-01T00:00:00Z',scope:{year:2025,months:[1],ids:[1,2]},withoutData:opts.withoutData,validation:{sourceKind:'annual',limitations:[]}},
+    base:'/data/pub1',sharedBase:'/data/pub1',year,defaultYear:'2025',years,
     partial:true,partialLabel:'parcial · jan 2025',provisional:[],provisionalNote:'',ceilingPending:false,shareImages:false,
-    senators:opts.senators??true,yearBase:()=>'/data/pub1',coverage:[0],
+    senators:opts.senators??true,yearBase:(y:string)=>y==='2025'?'/data/pub1':`/data/pub1/${y}`,coverage:[0],
     suppliersLoaded:opts.suppliersLoaded??(()=>true),
     loadSuppliers:opts.loadSuppliers??(()=>Promise.resolve()),
   };
@@ -423,7 +428,7 @@ function bootAppJs(opts:{
   };
   win.window=win;
   const doc={
-    title:'Clareia — o poder, em números',
+    title:opts.title??'Clareia — o poder, em números',
     body:bodyEl,
     get activeElement(){return activeEl;},
     set activeElement(v:MockBox|null){activeEl=v;},
@@ -479,7 +484,7 @@ function bootAppJs(opts:{
       openRoute:(route:{type:string;id?:string;slug?:string},opts?:{initial?:boolean})=>void;
       closeDialog:()=>Promise<void>;
     },
-    dialog,elements,location:loc,clickHouse,fireDoc,clickAction,
+    dialog,elements,document:doc,location:loc,replacements,clickHouse,fireDoc,clickAction,
     activeElement:()=>activeEl,
     focusHouse:(house:'camara'|'senado')=>{houseButtons[house]?.focus();},
   };
@@ -626,6 +631,87 @@ test('real/app.js shows an error for malformed senator exercise months or expens
     assert.ok(!app.elements['#rank-slot'].innerHTML.includes('senators-status'),`malformed months must not stay loading`);
   }
   assert.match(APP_JS,/Mês \$\{escape\(m\.month\)\}/);
+});
+
+test('senator routes choose the latest available year unless the URL specifies a year',async()=>{
+  const route={type:'senador',id:'5899',slug:'vanderlan-cardoso'};
+  const pathname='/senador/5899-vanderlan-cardoso';
+  for(const [search,failedYear,heading] of [
+    ['',null,'Perfil do senador'],
+    ['?ano=2025',null,'Vanderlan Cardoso: sem dados em 2025'],
+    ['',2023,'Perfil do senador'],
+    ['',2024,'Vanderlan Cardoso: sem dados em 2025'],
+    ['',2025,'Dados indisponíveis'],
+  ] as const){
+    const app=bootAppJs({pathname,search,title:'Vanderlan Cardoso — Clareia',fetchImpl:async url=>{
+      if(url==='/senadores/index.json')return {ok:true,json:async()=>({...VALID_SENATORS_INDEX,years:[2025,2023,2024].map(year=>({year,file:`${year}.json`}))})};
+      const year=Number(/(\d{4})\.json$/.exec(url)?.[1]);
+      return {ok:year!==failedYear,json:async()=>({...VALID_SENATORS_YEAR,year,senators:year===2025?[]:VALID_SENATORS_YEAR.senators.map(s=>({...s,year}))})};
+    }});
+    app.clareia.openRoute(route,{initial:true});
+    assert.equal(app.document.title,'Vanderlan Cardoso — Clareia');
+    await flush();
+    assert.equal(app.elements['#detail-title'].textContent,heading);
+    const body=app.elements['#detail-body'].innerHTML;
+    if(heading==='Perfil do senador'){
+      assert.equal(app.location.search,'?ano=2024');
+      assert.equal(app.document.title,'Vanderlan Cardoso — Clareia');
+      assert.match(body,/CEAPS 2024/);
+      assert.doesNotMatch(body,/Sem dados/i);
+    }else if(heading==='Dados indisponíveis'){
+      assert.equal(app.document.title,'Vanderlan Cardoso — Clareia');
+      assert.doesNotMatch(body,/Ver em/);
+    }else{
+      assert.equal(app.document.title,`${heading} — Clareia`);
+      assert.match(body,failedYear? /Ver em 2023/:/Ver em 2024/);
+    }
+  }
+});
+
+test('deputy routes use published expenses and keep the name when an explicit year has none',async()=>{
+  const route={type:'deputado',id:'1',slug:'ana-souza'};
+  const pathname='/deputado/1-ana-souza';
+  for(const [search,skipLatest,failedYear,expectedYear] of [
+    ['',false,null,2024],
+    ['?ano=2099',true,null,2023],
+    ['?ano=2025',false,null,null],
+    ['',false,2023,2024],
+    ['',false,2024,null],
+  ] as const){
+    const app=bootAppJs({pathname,search,years:[2025,2023,2024],withoutData:[1],fetchImpl:async url=>({
+      ok:!url.includes(`/${failedYear}/`),json:async()=>({scope:{ids:[1]},withoutData:skipLatest&&url.includes('/2024/')?[1]:undefined,people:[{id:1,name:'Ana Maria Souza'}]}),
+    })});
+    app.clareia.openRoute(route,{initial:true});
+    await flush();
+    if(expectedYear){
+      assert.deepEqual(app.replacements,[`${pathname}?ano=${expectedYear}`]);
+      const landed=bootAppJs({pathname,search:app.location.search,years:[2025,2023,2024]});
+      landed.clareia.openRoute(route,{initial:true});
+      assert.equal(landed.document.title,'Ana Souza — Clareia');
+    }else{
+      assert.deepEqual(app.replacements,[]);
+      assert.equal(app.elements['#detail-title'].textContent,'Ana Maria Souza: sem dados em 2025');
+      assert.equal(app.document.title,'Ana Maria Souza: sem dados em 2025 — Clareia');
+      const body=app.elements['#detail-body'].innerHTML;
+      assert.match(body,/Ver em 2023/);
+      assert.equal(body.includes('Ver em 2024'),failedYear!==2024);
+    }
+  }
+});
+
+test('a pending deputy scan cannot redirect after another route opens',async()=>{
+  let resolveYear!:()=>void;
+  const yearGate=new Promise<void>(r=>{resolveYear=r;});
+  const app=bootAppJs({pathname:'/deputado/3',fetchImpl:async()=>{
+    await yearGate;
+    return {ok:true,json:async()=>({scope:{ids:[3]},people:[{id:3,name:'Deputado Teste'}]})};
+  }});
+  app.clareia.openRoute({type:'deputado',id:'3'},{initial:true});
+  app.clareia.openRoute({type:'deputado',id:'1'});
+  resolveYear();
+  await flush();
+  assert.deepEqual(app.replacements,[]);
+  assert.equal(app.document.title,'Ana Souza — Clareia');
 });
 
 test('closing a senator profile while its year file is loading prevents the late response from reopening the dialog or restoring the URL',async()=>{
