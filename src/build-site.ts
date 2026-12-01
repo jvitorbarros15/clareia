@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {gzipSync} from 'node:zlib';
 import {build} from 'esbuild';
 import {canonical,hash,snapshotId,socialLinks,COMPANY_NAME} from './model.ts';
 import type {Expense,Snapshot} from './model.ts';
@@ -68,7 +69,13 @@ async function versionAssets(outDir:string):Promise<void>{
     await fs.writeFile(path.join(outDir,file),text);
   };
   await tagged('data.js',['app.js','portal.js']);
-  for(const page of ['index.html','404.html'])await tagged(page,['view.js','pages.js','data.js','analytics.js','app.js','portal.js','styles.css']);
+  for(const page of ['index.html','404.html'])await tagged(page,['view.js','pages.js','search.js','data.js','analytics.js','app.js','portal.js','styles.css']);
+}
+type SearchBill={id:number;type:string;number:number;year:number};
+export function billSearchIndex(bills:Iterable<SearchBill>):string{
+  const json=JSON.stringify([...bills].sort((a,b)=>a.id-b.id).map(({id,type,number,year})=>[id,type,number,year]));
+  if(gzipSync(json).length>150*1024)throw new Error('O índice de busca de projetos excede 150 KB em gzip');
+  return json;
 }
 export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
 export type YearResult={year:number;review:ReviewItem[];names:ReviewNames;partyReview:ReviewItem[]};
@@ -183,6 +190,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   if(scanCpfs(legislature,new Set()))throw new Error('Identificador privado na legislatura');
   await fs.writeFile(path.join(data,'legislatura.json'),legislature);
   const active=pubs.get(sitePlan.defaultYear)!,{summary,suppliers:supplierSummary}=built.get(sitePlan.defaultYear)!;
+  const searchBills=new Map<number,SearchBill>();
+  const searchYears=new Set(sitePlan.years.map(({year})=>year));
   for(const id of allIds){
     await fs.copyFile(path.join(portraitsDir,`${id}.jpg`),path.join(data,'portraits',`${id}.jpg`)).catch(()=>{});
     // Loaded by the page only when someone opens the section, and never joined to expenses.
@@ -190,8 +199,10 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
       const bills=billList.filter(b=>!b.issues.length&&b.authors.some(a=>a.deputyId===id)).map(b=>({id:b.id,type:b.type,number:b.number,year:b.year,summary:redactCpf(b.summary),situation:b.situation,situationAt:b.situationAt,norm:b.norm,proponent:b.authors.find(a=>a.deputyId===id)!.proponent,joint:b.authors.filter(a=>a.proponent).length+b.otherProponents>1})).sort((x,y)=>y.id-x.id);
       const votes=(ballotsOf.get(id)??[]).map(([voteId,,category])=>{const v=voteList.get(voteId)!;return {id:voteId,date:v.date,organ:v.organ,kind:v.kind,description:redactCpf(v.description),matters:v.objects.map((o:{title:string|null})=>o.title?redactCpf(o.title):null).filter(Boolean),billId:v.objects.map((o:{billId:number|null})=>o.billId).find((b:number|null)=>b!==null)??null,category};}).sort((x,y)=>y.date.localeCompare(x.date)||x.id.localeCompare(y.id));
       await fs.mkdir(path.join(data,'atividade'),{recursive:true});const activity=JSON.stringify({bills,votes});if(scanCpfs(activity,new Set()))throw new Error('Identificador privado na atividade de um deputado');await fs.writeFile(path.join(data,'atividade',id+'.json'),activity);
+      for(const {id,type,number,year} of bills)if(searchYears.has(year))searchBills.set(id,{id,type,number,year});
     }
   }
+  if(billsVersion)await fs.writeFile(path.join(data,'busca-projetos.json'),billSearchIndex(searchBills.values()));
   const prerenderVotes:PartyVote[]=[];
   if(votesVersion&&peopleVersion){
     const keyIds:unknown=JSON.parse(await fs.readFile(path.join(import.meta.dirname,'..','config','key-votes.json'),'utf8'));
@@ -231,7 +242,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     if(scanCpfs(indexJson,new Set()))throw new Error('Identificador privado no índice de emendas');
     await fs.writeFile(path.join(dir,'index.json'),indexJson);
   }
-  for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','app.js','portal.js','styles.css','_headers','icon.svg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
+  for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','search.js','app.js','portal.js','styles.css','_headers','icon.svg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
   await fs.mkdir(path.join(outDir,'fonts'));
   for(const font of (await fs.readdir(path.join(PAGE,'fonts'))).filter(f=>f.endsWith('.woff2')))await fs.copyFile(path.join(PAGE,'fonts',font),path.join(outDir,'fonts',font));
   await build({entryPoints:[path.join(import.meta.dirname,'view.ts')],bundle:true,format:'iife',globalName:'ClareiaView',outfile:path.join(outDir,'view.js'),logLevel:'silent'});

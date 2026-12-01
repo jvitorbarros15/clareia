@@ -166,9 +166,9 @@
   function searchForm() {
     return `<div class="search-wrap"><form class="search-form" id="search-form" role="search" autocomplete="off">
       <label class="sr-only" for="query">Pergunte sobre os dados</label>
-      <input id="query" name="q" value="${escape(state.query)}" placeholder="O que você quer investigar?" maxlength="300" aria-controls="suggestions" aria-expanded="false">
+      <input id="query" name="q" value="${escape(state.query)}" placeholder="O que você quer investigar?" maxlength="300" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false">
       <button class="search-submit" type="submit" aria-label="Investigar pergunta">${icon('arrow')}</button>
-      </form><div id="suggestions" class="suggestions" hidden><p>Experimente estas perguntas</p>${examples().map(q => `<button type="button" data-question="${escape(q)}">${escape(q)} ${icon('arrow')}</button>`).join('')}</div></div>`;
+      </form><div id="suggestions" class="suggestions" role="listbox" aria-label="Sugestões de busca" hidden></div><div id="search-examples" class="suggestions" hidden><p>Experimente estas perguntas</p>${examples().map(q => `<button type="button" data-question="${escape(q)}">${escape(q)} ${icon('arrow')}</button>`).join('')}</div></div>`;
   }
   function header() {
     return `<header class="site-header"><a class="logo" href="/" aria-label="Clareia, início">${logo}</a>
@@ -677,7 +677,7 @@
     if (isSenado) closeSuggestions();
     for (const sel of ['#universo', '#answer-slot', '.search-wrap', '.editorial-search-examples', '.header-search']) {
       const el = $(sel);
-      if (el) el.hidden = isSenado;
+      if (el) el.hidden = isSenado || (sel === '.editorial-search-examples' && Boolean($('#query').value.trim()));
     }
   }
   function layout() {
@@ -906,6 +906,7 @@
   const slugOf = name => norm(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const deputyPath = p => `/deputado/${p.officialId}-${slugOf(p.name)}`;
   const senatorPath = s => `/senador/${s.senatorId}-${slugOf(s.name)}`;
+  const senatorUrl = s => senatorPath(s) + (String(s.year) === D.defaultYear && state.year === D.defaultYear ? '' : `?ano=${s.year}`);
   const SAFE_VOTE_ID = /^[A-Za-z0-9._-]+$/;
   const isSafeVoteId = id => typeof id === 'string' && SAFE_VOTE_ID.test(id) && id !== '.' && id !== '..' && id.toLowerCase() !== 'index';
   const voteText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
@@ -964,7 +965,8 @@
     const target = location.pathname + location.search;
     if (route.type === 'senador') {
       if (initial) writeHistory('replaceState', null, '/' + homeQuery());
-      openSenatorRoute(route, target);
+      const year = new URL(target, location.origin).searchParams.get('ano');
+      openSenatorRoute(route, target, /^\d{4}$/.test(year) ? year : state.year);
       return;
     }
     if (route.type === 'votacoes') {
@@ -1208,13 +1210,13 @@
     if (stillActive()) later(() => renderVoteDialog(data, target));
   }
   let senatorRouteRun = 0;
-  async function openSenatorRoute(route, target) {
+  async function openSenatorRoute(route, target, year = state.year) {
     const run = ++senatorRouteRun;
     if (!D.senators || !route.id) { notFound('senador', target); return; }
     const stillActive = () => run === senatorRouteRun && $('#detail').open && $('#detail [data-senator-run]')?.dataset.senatorRun === String(run);
     showDialog('Perfil do senador', `<p class="records-note records-loading" data-senator-run="${run}" role="status">Carregando dados do Senado…</p>`, true, { url: target, title: 'Senado — Clareia' });
     let loaded;
-    try { loaded = await loadSenatorsYear(state.year); }
+    try { loaded = await loadSenatorsYear(year); }
     catch {
       if (!stillActive()) return;
       showDialog('Dados indisponíveis', '<p class="records-note" role="alert">Não foi possível carregar os dados do Senado agora. Nenhum valor foi estimado.</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Fechar</button></div>', true, { url: target, title: 'Dados indisponíveis — Clareia' });
@@ -1223,12 +1225,12 @@
     if (!stillActive()) return;
     const found = loaded.data?.senators.find(s => String(s.senatorId) === String(route.id) && senatorNamed(s));
     if (found) {
-      if (senatorState.year === state.year && !senatorState.data) { senatorState.index = loaded.index; senatorState.data = loaded.data; senatorState.status = 'ready'; }
+      if (senatorState.year === String(year) && !senatorState.data) { senatorState.index = loaded.index; senatorState.data = loaded.data; senatorState.status = 'ready'; }
       senatorProfile(found, loaded.data);
       return;
     }
     const present = [];
-    await Promise.all((loaded.index?.years ?? []).filter(y => String(y.year) !== state.year).map(async y => {
+    await Promise.all((loaded.index?.years ?? []).filter(y => String(y.year) !== String(year)).map(async y => {
       try {
         const other = await loadSenatorsYear(y.year);
         if (other.data?.senators.some(s => String(s.senatorId) === String(route.id) && senatorNamed(s))) present.push(String(y.year));
@@ -1238,14 +1240,14 @@
     if (!present.length) { notFound('senador', target); return; }
     present.sort();
     const path = `/senador/${route.id}${route.slug ? '-' + route.slug : ''}`, link = y => `${path}${y === D.defaultYear ? '' : `?ano=${y}`}`;
-    const title = `Sem dados em ${D.year}`;
-    showDialog(title, `<p class="records-note" role="alert">Este(a) senador(a) não tem dados publicados em ${escape(D.year)}. Há dados em ${present.map(escape).join(' e ')}.</p><div class="action-row">${present.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
+    const title = `Sem dados em ${year}`;
+    showDialog(title, `<p class="records-note" role="alert">Este(a) senador(a) não tem dados publicados em ${escape(year)}. Há dados em ${present.map(escape).join(' e ')}.</p><div class="action-row">${present.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
   }
   const EXERCISE_LABEL = { full: 'Exercício completo', partial: 'Exercício parcial', outside: 'Fora do mandato', unknown: 'Exercício não confirmado', conflict: 'Exercício em revisão' };
   function senatorProfile(s, yearData) {
     if (!senatorNamed(s)) return;
     const name = s.name.trim(), party = senatorParty(s), uf = senatorUf(s), ctx = ['Senador(a)', party, uf].filter(Boolean).join(' · '), exercised = senatorExercised(s), monthly = senatorMonthly(s);
-    const route = { url: withYear(senatorPath(s)), title: `${name} — Clareia` };
+    const route = { url: senatorUrl(s), title: `${name} — Clareia` };
     const types = Object.entries(s.byType).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
     const maxType = Math.max(1, ...types.map(([, v]) => Math.abs(v)));
     const byTypeHtml = types.length
@@ -1283,14 +1285,15 @@
       `<section class="detail-section"><h3>Despesas por mês</h3>${byMonthHtml}</section>` +
       `<section class="detail-section"><h3>Principais fornecedores</h3>${suppliersHtml}</section>` +
       `<section class="detail-section"><h3>Exercício do mandato por mês</h3>${exerciseHtml}</section>` +
-      `<div class="action-row"><button type="button" class="share-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}">Compartilhar</button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div>` +
+      `<div class="action-row"><button type="button" class="share-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}" data-senator-year="${escape(s.year)}">Compartilhar</button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div>` +
       `<div class="fixture-note">Dados oficiais do Senado Federal (CEAPS), versão ${escape((yearData?.publicationId || '').slice(0, 12))}. Verificações automáticas não são auditoria do gasto.</div>`;
     showDialog('Perfil do senador', html, true, route);
   }
   async function copySenatorLink(senatorId, button) {
-    const s = senatorState.data?.senators.find(x => String(x.senatorId) === String(senatorId) && senatorNamed(x));
+    const loaded = await loadSenatorsYear(button.dataset.senatorYear ?? state.year).catch(() => null);
+    const s = loaded?.data?.senators.find(x => String(x.senatorId) === String(senatorId) && senatorNamed(x));
     if (!s) return;
-    const url = location.origin + withYear(senatorPath(s));
+    const url = location.origin + senatorUrl(s);
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${s.name} — Clareia`, text: `Despesas de ${s.name} no Senado, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
     const copied = () => { toast('Link do perfil copiado.'); const text = button.textContent; button.textContent = 'Link copiado'; setTimeout(() => { if (button.isConnected) button.textContent = text; }, 2000); };
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(url); copied(); return; } catch { /* falls back to a selectable field */ }
@@ -1567,7 +1570,91 @@
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(shared.href); toast('Link com a investigação e os filtros copiado.'); }
     catch { showDialog('Compartilhar investigação', `<div class="manual-share"><p>Copie este link. Os filtros e a pergunta serão preservados.</p><label for="share-link">Link da consulta</label><input id="share-link" readonly value="${escape(shared.href)}"></div>`); $('#share-link').select(); }
   }
-  function closeSuggestions() { const list = $('#suggestions'); if (!list) return; list.hidden = true; $('#query')?.setAttribute('aria-expanded', 'false'); }
+  let searchRun = 0, searchOptions = [], activeSearchOption = -1, billSearchPromise, renderSearch;
+  let searchStates = [];
+  function closeSuggestions(keepExamples = false) {
+    searchRun++;
+    const input = $('#query'), list = $('#suggestions'), examples = $('#search-examples');
+    if (list) list.hidden = true;
+    if (examples && !keepExamples) examples.hidden = true;
+    input?.setAttribute('aria-expanded', 'false');
+    if (activeSearchOption >= 0) input?.removeAttribute('aria-activedescendant');
+    searchOptions = [];
+    activeSearchOption = -1;
+    renderSearch = null;
+  }
+  function updateSuggestions(input) {
+    closeSuggestions();
+    const run = searchRun, query = input.value.trim(), list = $('#suggestions');
+    $('#search-examples').hidden = Boolean(query);
+    $('.editorial-search-examples').hidden = Boolean(query);
+    const groups = {
+      Deputados: all().map(p => ({ kind: 'deputado', id: p.id, label: p.name })),
+      Senadores: [],
+      Partidos: [...new Set(all().map(p => p.party).filter(Boolean))].map(id => ({ kind: 'party', id, label: id })),
+      Estados: [],
+      Projetos: [],
+      Votações: []
+    };
+    function render() {
+      if (!query || run !== searchRun || document.activeElement !== input) return;
+      groups.Estados = searchStates;
+      const selected = searchOptions[activeSearchOption];
+      const results = window.ClareiaSearch.match(query, groups);
+      searchOptions = results.flatMap(group => group.items);
+      activeSearchOption = searchOptions.indexOf(selected);
+      let i = 0;
+      list.innerHTML = results.map(({ label, items }) => `<div role="group" aria-label="${escape(label)}"><p aria-hidden="true">${escape(label)}</p>${items.map(item => {
+        const attrs = `id="search-option-${i}" role="option" aria-selected="${i++ === activeSearchOption}"`;
+        return item.kind === 'bill'
+          ? `<a ${attrs} href="https://www.camara.leg.br/propostas-legislativas/${encodeURIComponent(item.id)}" target="_blank" rel="noopener" tabindex="-1">${escape(item.label)}</a>`
+          : `<div ${attrs}>${escape(item.label)}</div>`;
+      }).join('')}</div>`).join('');
+      if (activeSearchOption >= 0) input.setAttribute('aria-activedescendant', `search-option-${activeSearchOption}`);
+      else input.removeAttribute('aria-activedescendant');
+      list.hidden = !searchOptions.length;
+      input.setAttribute('aria-expanded', String(!list.hidden));
+    }
+    renderSearch = render;
+    render();
+    if (D.senators) loadSenatorsIndex().then(index => {
+      for (const year of new Set([Number(state.year), ...index.years.map(entry => entry.year)])) {
+        loadSenatorsYear(year).then(({ data }) => {
+          if (!data || run !== searchRun) return;
+          for (const s of data.senators.filter(senatorNamed)) {
+            groups.Senadores.push({ kind: 'senador', id: s.senatorId, ano: year, url: senatorUrl(s), label: `${s.name.trim()} · ${year}` });
+          }
+          render();
+        }, () => {});
+      }
+    }, () => {});
+    loadVotesIndex().then(({ votes }) => {
+      if (run !== searchRun) return;
+      groups.Votações = votes.filter(v => isSafeVoteId(v?.id) && String(v.date).slice(0, 4) === state.year)
+        .map(v => ({ kind: 'votacao', id: v.id, label: voteTitle(v) || v.id, text: `${voteTitle(v)} ${v.description ?? ''} ${v.id}` }));
+      render();
+    }, () => {});
+    if (D.billsApproved) {
+      billSearchPromise ??= fetch(`${D.sharedBase}/busca-projetos.json`)
+        .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+        .then(bills => bills.filter(([, , , year]) => String(year) === state.year)
+          .map(([id, type, number, year]) => ({ kind: 'bill', id, label: `${type} ${number}/${year}` })))
+        .catch(error => { billSearchPromise = null; throw error; });
+      billSearchPromise.then(items => { groups.Projetos = items; render(); }, () => {});
+    }
+  }
+  function selectSuggestion(option) {
+    const item = searchOptions[Number(option.id.slice('search-option-'.length))];
+    if (!item) return;
+    closeSuggestions();
+    if (item.kind === 'deputado') D.loadSuppliers().then(() => openView(() => profile(item.id)), () => {});
+    if (item.kind === 'senador') openView(() => openSenatorRoute({ type: 'senador', id: item.id }, item.url, item.ano));
+    if (item.kind === 'votacao') openView(() => openVoteRoute({ type: 'votacao', id: item.id }, `/votacao/${item.id}`));
+    if (item.kind === 'uf' || item.kind === 'party') {
+      window.Clareia.directorySelection = item;
+      window.Clareia.filterDirectory?.();
+    }
+  }
   function exportCSV(id, month) {
     const p = person(id), whole = month === undefined && state.category === 'Todas';
     const save = (href, n) => { const a = document.createElement('a'); a.href = href; a.download = `clareia-${index.snapshotId.slice(0, 12)}-${p.officialId}${month === undefined ? '' : '-' + (month + 1)}.csv`; a.click(); toast(`CSV com ${n} registros oficiais preparado.`); };
@@ -1621,6 +1708,8 @@
     document.querySelector(`[role="tab"][data-tab="${all[to].dataset.tab}"]`)?.focus();
   });
   document.addEventListener('click', event => {
+    const option = event.target.closest('#suggestions [role="option"]');
+    if (option?.id?.startsWith('search-option-')) { selectSuggestion(option); return; }
     const target = event.target.closest('[data-action],[data-house],[data-tab],[data-metric],[data-question],[data-year]');
     if (!event.target.closest('.search-wrap')) closeSuggestions();
     if (!target) return;
@@ -1647,7 +1736,7 @@
     }
     if (target.dataset.tab) { state.tab = target.dataset.tab; state.barLimit = BAR_STEP; state.senatorCeilingLimit = BAR_STEP; if (state.house === 'senado') state.senatorFeatured = null; else if (state.tab === 'gastos' || state.tab === 'menos') state.featured = featureTop()[0]?.id ?? state.featured; if (state.house === 'camara' && state.tab === 'emendas') ensureAmendmentsIndex(); refresh(); return; }
     if (target.dataset.metric) { state.metric = target.dataset.metric; if (state.house === 'senado') state.senatorFeatured = null; else if (state.tab === 'gastos' || state.tab === 'menos') state.featured = featureTop()[0]?.id ?? state.featured; refresh(); return; }
-    if (target.dataset.question) { ask(target.dataset.question); return; }
+    if (target.dataset.question) { closeSuggestions(); ask(target.dataset.question); return; }
     if (target.dataset.year) { switchYear(target.dataset.year); return; }
     const id = target.dataset.id, action = target.dataset.action;
     if (action === 'close') closeDialog();
@@ -1709,13 +1798,34 @@
     wrap.replaceWith(span);
   }, true);
   document.addEventListener('change', event => { if (event.target.matches?.('[data-year-select]')) switchYear(event.target.value); });
-  document.addEventListener('submit', event => { if (event.target.id === 'search-form') { event.preventDefault(); ask($('#query').value); } });
-  document.addEventListener('focusin', event => { if (event.target.id === 'query') { $('#suggestions').hidden = false; $('#query').setAttribute('aria-expanded', 'true'); } });
-  document.addEventListener('focusout', () => { setTimeout(() => { if (!document.activeElement.closest('.search-wrap')) closeSuggestions(); }, 0); });
+  document.addEventListener('submit', event => { if (event.target.id === 'search-form') { event.preventDefault(); closeSuggestions(); ask($('#query').value); } });
+  document.addEventListener('focusin', event => { if (event.target.id === 'query') updateSuggestions(event.target); });
+  document.addEventListener('input', event => { if (event.target.id === 'query') updateSuggestions(event.target); });
+  document.addEventListener('focusout', event => {
+    const staysInside = event.relatedTarget?.closest('.search-wrap');
+    if (event.target.id === 'query' || (event.target.closest('.search-wrap') && !staysInside)) closeSuggestions(Boolean(staysInside));
+  });
+  document.addEventListener('mousedown', event => { if (event.target.closest('#suggestions [role="option"]')) event.preventDefault(); });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') closeSuggestions();
+    if (event.key === 'Escape') { closeSuggestions(); return; }
     if (event.target.matches('.chart-point') && ['Enter', ' '].includes(event.key)) { event.preventDefault(); event.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
-    if (event.target.id === 'query' && event.key === 'ArrowDown') { event.preventDefault(); $('#suggestions button')?.focus(); }
+    if (event.target.id !== 'query' || event.isComposing || !searchOptions.length) return;
+    const input = event.target;
+    if (event.key === 'Enter' && activeSearchOption >= 0) {
+      event.preventDefault();
+      document.getElementById(input.getAttribute('aria-activedescendant')).click();
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const previous = input.getAttribute('aria-activedescendant');
+      if (previous) document.getElementById(previous).setAttribute('aria-selected', 'false');
+      const size = searchOptions.length;
+      activeSearchOption = event.key === 'ArrowDown' ? (activeSearchOption + 1) % size : (Math.max(activeSearchOption, 0) + size - 1) % size;
+      const option = document.getElementById(`search-option-${activeSearchOption}`);
+      input.setAttribute('aria-activedescendant', option.id);
+      option.setAttribute('aria-selected', 'true');
+      option.scrollIntoView({ block: 'nearest' });
+    }
   });
   $('#detail').addEventListener('click', event => { if (event.target === $('#detail')) { const box = event.target.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right) closeDialog(); } });
   $('#detail').addEventListener('close', () => {
@@ -1739,5 +1849,9 @@
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));
+  window.Clareia.setSearchStates = states => {
+    searchStates = Object.entries(states).map(([id, [name]]) => ({ kind: 'uf', id, label: `${name} · ${id}` }));
+    renderSearch?.();
+  };
   if (state.query && state.house === 'camara') ask(state.query, false, fromURL);
 })();
