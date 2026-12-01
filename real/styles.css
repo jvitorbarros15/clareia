@@ -1263,3 +1263,8 @@ body[data-model=explorador] .visitor-poll{--poll-yes-ink:#82a9ff;--poll-no-ink:#
 .vote-source{margin:18px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .vote-source a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 @media(max-width:600px){.key-vote-home{padding:18px 16px}}
+/* Buttons are atomic inline boxes, so a comma after a stat can wrap to the next line alone. */
+body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
+.editorial-controls{flex-wrap:wrap;gap:8px}.editorial-controls .metric-toggle{flex-shrink:0;margin-left:auto}
+@media(max-width:560px){body[data-model=editorial] .p-overview-sentence{font-size:min(22px,5.4vw)}}
+@media(max-width:359px){body[data-model=editorial] .p-overview-sentence .p-keep{white-space:normal}}
