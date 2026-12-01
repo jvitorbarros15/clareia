@@ -377,34 +377,96 @@
     if($('.footer-disclaimer p')?.textContent===disclaimer)return;
     $('.footer').innerHTML=`<div class="footer-brand"><span class="logo">${C.logo}</span><p>Entenda. Confira. Acompanhe.</p><p><a href="mailto:contato@clareia.org">contato@clareia.org</a></p></div><div class="footer-links"><a href="#despesas">Gastos por categoria</a><a href="#comparacao">Comparar</a><a href="/sobre">Sobre</a><a href="/correcoes">Correções</a><a href="/metodologia">Metodologia</a><a href="/dados-abertos">Dados abertos</a><a href="/apoie">Apoie o projeto</a><button data-p="coverage">Cobertura desta versão</button><button data-p="reset-saved">Apagar favoritos locais</button></div><div class="footer-disclaimer">${period?`<span>Versão ${esc(period)}</span>`:''}<p>${esc(disclaimer)}</p><button data-p="top">Voltar ao topo ↑</button></div>`;
   }
-  let latestKeyVote = null;
-  function renderKeyVoteHome() {
+  let syncKeyVote, clearKeyVote;
+  function renderKeyVoteHome(votes) {
+    clearKeyVote?.();
+    syncKeyVote = clearKeyVote = undefined;
     const box = $('#votacao-chave');
     if (!box) return;
-    if (!latestKeyVote) { box.innerHTML = ''; box.hidden = true; return; }
-    const v = latestKeyVote, context = C.voteContext(v);
-    box.innerHTML = `<div class="key-vote-home-inner">
-      <div class="key-vote-info"><p class="p-kicker">Última votação-chave</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
-      ${C.votePollMarkup('home')}
-      <div class="key-vote-actions"><a class="outline-button" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido ${icon('arrow')}</a><a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a></div>
+    box.removeAttribute('role');
+    box.removeAttribute('aria-roledescription');
+    box.removeAttribute('aria-live');
+    box.setAttribute('aria-label', 'Última votação-chave');
+    const count = votes.length, carousel = count > 1;
+    box.hidden = !count || C.state.house === 'senado';
+    if (!count) { box.innerHTML = ''; return; }
+    const allVotes = '<a class="text-button" href="/votacoes" data-action="votacoes">Todas as votações →</a>';
+    const cards = votes.map((v, i) => {
+      const context = C.voteContext(v);
+      return `<div class="key-vote-home-inner${carousel ? ' key-vote-slide' : ''}"${i ? ' inert aria-hidden="true"' : ''}>
+      <div class="key-vote-info"><p class="p-kicker">${carousel ? 'Votações-chave' : 'Última votação-chave'}</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
+      ${carousel ? C.votePollMarkup(`home-${i}`, true) : C.votePollMarkup('home')}
+      <div class="key-vote-actions"><a class="outline-button" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido ${icon('arrow')}</a>${carousel ? '' : allVotes}</div>
     </div>`;
-    box.hidden = C.state.house === 'senado';
+    }).join('');
+    box.innerHTML = carousel ? `<div class="key-vote-slides">${cards}</div>
+      <div class="key-vote-controls">
+        <button type="button" data-step="-1" aria-label="Votação anterior">←</button>
+        ${votes.map((_, i) => `<button type="button" data-slide="${i}" aria-label="Ir para a votação ${i + 1} de ${count}"${i === 0 ? ' aria-current="true"' : ''}><span aria-hidden="true"></span></button>`).join('')}
+        <button type="button" data-step="1" aria-label="Próxima votação">→</button>
+        <span class="key-vote-counter">1/${count}</span>${allVotes}
+      </div>` : cards;
+
+    const listeners = new AbortController(), options = {signal: listeners.signal};
+    const polls = box.querySelectorAll('.visitor-poll'), mounted = new Set();
+    let current = 0, timer;
+    clearKeyVote = () => { clearInterval(timer); listeners.abort(); };
     // Content above the card (images, the poll) can still shift the page, so the anchor is scrolled again once it settles.
     const anchor = () => { if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'}); };
+    const mountCurrent = () => {
+      if (box.hidden || mounted.has(current)) return;
+      mounted.add(current);
+      const mountedPoll = C.mountVotePoll(polls[current], votes[current].id);
+      if (current === 0) void Promise.resolve(mountedPoll).finally(() => { if (!options.signal.aborted && current === 0) anchor(); });
+    };
     anchor();
-    if (document.readyState !== 'complete') addEventListener('load', anchor, {once:true});
-    void Promise.resolve(C.mountVotePoll(box.querySelector('.visitor-poll'), v.id)).finally(anchor);
+    if (document.readyState !== 'complete') addEventListener('load', anchor, {...options, once:true});
+    syncKeyVote = mountCurrent;
+    if (carousel) {
+      box.setAttribute('role', 'region');
+      box.setAttribute('aria-roledescription', 'carrossel');
+      box.setAttribute('aria-label', 'Votações-chave');
+      const slides = box.querySelectorAll('.key-vote-slide'), dots = box.querySelectorAll('[data-slide]');
+      const counter = box.querySelector('.key-vote-counter');
+      const show = index => {
+        slides[current].inert = true;
+        slides[current].setAttribute('aria-hidden', 'true');
+        dots[current].removeAttribute('aria-current');
+        current = (index + count) % count;
+        slides[current].inert = false;
+        slides[current].removeAttribute('aria-hidden');
+        dots[current].setAttribute('aria-current', 'true');
+        counter.textContent = `${current + 1}/${count}`;
+        mountCurrent();
+      };
+      let hovered = box.matches(':hover'), focused = box.contains(document.activeElement);
+      const syncAutoplay = () => {
+        const active = ClareiaKeyVotes.shouldAutoplay({hovered, focused, hidden: box.hidden || document.hidden, reducedMotion: reduced.matches, count});
+        box.setAttribute('aria-live', active ? 'off' : 'polite');
+        if (active) timer ??= setInterval(() => show(current + 1), 4500);
+        else { clearInterval(timer); timer = undefined; }
+      };
+      box.addEventListener('mouseenter', () => { hovered = true; syncAutoplay(); }, options);
+      box.addEventListener('mouseleave', () => { hovered = false; syncAutoplay(); }, options);
+      box.addEventListener('focusin', () => { focused = true; syncAutoplay(); }, options);
+      box.addEventListener('focusout', e => { focused = box.contains(e.relatedTarget); syncAutoplay(); }, options);
+      box.querySelector('.key-vote-controls').addEventListener('click', e => {
+        const button = e.target.closest('button');
+        if (button && !box.hidden) show(button.dataset.slide !== undefined ? Number(button.dataset.slide) : current + Number(button.dataset.step));
+      }, options);
+      document.addEventListener('visibilitychange', syncAutoplay, options);
+      reduced.addEventListener('change', syncAutoplay, options);
+      syncKeyVote = () => {
+        hovered = box.matches(':hover');
+        focused = box.contains(document.activeElement);
+        syncAutoplay();
+        mountCurrent();
+      };
+    }
+    syncKeyVote();
   }
   function hydrateKeyVote() {
-    C.loadVotesIndex().then(data => {
-      const valid = (data.votes || []).filter(v => v && C.isSafeVoteId(v.id));
-      valid.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(a.id).localeCompare(String(b.id)));
-      latestKeyVote = valid[0] || null;
-      renderKeyVoteHome();
-    }).catch(() => {
-      latestKeyVote = null;
-      renderKeyVoteHome();
-    });
+    C.loadVotesIndex().then(({votes}) => renderKeyVoteHome(ClareiaKeyVotes.pick(votes, C.isSafeVoteId)), () => renderKeyVoteHome([]));
   }
   function mount() {
     const main=$('#main');
@@ -718,8 +780,9 @@
     const dock=$('.section-dock');if(dock)dock.hidden=senado;
     const pending=$('.supplier-pending');if(pending)pending.hidden=senado;
     const launcher=$('.assistant-launcher');if(launcher)launcher.hidden=senado;
-    const keyVote=$('#votacao-chave');if(keyVote)keyVote.hidden=senado||!latestKeyVote;
     for(const id of ['atlas','projetos','votacoes']){const el=$('#'+id);if(el)el.hidden=senado;}
+    const keyVote=$('#votacao-chave'), hideKeyVote=senado||!syncKeyVote;
+    if(keyVote && keyVote.hidden!==hideKeyVote){keyVote.hidden=hideKeyVote;syncKeyVote?.();}
   }
   if(C.state.house==='senado'){fillFooter();syncHouse();}
   // Every section reads the monthly and supplier cells, so the page is drawn only once they are loaded.

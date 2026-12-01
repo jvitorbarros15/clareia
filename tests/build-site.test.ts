@@ -190,7 +190,8 @@ test('_headers marks data as immutable and manifest as revalidated',()=>setup(as
   assert.match(headers,/script-src 'self' https:\/\/static\.cloudflareinsights\.com https:\/\/challenges\.cloudflare\.com;/);
   assert.match(headers,/frame-src https:\/\/challenges\.cloudflare\.com;/);
   assert.match(headers,/connect-src 'self' https:\/\/cloudflareinsights\.com;/);
-  for(const file of ['index.html','404.html','app.js','analytics.js','view.js','styles.css'])await fs.access(path.join(dist,file));
+  for(const file of ['index.html','404.html','key-votes.js','app.js','analytics.js','view.js','styles.css'])await fs.access(path.join(dist,file));
+  assert.match(await fs.readFile(path.join(dist,'index.html'),'utf8'),/src="\/key-votes\.js\?v=[a-f0-9]{10}"[\s\S]*src="\/data\.js\?v=[a-f0-9]{10}"/);
 }));
 
 const coverageVersion=(party:string|null,review=false):PeopleCoverage=>{

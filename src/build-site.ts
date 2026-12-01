@@ -69,7 +69,7 @@ async function versionAssets(outDir:string):Promise<void>{
     await fs.writeFile(path.join(outDir,file),text);
   };
   await tagged('data.js',['app.js','portal.js']);
-  for(const page of ['index.html','404.html'])await tagged(page,['view.js','pages.js','search.js','data.js','analytics.js','app.js','portal.js','styles.css']);
+  for(const page of ['index.html','404.html'])await tagged(page,['view.js','pages.js','search.js','key-votes.js','data.js','analytics.js','app.js','portal.js','styles.css']);
 }
 type SearchBill={id:number;type:string;number:number;year:number};
 export function billSearchIndex(bills:Iterable<SearchBill>):string{
@@ -242,7 +242,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     if(scanCpfs(indexJson,new Set()))throw new Error('Identificador privado no índice de emendas');
     await fs.writeFile(path.join(dir,'index.json'),indexJson);
   }
-  for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','search.js','app.js','portal.js','styles.css','_headers','icon.svg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
+  for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','search.js','key-votes.js','app.js','portal.js','styles.css','_headers','icon.svg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
   await fs.mkdir(path.join(outDir,'fonts'));
   for(const font of (await fs.readdir(path.join(PAGE,'fonts'))).filter(f=>f.endsWith('.woff2')))await fs.copyFile(path.join(PAGE,'fonts',font),path.join(outDir,'fonts',font));
   await build({entryPoints:[path.join(import.meta.dirname,'view.ts')],bundle:true,format:'iife',globalName:'ClareiaView',outfile:path.join(outDir,'view.js'),logLevel:'silent'});

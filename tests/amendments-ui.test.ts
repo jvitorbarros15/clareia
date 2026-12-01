@@ -8,6 +8,7 @@ import * as ClareiaView from '../src/view.ts';
 const DATA_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'data.js'), 'utf8');
 const APP_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'app.js'), 'utf8');
 const SEARCH_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'search.js'), 'utf8');
+const KEY_VOTES_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'key-votes.js'), 'utf8');
 const PORTAL_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'portal.js'), 'utf8');
 const PAGES_JS = await fs.readFile(path.join(import.meta.dirname, '..', 'real', 'pages.js'), 'utf8');
 
@@ -200,7 +201,11 @@ function bootAppJs(opts: {
   vm.runInNewContext(SEARCH_JS, win);
   vm.runInNewContext(PAGES_JS, sandbox);
   vm.runInNewContext(APP_JS, sandbox);
-  if (opts.portal) vm.runInNewContext(PORTAL_JS, { ...sandbox, ResizeObserver: class {}, addEventListener: win.addEventListener });
+  if (opts.portal) {
+    const context = vm.createContext({ ...sandbox, ResizeObserver: class {}, addEventListener: win.addEventListener });
+    vm.runInContext(KEY_VOTES_JS, context);
+    vm.runInContext(PORTAL_JS, context);
+  }
 
   const clickTab = (tab: string) => {
     const target = { tagName: 'BUTTON', dataset: { tab }, closest(sel: string) { return sel.includes('[data-tab]') ? target : null; } };

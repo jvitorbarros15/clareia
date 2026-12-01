@@ -3351,7 +3351,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       });
     }
   };
-  const routeVotes = async (page, { siteKey = 'test-key', voted = false } = {}) => {
+  const routeVotes = async (page, { siteKey = 'test-key', voted = false, votes = indexFixture.votes } = {}) => {
     await routeShell(page);
     // app.js may be published without a Turnstile site key, which leaves the poll read-only: the checks vote with a test key and a stand-in widget.
     await page.route(/\/app\.js(\?|$)/, async route => {
@@ -3371,7 +3371,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       if (!fixture) return route.fulfill({ status: 404, body: '' });
       return route.fulfill({ json: fixture });
     });
-    await page.route('**/votacoes/index.json', route => route.fulfill({ json: indexFixture }));
+    await page.route('**/votacoes/index.json', route => route.fulfill({ json: { ...indexFixture, votes } }));
     let browserToken = voted ? 'c'.repeat(64) : null, browserChoice = voted ? 'yes' : null, yes = 7, revision = 0;
     await page.route('**/api/enquetes/*', async route => {
       if (!route.request().url().endsWith('/v-latest')) return route.fulfill({ status: 204 });
@@ -3392,10 +3392,151 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
   };
 
   for (const width of [1440, 390]) {
-    const home = await at(width, { search: '#votacao-chave', before: routeVotes });
+    const pec = { ...voteOld, id: 'v-pec', objects: [{ title: 'PEC 12/2025' }] };
+    const requests = [];
+    let releaseLatest;
+    const delayedLatest = new Promise(resolve => { releaseLatest = resolve; });
+    const carousel = await at(width, { search: '#votacao-chave', init: () => {
+      localStorage.setItem('clareia.poll.v-old', 'c'.repeat(64));
+    }, before: async page => {
+      await page.clock.install();
+      await routeVotes(page, { votes: [voteOld, voteLatest, pec] });
+      await page.route('**/votacoes/v-pec.json', route => route.fulfill({ json: { ...detailFixtures['v-old'], ...pec } }));
+      await page.route('**/api/enquetes/*', async route => {
+        const id = new URL(route.request().url()).pathname.split('/').pop();
+        if (route.request().method() === 'POST') {
+          return route.fulfill({ json: { choice: 'yes', yes: 7, no: 3, revision: 1 } });
+        }
+        requests.push(id);
+        if (id === 'v-latest') await delayedLatest;
+        const returning = id === 'v-old' && route.request().headers()['x-poll-token'] === 'c'.repeat(64);
+        return route.fulfill({ json: returning ? { choice: 'no', yes: 7, no: 3, revision: 1 } : { choice: null } });
+      });
+    } });
+    try {
+      const block = carousel.locator('#votacao-chave');
+      const counter = block.locator('.key-vote-counter');
+      const slides = block.locator('.key-vote-slide');
+      const pollHeading = i => slides.nth(i).locator(`#visitor-poll-title-home-${i}`);
+      const height = () => block.evaluate(el => el.getBoundingClientRect().height);
+      const tick = () => carousel.clock.fastForward(5000);
+      const assertSlide = async index => {
+        assert.equal(await text(counter), `${index + 1}/3`);
+        assert.equal(await block.locator('[aria-current="true"]').getAttribute('aria-label'), `Ir para a votação ${index + 1} de 3`);
+        assert.equal(await slides.nth(index).getAttribute('aria-hidden'), null);
+        assert.equal(await block.locator('.key-vote-slide[inert][aria-hidden="true"]:not([hidden])').count(), 2);
+      };
+      await pollHeading(0).waitFor();
+      await carousel.mouse.move(0, 0);
+      assert.equal(await block.getAttribute('aria-roledescription'), 'carrossel');
+      assert.ok(await block.getAttribute('aria-label'));
+      assert.equal(await block.getAttribute('aria-live'), 'off');
+      assert.equal(await block.locator('a[href="/votacoes"]').count(), 1);
+      assert.equal(await text(slides.nth(0).locator('.key-vote-title')), 'PEC 12/2025');
+      assert.deepEqual(requests, ['v-pec']);
+      await assertSlide(0);
+      await carousel.evaluate(() => document.fonts.ready.then(() => {}));
+      const initialHeight = await height();
+      const changeHouse = house => carousel.evaluate(house => {
+        Clareia.state.house = house;
+        document.dispatchEvent(new CustomEvent('clareia:change'));
+      }, house);
+      await changeHouse('senado');
+      assert.equal(await block.isHidden(), true);
+      await tick();
+      assert.deepEqual(requests, ['v-pec']);
+      await changeHouse('camara');
+      assert.equal(await block.isVisible(), true);
+      await assertSlide(0);
+
+      const latestRequest = carousel.waitForRequest('**/api/enquetes/v-latest');
+      await carousel.clock.fastForward(2000);
+      await assertSlide(0);
+      assert.equal(await pollHeading(0).evaluate(el => {
+        document.dispatchEvent(new CustomEvent('clareia:change'));
+        return document.getElementById(el.id) === el;
+      }), true, `refresh keeps the carousel poll mounted at ${width}`);
+      await carousel.clock.fastForward(3000);
+      await latestRequest;
+      await assertSlide(1);
+      assert.equal(await pollHeading(1).isHidden(), true);
+      assert.equal(await height(), initialHeight);
+      releaseLatest();
+      await pollHeading(1).waitFor();
+      assert.equal(await height(), initialHeight);
+      await tick();
+      await assertSlide(2);
+      await pollHeading(2).waitFor();
+      await slides.nth(2).locator('.visitor-poll-parties').waitFor();
+      assert.equal(await height(), initialHeight);
+      await tick();
+      await assertSlide(0);
+      await pollHeading(0).waitFor();
+      assert.equal(await height(), initialHeight);
+      assert.deepEqual(requests, ['v-pec', 'v-latest', 'v-old']);
+
+      await slides.nth(0).locator('.key-vote-title').hover();
+      assert.equal(await block.getAttribute('aria-live'), 'polite');
+      await tick();
+      await assertSlide(0);
+      await carousel.mouse.move(0, 0);
+      await tick();
+      await assertSlide(1);
+      const pollButton = slides.nth(1).getByRole('button', { name: 'Sim', exact: true });
+      await pollButton.focus();
+      assert.equal(await block.getAttribute('aria-live'), 'polite');
+      await tick();
+      await assertSlide(1);
+      await pollButton.blur();
+      await tick();
+      await assertSlide(2);
+
+      await carousel.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      assert.equal(await block.getAttribute('aria-live'), 'polite');
+      await tick();
+      await assertSlide(2);
+      await carousel.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await tick();
+      await assertSlide(0);
+      await carousel.emulateMedia({ reducedMotion: 'reduce' });
+      await carousel.locator('#votacao-chave[aria-live="polite"]').waitFor();
+      await tick();
+      await assertSlide(0);
+
+      const vote = slides.nth(0).getByRole('button', { name: 'Sim', exact: true });
+      await vote.click();
+      const tally = slides.nth(0).locator('.visitor-poll-tally');
+      await tally.waitFor();
+      const votedHeight = await height();
+      const next = block.getByRole('button', { name: 'Próxima votação' });
+      const previous = block.getByRole('button', { name: 'Votação anterior' });
+      await next.press('Enter');
+      await assertSlide(1);
+      assert.equal(await height(), votedHeight);
+      await previous.press('Space');
+      await assertSlide(0);
+      assert.equal(await text(tally), '10 votos · Seu voto foi Sim.');
+      await previous.press('Space');
+      await assertSlide(2);
+      await block.getByRole('button', { name: 'Ir para a votação 2 de 3' }).press('Enter');
+      await assertSlide(1);
+      assert.deepEqual(requests, ['v-pec', 'v-latest', 'v-old']);
+      assert.equal(await carousel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no carousel horizontal overflow at ${width}`);
+      assert.deepEqual(carousel.errors, [], `carousel errors at ${width}`);
+    } finally { releaseLatest(); await carousel.close(); }
+
+    const home = await at(width, { search: '#votacao-chave', before: page => routeVotes(page, { votes: [voteLatest] }) });
     try {
       const block = home.locator('#votacao-chave');
       await block.waitFor({ state: 'visible' });
+      assert.equal(await block.getAttribute('aria-roledescription'), null);
+      assert.equal(await block.locator('.key-vote-controls').count(), 0);
       assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .key-vote-home')), `card follows the Votações heading at ${width}`);
       assert.equal(await home.locator('#votacoes').evaluate(el => el.previousElementSibling?.id), 'projetos', `Votações follows Projetos at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
@@ -3469,7 +3610,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.deepEqual(listPage.errors, [], `/votacoes errors at ${width}`);
     } finally { await listPage.close(); }
 
-    const votePage = await at(width, { search: 'votacao/v-latest', before: routeVotes });
+    const votePage = await at(width, { search: 'votacao/v-latest', reducedMotion: 'reduce', before: routeVotes });
     try {
       await votePage.waitForSelector('#detail[open] .party-vote-rows');
       assert.ok((await text(votePage.locator('#detail .vote-context'))).endsWith(summary));
@@ -3489,7 +3630,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.doesNotMatch(await text(result), /\bPT\b|Partido não confirmado/);
       assert.equal(await poll.getByRole('button', {name:'Sim', exact:true}).count(), 0, 'initial choices are hidden after voting');
       assert.equal(await text(result.getByRole('button')), 'Trocar meu voto para Não');
-      const homeResult = votePage.locator('#votacao-chave .visitor-poll-result');
+      const homeResult = votePage.locator('#votacao-chave [aria-labelledby="visitor-poll-title-home-0"] .visitor-poll-result');
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%', 'the home poll updates after a vote from the dialog');
       await votePage.reload();
       await result.waitFor({state: 'visible'});
