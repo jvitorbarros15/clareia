@@ -978,16 +978,23 @@
     votacao: ['Votação não encontrada', 'Não existe votação com este endereço nesta versão dos dados. Confira o link ou consulte a lista de votações. Nenhuma outra votação foi exibida no lugar.'],
     unknown: ['Página não encontrada', 'Este endereço não existe no Clareia. Volte ao início para ver os rankings e a busca.']
   };
-  function notFound(kind, url) {
+  function notFound(kind, url, docTitle) {
     const [title, text] = NOT_FOUND[kind];
-    showDialog(title, `<p class="records-note" role="alert">${text}</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Ir para o início</button></div>`, true, { url, title: `${title} — Clareia` });
+    if (!docTitle && (kind === 'senador' || kind === 'deputado') && $('meta[property="og:type"]')?.content === 'profile') {
+      const canonical = $('link[rel="canonical"]');
+      if (canonical && new URL(canonical.href).pathname === new URL(url, location.origin).pathname) docTitle = $('meta[property="og:title"]')?.content;
+    }
+    showDialog(title, `<p class="records-note" role="alert">${text}</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Ir para o início</button></div>`, true, { url, title: docTitle ?? `${title} — Clareia` });
   }
+  let deputyRouteRun = 0;
   function openRoute(route, { initial = false } = {}) {
+    deputyRouteRun++;
     const target = location.pathname + location.search;
+    const year = new URLSearchParams(location.search).get('ano');
+    const explicit = /^\d{4}$/.test(year);
     if (route.type === 'senador') {
       if (initial) writeHistory('replaceState', null, '/' + homeQuery());
-      const year = new URL(target, location.origin).searchParams.get('ano');
-      openSenatorRoute(route, target, /^\d{4}$/.test(year) ? year : state.year);
+      openSenatorRoute(route, target, explicit ? year : state.year, explicit);
       return;
     }
     if (route.type === 'votacoes') {
@@ -1002,7 +1009,9 @@
     }
     if (initial) writeHistory('replaceState', null, '/' + location.search);
     const found = route.type === 'deputado' && route.id ? person(route.id) : null;
-    if (found) profile(found.id); else if (route.type === 'deputado' && route.id && D.years.length > 1) absentDeputy(route, target); else notFound(route.type, target);
+    if (found && !D.index.withoutData?.map(String).includes(route.id)) profile(found.id);
+    else if (route.type === 'deputado' && route.id) absentDeputy(route, target, explicit && year === D.year);
+    else notFound(route.type, target);
   }
   const STANDARD_BALLOTS = new Set(['Sim', 'Não', 'Abstenção', 'Obstrução', 'semVoto']);
   const signedDiff = n => { const x = Number(n || 0); return x > 0 ? `+${x}` : String(x); };
@@ -1129,15 +1138,22 @@
         if (mounted?.id === id) mounted.showResult(data, focus && mountedBox === box);
       }
     };
+    // A poll that cannot load gives back the space it reserved, so the carousel never shows a blank block.
+    const dropPoll = () => {
+      if (!box.hasAttribute('data-poll-pending')) return;
+      box.hidden = true;
+      box.removeAttribute('data-poll-pending');
+    };
     try {
       const token = readToken();
       const response = await fetch(url, { headers: token ? { 'X-Poll-Token': token } : {} });
-      if (!response.ok || response.status === 204 || !box.isConnected) return;
+      if (!box.isConnected) return;
+      if (!response.ok || response.status === 204) return dropPoll();
       const data = await response.json();
       if (!box.isConnected) return;
       if (validPollResult(data)) publishResult(data);
-    } catch { return; }
-    if (!canVote) return;
+    } catch { return dropPoll(); }
+    if (!canVote) return dropPoll();
     showPoll();
     box.addEventListener('click', async event => {
       const button = event.target.closest('button');
@@ -1238,38 +1254,41 @@
     if (stillActive()) later(() => renderVoteDialog(data, target));
   }
   let senatorRouteRun = 0;
-  async function openSenatorRoute(route, target, year = state.year) {
+  async function openSenatorRoute(route, target, year = state.year, explicit = true) {
     const run = ++senatorRouteRun;
     if (!D.senators || !route.id) { notFound('senador', target); return; }
     const stillActive = () => run === senatorRouteRun && $('#detail').open && $('#detail [data-senator-run]')?.dataset.senatorRun === String(run);
-    showDialog('Perfil do senador', `<p class="records-note records-loading" data-senator-run="${run}" role="status">Carregando dados do Senado…</p>`, true, { url: target, title: 'Senado — Clareia' });
-    let loaded;
-    try { loaded = await loadSenatorsYear(year); }
-    catch {
-      if (!stillActive()) return;
-      showDialog('Dados indisponíveis', '<p class="records-note" role="alert">Não foi possível carregar os dados do Senado agora. Nenhum valor foi estimado.</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Fechar</button></div>', true, { url: target, title: 'Dados indisponíveis — Clareia' });
-      return;
-    }
+    showDialog('Perfil do senador', `<p class="records-note records-loading" data-senator-run="${run}" role="status">Carregando dados do Senado…</p>`, true, { url: target, title: document.title });
+    const loaded = await loadSenatorsYear(year).catch(() => null);
     if (!stillActive()) return;
-    const found = loaded.data?.senators.find(s => String(s.senatorId) === String(route.id) && senatorNamed(s));
+    const matches = s => String(s.senatorId) === String(route.id) && senatorNamed(s);
+    const found = loaded?.data?.senators.find(matches);
     if (found) {
       if (senatorState.year === String(year) && !senatorState.data) { senatorState.index = loaded.index; senatorState.data = loaded.data; senatorState.status = 'ready'; }
       senatorProfile(found, loaded.data);
       return;
     }
-    const present = [];
-    await Promise.all((loaded.index?.years ?? []).filter(y => String(y.year) !== String(year)).map(async y => {
+    const present = [], failed = [];
+    await Promise.all((loaded?.index?.years ?? []).filter(y => String(y.year) !== String(year)).map(async y => {
       try {
         const other = await loadSenatorsYear(y.year);
-        if (other.data?.senators.some(s => String(s.senatorId) === String(route.id) && senatorNamed(s))) present.push(String(y.year));
-      } catch { /* an unreachable year just does not get offered */ }
+        const senator = other.data?.senators.find(matches);
+        if (senator) present.push({ year: y.year, senator, data: other.data });
+      } catch { failed.push(y.year); }
     }));
     if (!stillActive()) return;
+    if (!loaded || (!present.length && failed.length)) {
+      showDialog('Dados indisponíveis', '<p class="records-note" role="alert">Não foi possível carregar os dados do Senado agora. Nenhum valor foi estimado.</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Fechar</button></div>', true, { url: target, title: document.title });
+      return;
+    }
     if (!present.length) { notFound('senador', target); return; }
-    present.sort();
+    present.sort((a, b) => a.year - b.year);
+    const latest = present.at(-1);
+    if (!explicit && failed.every(y => y < latest.year)) { senatorProfile(latest.senator, latest.data); return; }
+    const years = present.map(p => String(p.year));
     const path = `/senador/${route.id}${route.slug ? '-' + route.slug : ''}`, link = y => `${path}${y === D.defaultYear ? '' : `?ano=${y}`}`;
-    const title = `Sem dados em ${year}`;
-    showDialog(title, `<p class="records-note" role="alert">Este(a) senador(a) não tem dados publicados em ${escape(year)}. Há dados em ${present.map(escape).join(' e ')}.</p><div class="action-row">${present.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
+    const title = `${latest.senator.name.trim()}: sem dados em ${year}`;
+    showDialog(title, `<p class="records-note" role="alert">Este(a) senador(a) não tem dados publicados em ${escape(year)}. Há dados em ${years.map(escape).join(' e ')}.</p><div class="action-row">${years.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
   }
   const EXERCISE_LABEL = { full: 'Exercício completo', partial: 'Exercício parcial', outside: 'Fora do mandato', unknown: 'Exercício não confirmado', conflict: 'Exercício em revisão' };
   function senatorProfile(s, yearData) {
@@ -1330,19 +1349,35 @@
     const field = $('#profile-link'); field.focus(); field.select();
     try { if (document.execCommand('copy')) copied(); } catch { /* the selected field is the fallback */ }
   }
-  async function absentDeputy(route, target) {
-    const present = [];
-    await Promise.all(D.years.filter(y => String(y.year) !== D.year).map(async y => {
-      try { const other = await (await fetch(`${D.yearBase(y.year)}/index.json`)).json(); if (other.scope.ids.map(String).includes(route.id)) present.push(String(y.year)); } catch { /* an unreachable year just does not get offered */ }
+  async function absentDeputy(route, target, explicit) {
+    const run = deputyRouteRun, href = location.href, view = dialogView;
+    const present = [], failed = [];
+    await Promise.all(otherYears().map(async year => {
+      try {
+        const response = await fetch(`${D.yearBase(year)}/index.json`);
+        if (!response.ok) throw new Error('Ano de deputados indisponível');
+        const other = await response.json();
+        if (other.scope.ids.map(String).includes(route.id) && !(other.withoutData ?? []).map(String).includes(route.id)) {
+          const name = other.people?.find(p => String(p.id) === route.id)?.name;
+          present.push({ year, name: typeof name === 'string' ? name.trim() : '' });
+        }
+      } catch { failed.push(year); }
     }));
-    if (!present.length) { notFound('deputado', target); return; }
-    present.sort();
+    if (run !== deputyRouteRun || href !== location.href || view !== dialogView) return;
+    const currentName = D.index.people?.find(p => String(p.id) === route.id)?.name || person(route.id)?.name;
+    if (!present.length) { notFound('deputado', target, currentName ? `${currentName} — Clareia` : undefined); return; }
+    present.sort((a, b) => a.year - b.year);
+    const latest = present.at(-1);
     const path = `/deputado/${route.id}${route.slug ? '-' + route.slug : ''}`, link = y => `${path}${y === D.defaultYear ? '' : `?ano=${y}`}`;
-    const title = `Sem dados em ${D.year}`;
-    showDialog(title, `<p class="records-note" role="alert">Este(a) deputado(a) não tem despesas publicadas em ${escape(D.year)}. Há dados em ${present.map(escape).join(' e ')}.</p><div class="action-row">${present.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
+    if (!explicit && failed.every(y => Number(y) < Number(latest.year))) { location.replace(link(latest.year)); return; }
+    const name = present.findLast(p => p.name)?.name || currentName;
+    const title = name ? `${name}: sem dados em ${D.year}` : `Sem dados em ${D.year}`;
+    const years = present.map(p => p.year);
+    showDialog(title, `<p class="records-note" role="alert">Este(a) deputado(a) não tem despesas publicadas em ${escape(D.year)}. Há dados em ${years.map(escape).join(' e ')}.</p><div class="action-row">${years.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
   }
   function closeFromHistory() { if (session) session.live = false; $('#detail').close(); }
   window.addEventListener('popstate', async () => {
+    deputyRouteRun++;
     const st = history.state;
     if (session && st?.clareia === session.id && session.views[st.d]) { await restoreView(st.d); const after = afterRestore; afterRestore = null; after?.(); return; }
     const route = parseRoute(location.pathname);

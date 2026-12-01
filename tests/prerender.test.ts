@@ -11,9 +11,11 @@ import {createApp} from '../src/app.ts';
 import {snapshotId} from '../src/model.ts';
 import type {Expense,Snapshot} from '../src/model.ts';
 import {partyFieldsOf} from '../src/site-summary.ts';
-import {FIXED_PAGES,deputiesOf,loadStaticPages,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderHome,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
+import {FIXED_PAGES,deputiesOf,loadStaticPages,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderEmbedState,renderHome,renderImprensa,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
 import type {Deputy,PartyVote,Period,Senator} from '../src/prerender.ts';
 import {loadSpec} from '../src/api-docs.ts';
+import {DISCLAIMER,FORMATS,shareFactOf} from '../src/share-facts.ts';
+import type {Renderer} from '../src/share-images.ts';
 
 const shell=await fs.readFile(path.join(import.meta.dirname,'..','real','index.html'),'utf8');
 const period:Period={year:'2025',coverage:[0,1,2,3,4,5,6,7,8,9,10,11],minMonths:6};
@@ -104,6 +106,66 @@ test('state pages are factual and cover all 27 UFs',()=>{
   assert.equal(meta(html,'og:url'),`${SITE}/estado/SP`);
   assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
 });
+test('the embed sums confirmed ceiling use in the state and shows the full state total',()=>{
+  const counted={month:1,uf:'SP',expenseCents:10000,ceilingCents:40000,records:1};
+  const use={status:'ok' as const,counted:[counted],excluded:[],outside:[],expenseCents:10000,ceilingCents:40000,tenths:250};
+  const first={...normal,cents:15000,use};
+  const secondMonth={...counted,expenseCents:20000,ceilingCents:50000};
+  const second={...normal,id:101,cents:25000,use:{...use,counted:[secondMonth],expenseCents:20000,ceilingCents:50000,tenths:400}};
+  const html=renderEmbedState('SP',[first,second,{...first,uf:'BA'},{...first,noExercise:true}],period,'pub<1');
+  for(const expected of [
+    '<h1>São Paulo</h1>',
+    '<p>Total: R$ 400,00</p>',
+    '<p>Percentual do teto: 33,3% (R$ 300,00 de R$ 900,00 de teto)</p>',
+    '<p>Período: Jan–Dez 2025 · Dados até dezembro de 2025 · data de coleta não informada</p>',
+    '<p>Versão dos dados: pub&lt;1</p>',
+    'Dados oficiais da Câmara dos Deputados. Indisponível não significa zero. Gastar abaixo do teto, por si só, não indica regularidade nem irregularidade.',
+    '<meta name="robots" content="noindex">',
+    '<a href="https://clareia.org/estado/SP" target="_blank" rel="noopener noreferrer">Ver no Clareia</a>',
+  ])assert.ok(html.includes(expected),expected);
+  assert.doesNotMatch(html,/<script/i);
+  assert.ok(!html.includes('pub<1'));
+
+  const excluded=renderEmbedState('SP',[{...first,heldMonths:[1],ufNote:'UF dos eventos',use:{...use,excluded:[{month:2,reason:'held'}]}}],period,'pub1');
+  assert.ok(excluded.includes('<p>Percentual do teto: 25,0% (R$ 100,00 de R$ 400,00 de teto)</p>'));
+  assert.ok(excluded.includes('<p>Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</p>'));
+  assert.ok(excluded.includes('Inclui 1 deputado com total parcial; meses em revisão ficam fora da soma.'));
+  assert.ok(excluded.includes('Inclui 1 deputado com UF não confirmada mês a mês.'));
+
+  for(const deputy of [
+    {...second,use:{status:'unconfirmed' as const,counted:[],excluded:[],outside:[],missing:[1]}},
+    {...second,use:{...second.use,counted:[counted,{...counted,month:2,uf:'RJ'}],expenseCents:20000,ceilingCents:80000,tenths:250}},
+  ]){
+    const unavailable=renderEmbedState('SP',[first,deputy],period,'pub1');
+    assert.ok(unavailable.includes('<p>Total: R$ 400,00</p>'));
+    assert.ok(unavailable.includes('<p>Percentual do teto: indisponível</p>'));
+    assert.ok(!unavailable.includes('0%'));
+  }
+  const empty=renderEmbedState('AC',[first],period,'pub1');
+  assert.ok(empty.includes('<p>Total: indisponível</p>'));
+  assert.ok(empty.includes('<p>Percentual do teto: indisponível</p>'));
+  assert.doesNotMatch(empty,/R\$|0%/);
+});
+test('the embed escapes the state name',()=>{
+  const name=UFS.SP;
+  UFS.SP='São <script>';
+  try{
+    const html=renderEmbedState('SP',[],period,'pub1');
+    assert.ok(html.includes('<h1>São &lt;script&gt;</h1>'));
+    assert.doesNotMatch(html,/<script/i);
+  }finally{UFS.SP=name;}
+});
+test('prerendering writes every embed and omits them from the sitemap and robots.txt',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-embed-'));
+  try{
+    await fs.writeFile(path.join(dir,'index.html'),shell);
+    await writePrerendered(dir,'pub1',[normal],period,resolveOptions({siteUrl:SITE,sitemap:true}));
+    const embedDir=path.join(dir,'embed','estado');
+    assert.deepEqual((await fs.readdir(embedDir)).sort(),Object.keys(UFS).sort().map(uf=>`${uf}.html`));
+    assert.equal(await fs.readFile(path.join(embedDir,'SP.html'),'utf8'),renderEmbedState('SP',[normal],period,'pub1'));
+    for(const file of ['sitemap.xml','robots.txt'])assert.ok(!(await fs.readFile(path.join(dir,file),'utf8')).includes('/embed/'));
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
 test('the home page gets canonical and og tags and keeps its own title',()=>{
   const html=renderHome(shell,SITE);
   assert.ok(html.includes('<title>Clareia — o poder, em números</title>'));
@@ -117,7 +179,7 @@ test('without JavaScript the home links every state and the fixed pages, under o
   const noscript=/<noscript>[\s\S]*<\/noscript>/.exec(html)![0];
   assert.equal(noscript.match(/<h1>/g)?.length,1);
   for(const uf of Object.keys(UFS))assert.ok(noscript.includes(`<a href="/estado/${uf}">${UFS[uf]}</a>`),uf);
-  for(const route of ['sobre','metodologia','dados-abertos','correcoes','apoie','api'])assert.ok(noscript.includes(`href="/${route}"`),route);
+  for(const route of ['sobre','metodologia','dados-abertos','correcoes','apoie','api','imprensa'])assert.ok(noscript.includes(`href="/${route}"`),route);
 });
 test('a state page links its deputies by name and a deputy page links its state',()=>{
   const list:Deputy[]=[{...normal,id:2,name:'Zé <b>'},normal,{...normal,id:3,uf:'BA'},{...normal,id:4,noExercise:true}];
@@ -168,8 +230,9 @@ test('sitemap and noindex are exclusive and drive robots.txt',()=>{
   assert.throws(()=>resolveOptions({siteUrl:'ftp://x.test'}),/origem/);
   assert.throws(()=>resolveOptions({siteUrl:'nada'}),/inválido/);
   const xml=sitemapXml(SITE,[normal,{...normal,id:7,name:'Zé & Cia'}]);
-  assert.equal(xml.match(/<loc>/g)?.length,1+6+27+2);
+  assert.equal(xml.match(/<loc>/g)?.length,1+7+27+2);
   assert.ok(xml.includes(`<loc>${SITE}/metodologia</loc>`));
+  assert.ok(xml.includes(`<loc>${SITE}/imprensa</loc>`));
   assert.ok(xml.includes(`<loc>${SITE}/deputado/7-ze-cia</loc>`));
   assert.ok(xml.indexOf('/deputado/7-')<xml.indexOf('/deputado/100-'));
 });
@@ -193,15 +256,70 @@ async function tree(root:string,dir=root):Promise<Record<string,string>>{
   for(const e of await fs.readdir(dir,{withFileTypes:true})){const full=path.join(dir,e.name);if(e.isDirectory())Object.assign(out,await tree(root,full));else out[path.relative(root,full)]=(await fs.readFile(full)).toString('base64');}
   return out;
 }
-async function built(options:Parameters<typeof buildSite>[3],task:(dist:string,publicationId:string)=>Promise<void>){
+async function built(options:Parameters<typeof buildSite>[3],task:(dist:string,publicationId:string)=>Promise<void>,shareRenderer?:Renderer){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-prerender-')),portraits=path.join(dir,'portraits'),db=await openDB(true);
   await fs.mkdir(portraits);await fs.writeFile(path.join(portraits,'1.jpg'),Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x0b,0x08,0x01,0x90,0x01,0x2c,0x01,0x01,0x11,0x00,0xff,0xd9]));
   try{
     const v=version();await publishDomain(db,'despesas',v);await recordDomainAudit(db,v.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
-    const {publicationId}=await buildSite(db,path.join(dir,'dist'),portraits,options);
+    const {publicationId}=await buildSite(db,path.join(dir,'dist'),portraits,options,undefined,shareRenderer);
     await task(path.join(dir,'dist'),publicationId);
   }finally{await db.close();await fs.rm(dir,{recursive:true,force:true});}
 }
+test('press facts are grouped by UF, sorted by name, escaped and shown with their individual warnings',async()=>{
+  const deputies=[normal,{...normal,id:101,name:'Ana <b>&',heldMonths:[0],hasCells:false},
+    {...normal,id:102,name:'Bruna',uf:null},{...normal,id:103,name:'Carlos',uf:'',noExercise:true},
+    {...normal,id:104,name:'Zé',uf:'BA'}];
+  const facts=new Map(deputies.map(p=>[p.id,shareFactOf(p,period)]));
+  facts.get(104)!.ceiling='10,0% do teto da cota da BA';
+  const {CONTACT_EMAIL}=await loadStaticPages();
+  const html=renderImprensa('pub<&',deputies,facts,period,SITE,CONTACT_EMAIL);
+  const sections=[...html.matchAll(/<section><h2>([^<]+)<\/h2>([\s\S]*?)<\/section>/g)];
+  assert.deepEqual(sections.map(s=>s[1]),['Como citar','Regras de uso','BA — Bahia','SP — São Paulo','Sem UF informada']);
+  assert.match(sections[2][2],/Deputado\(a\) federal · BA.*Despesas no recorte.*10,0% do teto da cota da BA/);
+  const sp=[...sections[3][2].matchAll(/<li>(.*?)<\/li>/g)].map(m=>m[1]);
+  assert.equal(sp.length,2);
+  assert.match(sp[0],/<a href="\/deputado\/101-ana-b">Ana &lt;b&gt;&amp;<\/a>/);
+  assert.ok(sp[0].includes(`Em revisão</p><p><strong>${DISCLAIMER}</strong>. ${facts.get(101)!.notes[0]}`));
+  assert.ok(sp[1].includes(`Maria da Silva</a></h3><p>${facts.get(100)!.context}</p><p>${facts.get(100)!.label}: ${facts.get(100)!.value}</p><p><strong>${DISCLAIMER}</strong>`));
+  assert.match(sections[4][2],/Bruna.*Carlos.*Sem exercício confirmado em 2025/);
+  assert.ok(html.includes('<code>pub&lt;&amp;</code>'));
+  assert.ok(html.includes(`<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>`));
+  assert.ok(sections[0][2].includes(`Clareia, ${SITE}/imprensa, dados oficiais da Câmara dos Deputados, versão dos dados pub&lt;&amp;, recorte Jan–Dez 2025, acesso em &lt;data&gt;`));
+  assert.match(sections[1][2],/href="\/metodologia".*href="\/correcoes"/);
+});
+
+for(const shareImages of [true,false])test(`the build serves /imprensa with share images ${shareImages?'on':'off'}`,async()=>{
+  const rendered=new Set<number>();
+  const renderer:Renderer={async render({fact,format}){
+    rendered.add(fact.deputyId);
+    const {width,height}=FORMATS[format],bytes=Buffer.from([0xff,0xd8,0xff,0xc0,0,11,8,0,0,0,0,1,1,0x11,0,0xff,0xd9]);
+    bytes.writeUInt16BE(height,7);
+    bytes.writeUInt16BE(width,9);
+    return bytes;
+  },async close(){}};
+  await built({siteUrl:SITE,sitemap:true,shareImages},async(dist,id)=>{
+    const server=createApp(dist,0);
+    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+    try{
+      const response=await fetch(`http://127.0.0.1:${(server.address() as {port:number}).port}/imprensa`);
+      assert.equal(response.status,200);
+      const html=await response.text();
+      assert.equal(html,await fs.readFile(path.join(dist,'imprensa.html'),'utf8'));
+      assert.ok(html.includes('<title>Para a imprensa — Clareia</title>'));
+      assert.ok(html.includes(`<link rel="canonical" href="${SITE}/imprensa">`));
+      assert.ok(meta(html,'description'));
+      assert.ok(html.includes(`<code>${id}</code>`));
+      assert.ok(html.includes('ano padrão do site (2025)'));
+      assert.doesNotMatch(html,/<script|<link rel="preload"[^>]*as="(?:script|font)"/);
+      assert.equal(html.includes('Os fatos para a imprensa estão indisponíveis nesta versão do site.'),!shareImages);
+      assert.deepEqual(rendered,new Set(shareImages?[1,2]:[]));
+      assert.equal(html.includes('Ana &lt;&amp;&quot;&gt; Souza'),shareImages);
+      assert.equal(html.includes('Zé Ávila'),shareImages);
+      assert.equal(html.includes(DISCLAIMER),shareImages);
+    }finally{server.close();}
+  },renderer);
+});
+
 test('a build writes deputy, state and home pages and rebuilds byte for byte',()=>built({siteUrl:SITE,sitemap:true},async(dist,id)=>{
   const ana=await fs.readFile(path.join(dist,'deputado','1-ana-souza.html'),'utf8');
   assert.ok(ana.includes('<title>Ana &lt;&amp;&quot;&gt; Souza — Clareia</title>'));

@@ -50,9 +50,19 @@ export function trackVisit(request:Request,response:Response,env:{VISITS?:Visits
       indexes:[url.pathname.slice(0,96)],doubles:[1]});
   }catch{}
 }
+const EMBED_CSP="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *; sandbox allow-popups allow-popups-to-escape-sandbox";
+export async function serveEmbed(request:Request,assets:Assets):Promise<Response>{
+  const response=await assets.fetch(request);
+  const headers=new Headers(response.headers);
+  headers.set('Content-Security-Policy',EMBED_CSP);headers.delete('X-Frame-Options');
+  if(response.status===200||response.status===304)return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+  headers.set('Cache-Control','no-store');headers.set('Content-Type','text/plain; charset=utf-8');
+  return new Response(request.method==='HEAD'?null:'Não encontrado',{status:404,headers});
+}
 export default {fetch:async(request:Request,env:Env)=>{
-  if(new URL(request.url).pathname.startsWith('/api/enquetes/'))return servePoll(request,env);
-  const response=await serve(request,env.ASSETS);
+  const path=new URL(request.url).pathname;
+  if(path.startsWith('/api/enquetes/'))return servePoll(request,env);
+  const response=path.startsWith('/embed/')?await serveEmbed(request,env.ASSETS):await serve(request,env.ASSETS);
   trackVisit(request,response,env);
   return response;
 }};

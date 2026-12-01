@@ -16,6 +16,20 @@ export async function smokeSite(url:string,dir:string,get:Fetch=(u,headers)=>fet
     // Cloudflare adds X-Robots-Tag: noindex to every preview URL, so an indexed build is checked by its robots.txt and sitemap instead.
     if(!index&&!/noindex/i.test(r.headers.get('x-robots-tag')??''))throw new Error('sem x-robots-tag noindex');
   });
+  await check('/embed/estado/SP',async()=>{
+    const r=await get(site+'/embed/estado/SP'),body=await r.text();
+    if(r.status!==200)throw new Error(`status ${r.status}, esperado 200`);
+    const csp=r.headers.get('content-security-policy')??'';
+    if(!/(?:^|;)\s*frame-ancestors\s+\*\s*(?:;|$)/i.test(csp))throw new Error('content-security-policy sem frame-ancestors *');
+    if(!/(?:^|;)\s*sandbox(?:\s|;|$)/i.test(csp))throw new Error('content-security-policy sem sandbox');
+    if(r.headers.has('x-frame-options'))throw new Error('x-frame-options presente');
+    if(/<script/i.test(body))throw new Error('HTML contém <script');
+  });
+  await check('/embed/estado/xx',async()=>{
+    const r=await get(site+'/embed/estado/xx');await r.arrayBuffer();
+    if(r.status!==404)throw new Error(`status ${r.status}, esperado 404`);
+    if(!/(?:^|,)\s*no-store\s*(?:,|$)/i.test(r.headers.get('cache-control')??''))throw new Error('cache-control sem no-store');
+  });
   if(index)await check('/robots.txt',async()=>{
     const r=await get(site+'/robots.txt'),body=await r.text();
     if(r.status!==200)throw new Error(`status ${r.status}`);

@@ -16,13 +16,14 @@ import {buildLegislatureSummary} from './legislature-summary.ts';
 import {assertBillsMatchVersion,readBills} from './bills-publication.ts';
 import type {ReviewItem,ReviewNames} from './review-list.ts';
 import {partyReviewItems,ufReviewItems} from './review-list.ts';
-import {deputiesOf,resolveOptions,writePrerendered,writeStaticPages} from './prerender.ts';
+import {deputiesOf,resolveOptions,writeImprensaPage,writePrerendered,writeStaticPages} from './prerender.ts';
 import type {Deputy,PartyVote,Period,Senator} from './prerender.ts';
 import type {SiteOptions} from './prerender.ts';
 import {readSenatorRows,writeSenatorsSite} from './senado-publication.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {isJpegBytes} from './senado-profiles.ts';
 import {generateShareImages} from './share-images.ts';
+import type {Renderer} from './share-images.ts';
 import {assertVotesMatchVersion,readBallots,readVotes} from './votes-publication.ts';
 import {buildPartyVotes,selectKeyVotes} from './party-votes.ts';
 import {readAmendmentRows} from './amendments-publication.ts';
@@ -88,7 +89,7 @@ async function approvedPublication(db:DB,id:string,year:number):Promise<Publicat
   if(row.body.scope.year!==year)throw new Error(`Versão ${id} é de ${row.body.scope.year}, não de ${year}`);
   return {...row.body,domain:row.domain};
 }
-export async function buildSite(db:DB,finalDir:string,portraitsDir:string,options:SiteOptions={},plan?:SitePlan):Promise<{publicationId:string;files:number;years:YearResult[]}>{
+export async function buildSite(db:DB,finalDir:string,portraitsDir:string,options:SiteOptions={},plan?:SitePlan,shareRenderer?:Renderer):Promise<{publicationId:string;files:number;years:YearResult[]}>{
   const siteOptions=resolveOptions(options);
   // Everything is built aside: a refusal at any step leaves the previous output in place.
   const outDir=finalDir+'.building';
@@ -255,7 +256,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     if(ids.length)extras.push({deputies:deputiesOf({ids,people:year.people,summary:ys,suppliers:yp}),period:{year:String(year.scope.year),coverage:year.scope.months.map(m=>m-1),minMonths:ys.minMonths,collectedAt:year.collectedAt}});
   }
   // The cache sits beside the output so an unchanged image is copied, not rendered again; the output folder itself is rebuilt every time.
-  const share=siteOptions.shareImages?await generateShareImages({outDir,publicationId:STAGING,deputies,period,portraitsDir,pageDir:PAGE,cacheDir:finalDir+'.share-cache',ceilingNote:summary.ceiling?.note}):null;
+  const share=siteOptions.shareImages?await generateShareImages({outDir,publicationId:STAGING,deputies,period,portraitsDir,pageDir:PAGE,cacheDir:finalDir+'.share-cache',ceilingNote:summary.ceiling?.note,renderer:shareRenderer}):null;
   if(share)console.error(`Imagens de compartilhamento: ${share.rendered} geradas, ${share.reused} reaproveitadas, ${(share.ms/1000).toFixed(1)} s`);
   const publicationId=await dataFolderId(data);
   await fs.rename(data,path.join(outDir,'data',publicationId));
@@ -287,6 +288,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   await fs.writeFile(path.join(outDir,'manifest.json'),JSON.stringify({base:`data/${publicationId}`,domains,defaultYear:sitePlan.defaultYear,years:manifestYears,...sitePlan.senators?{senators:true}:{}}));
   // Static pages first: both read the bare index.html, and the prerender overwrites it with the home page.
   await writeStaticPages(outDir,siteOptions);
+  await writeImprensaPage(outDir,publicationId,deputies,share?.facts,period,siteOptions);
   await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes);
   const files=await listFiles(outDir),sizes=await Promise.all(files.map(async f=>(await fs.stat(f)).size));
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.

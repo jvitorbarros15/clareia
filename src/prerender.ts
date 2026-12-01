@@ -2,12 +2,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
 import type {Person} from './model.ts';
-import {ceilingUse} from './ceiling-use.ts';
+import {ceilingUse,tenthsOf} from './ceiling-use.ts';
 import {cutoffLine} from './year-view.ts';
 import type {CeilingUse} from './ceiling-use.ts';
 import type {SiteSummary,SupplierSummary} from './site-summary.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {apiDocsInner,loadSpec} from './api-docs.ts';
+import {DISCLAIMER} from './share-facts.ts';
+import type {ShareFact} from './share-facts.ts';
 
 const REPO=path.join(import.meta.dirname,'..');
 export const DEFAULT_SITE_URL='https://clareia.org';
@@ -114,7 +116,7 @@ function page(shell:string,m:Meta,noscript?:string,ld?:object):string{
 }
 const icon=(siteUrl:string):Image=>({url:siteUrl+ICON,width:512,height:512,alt:'Clareia'});
 // Same pages as NAV in real/pages.js; a test keeps the two in step.
-export const FIXED_PAGES=[['sobre','Sobre'],['metodologia','Metodologia'],['dados-abertos','Dados abertos'],['correcoes','Correções'],['apoie','Apoie'],['api','API']] as const;
+export const FIXED_PAGES=[['sobre','Sobre'],['metodologia','Metodologia'],['dados-abertos','Dados abertos'],['correcoes','Correções'],['apoie','Apoie'],['api','API'],['imprensa','Para a imprensa']] as const;
 type FixedRoute=typeof FIXED_PAGES[number][0];
 const homeLink='<p><a href="/">Clareia: início</a></p>';
 
@@ -143,6 +145,43 @@ export function renderState(shell:string,uf:string,deputies:Deputy[],period:Peri
   const list=people.length?`<ul>${people.map(p=>`<li><a href="${deputyPath(p.id,p.name)}">${esc(p.name)}</a></li>`).join('')}</ul>`:'';
   const noscript=`<noscript><main id="main"><h1>${esc(UFS[uf])}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.</p>${list}${homeLink}</main></noscript>`;
   return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:icon(siteUrl)},noscript);
+}
+
+export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publicationId:string):string{
+  const people=inState(deputies,uf),uses=people.map(p=>p.use);
+  const total=people.length?money(people.reduce((n,p)=>n+p.cents,0)):'indisponível';
+  let percent='indisponível';
+  if(uses.length&&uses.every(use=>use?.status==='ok')&&uses.every(use=>use.counted.every(m=>m.uf===uf))){
+    const expense=uses.reduce((n,use)=>n+use.expenseCents,0),ceiling=uses.reduce((n,use)=>n+use.ceilingCents,0);
+    const value=(tenthsOf(expense,ceiling)/10).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+    percent=`${value}% (${money(expense)} de ${money(ceiling)} de teto)`;
+  }
+  const partial=people.filter(p=>p.heldMonths.length).length,unconfirmed=people.filter(p=>p.ufNote).length;
+  const name=esc(UFS[uf]);
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>${name} — Clareia</title>
+  <style>body{font:1rem/1.5 system-ui,sans-serif;margin:1rem}h1{font-size:1.25rem}p{margin:.5rem 0}</style>
+</head>
+<body>
+  <main>
+    <h1>${name}</h1>
+    <p>Total: ${esc(total)}</p>
+    <p>Percentual do teto: ${esc(percent)}</p>
+    ${uses.some(use=>use?.excluded.length)?'<p>Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</p>':''}
+    <p>Período: ${esc(spanOf(period))} · ${esc(cutoffOf(period))}</p>
+    <p>Versão dos dados: ${esc(publicationId)}</p>
+    <p>Dados oficiais da Câmara dos Deputados. Indisponível não significa zero. Gastar abaixo do teto, por si só, não indica regularidade nem irregularidade.
+    ${partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:''}
+    ${unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:''}</p>
+    <p><a href="${esc(DEFAULT_SITE_URL+statePath(uf))}" target="_blank" rel="noopener noreferrer">Ver no Clareia</a></p>
+  </main>
+</body>
+</html>`;
 }
 
 const SENATOR_PHOTO=/^\/senadores\/portraits\/\d+\.jpg$/;
@@ -251,12 +290,47 @@ async function writeApiPage(outDir:string,shell:string,pages:StaticPages,options
     .replace(/<script[^>]*><\/script>\s*/g,'').replace(/<link rel="preload"[^>]*as="(?:script|font)"[^>]*>\s*/g,'').replace(/<body[\s\S]*<\/body>/,()=>body);
   await fs.writeFile(path.join(outDir,'api.html'),html);
 }
+
+export function renderImprensa(publicationId:string,deputies:Deputy[],facts:Map<number,ShareFact>|undefined,period:Period,siteUrl:string,email:string):string{
+  const byUf=new Map<string,ShareFact[]>();
+  for(const deputy of deputies){
+    const fact=facts?.get(deputy.id);
+    if(!fact)continue;
+    const uf=deputy.uf??'';
+    const group=byUf.get(uf)??[];
+    group.push(fact);
+    byUf.set(uf,group);
+  }
+  const states=[...byUf.keys()].sort((a,b)=>Number(!a)-Number(!b)||a.localeCompare(b)).map(uf=>{
+    const list=byUf.get(uf)!.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(fact=>`<li><h3><a href="${esc(deputyPath(fact.deputyId,fact.name))}">${esc(fact.name)}</a></h3><p>${esc(fact.context)}</p><p>${esc([fact.label,fact.value].filter(Boolean).join(': '))}</p>${fact.ceiling?`<p>${esc(fact.ceiling)}</p>`:''}<p><strong>${esc(DISCLAIMER)}</strong>${fact.notes.length?`. ${fact.notes.map(esc).join(' ')}`:''}</p></li>`).join('');
+    return `<section><h2>${esc(uf?`${uf} — ${UFS[uf]??uf}`:'Sem UF informada')}</h2><ul>${list}</ul></section>`;
+  }).join('');
+  return `<p>Versão dos dados <code>${esc(publicationId)}</code></p><p>Contato para a imprensa <a href="mailto:${esc(email)}">${esc(email)}</a></p>
+<section><h2>Como citar</h2><p>Clareia, ${esc(siteUrl)}/imprensa, dados oficiais da Câmara dos Deputados, versão dos dados ${esc(publicationId)}, recorte ${esc(spanOf(period))}, acesso em &lt;data&gt;.</p>${states?'<p>Inclua também o link para a página do deputado, disponível no nome de cada fato.</p>':''}</section>
+<section><h2>Regras de uso</h2><ul><li>Cite a fonte.</li><li>Mantenha sempre o aviso junto ao valor.</li><li>Não apresente os dados como auditoria nem como constatação de irregularidade.</li></ul><p>Consulte a <a href="/metodologia">metodologia</a> e o registro de <a href="/correcoes">correções</a>.</p></section>
+${states||'<p>Os fatos para a imprensa estão indisponíveis nesta versão do site.</p>'}`;
+}
+
+export async function writeImprensaPage(outDir:string,publicationId:string,deputies:Deputy[],facts:Map<number,ShareFact>|undefined,period:Period,options:ResolvedOptions):Promise<void>{
+  const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8'),pages=await loadStaticPages();
+  const title='Para a imprensa — Clareia',description='Fatos por estado para a imprensa, com regras de uso e citação dos dados do Clareia.';
+  const lede=`Fatos para a imprensa com dados do ano padrão do site (${esc(period.year)}).`;
+  const inner=renderImprensa(publicationId,deputies,facts,period,options.siteUrl,pages.CONTACT_EMAIL);
+  const body=`<body data-model="editorial">
+  <a class="skip-link" href="#main">Ir para o conteúdo</a>
+  <div class="site"><header class="site-header"><a class="logo" href="/" aria-label="Clareia, início">${(await fs.readFile(path.join(REPO,'real','app.js'),'utf8')).match(/const logo = '(<svg class="logo-mark"[\s\S]*?<\/svg>)'/)![1]}</a></header><main id="main" class="text-page">${pages.layout('imprensa','Para a imprensa','Para a imprensa',lede,inner)}</main></div>
+</body>`;
+  const html=page(shell,{title,description,url:options.siteUrl+'/imprensa',type:'website',image:icon(options.siteUrl)})
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>\s*/g,'').replace(/<link rel="preload"[^>]*as="(?:script|font)"[^>]*>\s*/g,'').replace(/<body[\s\S]*<\/body>/,()=>body);
+  await fs.writeFile(path.join(outDir,'imprensa.html'),html);
+}
+
 export async function writeStaticPages(outDir:string,options:ResolvedOptions):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   const pages=await loadStaticPages(),corrections=await loadCorrections();
   await fs.copyFile(path.join(REPO,'config','corrections.json'),path.join(outDir,'corrections.json'));
   const published=await readOpenData(outDir);
-  for(const name of FIXED_PAGES.map(([route])=>route).filter((route):route is Exclude<FixedRoute,'api'>=>route!=='api')){
+  for(const name of FIXED_PAGES.map(([route])=>route).filter((route):route is Exclude<FixedRoute,'api'|'imprensa'>=>route!=='api'&&route!=='imprensa')){
     const entry=pages.pages[name];
     const inner=name==='sobre'?pages.pages.sobre.body():name==='apoie'?pages.pages.apoie.body():name==='correcoes'?pages.pages.correcoes.body(corrections,pages.CONTACT_EMAIL):name==='dados-abertos'?pages.pages['dados-abertos'].body(published?.manifest??null,published?.base??''):pages.layout('metodologia','Metodologia',`Metodologia`,esc(entry.description),`<p>Ative o JavaScript para ler a metodologia completa e os números desta versão.</p><p>Para senadores, os dados vêm da API de dados abertos do Senado Federal (CEAPS); lançamentos sem tipo de despesa ficam fora dos totais.</p>`);
     const noscript=`<noscript><main id="main">${inner}</main></noscript>`;
@@ -264,6 +338,12 @@ export async function writeStaticPages(outDir:string,options:ResolvedOptions):Pr
     await fs.writeFile(path.join(outDir,`${name}.html`),page(shell,{title:entry.title,description:entry.description,url:options.siteUrl+`/${name}`,type:'website',image:icon(options.siteUrl)},noscript));
   }
   await writeApiPage(outDir,shell,pages,options);
+}
+
+async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deputy[],period:Period):Promise<void>{
+  const dir=path.join(outDir,'embed','estado');
+  await fs.mkdir(dir,{recursive:true});
+  for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
 }
 
 export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[]):Promise<void>{
@@ -287,6 +367,7 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
     await fs.mkdir(path.join(outDir,'estado'),{recursive:true});
     await fs.writeFile(path.join(outDir,'estado',`${uf}.html`),renderState(shell,uf,deputies,period,options.siteUrl));
   }
+  await writeEmbedPages(outDir,publicationId,deputies,period);
   if(votes.length){
     await fs.writeFile(path.join(outDir,'votacoes.html'),renderVotesIndex(shell,votes,options.siteUrl));
     await fs.mkdir(path.join(outDir,'votacao'),{recursive:true});

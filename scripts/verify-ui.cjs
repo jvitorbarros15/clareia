@@ -2804,9 +2804,9 @@ check('year selector with four years', async () => {
   {
     const page = await at(1440, { before, search: `deputado/${gapId}-${gapSlug}?ano=${gapYear}` });
     await page.waitForSelector('#detail[open]');
-    const dialogText = clean(await page.locator('#detail').innerText());
-    assert.ok(dialogText.includes(`Sem dados em ${gapYear}`), `gap-year dialog title: ${dialogText}`);
-    assert.ok(!dialogText.includes('não encontrado'), 'gap-year dialog does not say não encontrado');
+    const title = `${gapPerson.name}: sem dados em ${gapYear}`;
+    assert.equal(await text(page.locator('#detail-title')), title);
+    assert.equal(await page.title(), `${title} — Clareia`);
     for (const y of years.filter(y => y !== gapYear)) {
       const link = page.locator('#detail a', { hasText: `Ver em ${y}` });
       assert.equal(await link.count(), 1, `link "Ver em ${y}" present`);
@@ -2816,6 +2816,23 @@ check('year selector with four years', async () => {
       else assert.equal(url.searchParams.get('ano'), String(y), `link for ${y} has ano=${y}`);
     }
     assert.deepEqual(page.errors, [], 'gap-year dialog errors');
+    await page.close();
+  }
+
+  {
+    const profile = `deputado/${gapId}-${gapSlug}`;
+    const page = await at(1440, { search: profile, before: async page => {
+      await before(page);
+      await page.route(`${base}/${real.base}/index.json`, async route => {
+        const response = await route.fetch(), json = await response.json();
+        json.withoutData = [...(json.withoutData || []), gapId];
+        await route.fulfill({ response, json });
+      });
+    } });
+    await page.waitForURL(url => url.pathname === `/${profile}` && url.searchParams.get('ano') === String(def - 1));
+    await page.waitForSelector('#detail[open] .profile-head');
+    assert.equal(await page.title(), `${gapPerson.name} — Clareia`);
+    assert.deepEqual(page.errors, [], 'bare deputy profile errors');
     await page.close();
   }
 
@@ -3136,6 +3153,30 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
     await page.goto(`${base}/senador/${firstNamed.senatorId}-${slug}${yearParam ? `?${yearParam}` : ''}`);
     await page.waitForSelector('#detail[open] .senator-months');
     assert.ok(await page.locator('#detail .senator-month-row').count() > 0, 'direct senator route shows exercise months without deputy suppliers');
+
+    const defaultYear = Number(defYear), latest = defaultYear - 1;
+    const barePath = `/senador/${firstNamed.senatorId}-${slug}`;
+    const years = [defaultYear, latest - 1, latest];
+    await page.route(`${base}${barePath}`, async route => {
+      const response = await route.fetch({ url: `${base}/` });
+      await route.fulfill({ response });
+    });
+    await page.route('**/senadores/index.json', route => route.fulfill({ json: {
+      schema: 'clareia.senators-index.v1', years: years.map(year => ({ year, file: `${year}.json` })),
+    } }));
+    for (const year of years) {
+      await page.route(`**/senadores/${year}.json`, route => route.fulfill({ json: {
+        schema: 'clareia.senators-year.v1', publicationId: 'profile-year-fixture', year, collectedAt: null,
+        totalCents: firstNamed.totalCents, records: firstNamed.records,
+        senators: year === defaultYear ? [] : [{ ...firstNamed, year }],
+      } }));
+    }
+    await page.goto(`${base}${barePath}`);
+    await page.waitForSelector('#detail[open] .profile-head');
+    assert.equal(await page.title(), `${firstNamed.name.trim()} — Clareia`);
+    assert.equal(new URL(page.url()).searchParams.get('ano'), String(latest));
+    assert.equal(await text(page.locator('#detail .profile-head h3')), firstNamed.name.trim());
+    assert.match(await text(page.locator('#detail .profile-head')), new RegExp(`CEAPS ${latest}`));
     assert.deepEqual(pageErrors, [], 'no uncaught JS errors on direct senator route');
   } finally {
     await page.close();
