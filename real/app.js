@@ -514,16 +514,18 @@
         ? `<button type="button" class="value-button" data-action="senator-profile" data-senator-id="${s.senatorId}" aria-label="${escape(name)}: ${money(val)}. Como chegamos nisso?">${compact(val)}</button>`
         : `<span class="value-button">${compact(val)}</span>`;
       const link = named ? `<a class="editorial-proof" href="${escape(withYear(senatorPath(s)))}" data-action="senator-profile" data-senator-id="${s.senatorId}">Como chegamos nisso? →</a>` : '';
-      let spent = 0n, ceiling = 0n;
+      let spent = 0n, ceiling = 0n, ceilingMonths = 0;
       for (const entry of s.ceiling) {
         if (entry.monthsWithCeiling <= 0 || entry.ceilingCents <= 0) continue;
         spent += BigInt(entry.spentCents);
         ceiling += BigInt(entry.ceilingCents);
+        ceilingMonths += entry.monthsWithCeiling;
       }
       let pill = '';
       if (ceiling > 0n) {
         const pct = senatorCeilingPct(spent, ceiling);
-        pill = `<span class="ceiling-pill" title="Teto do assento (titular e suplentes somados)" aria-label="${escape(name)}: ${pct} do teto do assento (titular e suplentes somados)">${pct} do teto</span>`;
+        const monthsLabel = `${ceilingMonths} ${monthsWord(ceilingMonths)} com teto`;
+        pill = `<span class="ceiling-pill" role="img" title="Teto do assento, ${monthsLabel} (titular e suplentes somados)" aria-label="${escape(name)}: ${pct} do teto do assento, ${monthsLabel} (titular e suplentes somados)">${pct} do teto</span>`;
       }
       const proof = link || pill ? `<div class="card-proofs">${link}${pill}</div>` : '';
       return `<article class="rank-card editorial-card${named ? '' : ' is-unlinked'}" data-person="sen-${s.senatorId}">${portrait}<div class="card-info"><h3 class="person-name">${escape(name)}</h3><p class="editorial-person-context">${escape(ctx)}</p>${amountEl}<p class="card-caption">${cap}</p>${proof}</div></article>`;
