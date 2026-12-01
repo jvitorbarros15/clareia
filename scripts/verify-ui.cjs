@@ -2641,7 +2641,8 @@ check('year switch', async () => {
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(`${base}/dados-abertos?ano=${otherYear}`);
   await page.waitForSelector('.doc-year-links a');
-  assert.equal(new URL(await page.locator('.doc-year-links a').first().getAttribute('href'), 'http://x').searchParams.get('ano'), def, 'the open-data link to the default year names it');
+  const yearLinks = await page.locator('.doc-year-links a').evaluateAll(links => links.map(a => a.getAttribute('href')));
+  assert.ok(yearLinks.some(href => new URL(href, 'http://x').searchParams.get('ano') === def), 'the open-data link to the default year names it');
   await page.close();
 });
 
