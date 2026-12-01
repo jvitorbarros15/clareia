@@ -10,6 +10,7 @@ export type PollEnv = {
   ASSETS: {fetch(request: Request): Promise<Response>};
   POLLS?: PollDatabase;
   POLL_RATE_LIMIT?: {limit(input: {key: string}): Promise<{success: boolean}>};
+  POLL_VOTE_RATE_LIMIT?: {limit(input: {key: string}): Promise<{success: boolean}>};
   POLL_RATE_SECRET?: string;
   TURNSTILE_SECRET?: string;
 };
@@ -20,6 +21,8 @@ const TOKEN = /^[0-9a-f]{64}$/;
 const RESULT = `SELECT r.choice, t.yes, t.no, t.revision
   FROM poll_receipts r JOIN poll_totals t USING (vote_id)
   WHERE r.vote_id = ? AND r.token_hash = ?`;
+const TURNSTILE_HOSTS = ['clareia.org', 'www.clareia.org', 'clareia.clareia.workers.dev'];
+const TURNSTILE_DUMMY_SECRETS = ['1', '2', '3'].map(n => `${n}x0000000000000000000000000000000AA`);
 const encode = (value: string) => new TextEncoder().encode(value);
 const hex = (value: ArrayBuffer) => Array.from(new Uint8Array(value), n => n.toString(16).padStart(2,'0')).join('');
 const json = (body: object, status = 200, headers: Record<string, string> = {}) =>
@@ -56,7 +59,11 @@ async function passesTurnstile(secret: string, response: string, ip: string): Pr
     method: 'POST',
     body: new URLSearchParams({secret, response, remoteip: ip}),
   });
-  return check.ok && (await check.json() as {success?: boolean}).success === true;
+  if (!check.ok) return false;
+  const answer = await check.json() as {success?: boolean; hostname?: string; action?: string};
+  if (answer.success !== true) return false;
+  if (TURNSTILE_DUMMY_SECRETS.includes(secret)) return true;
+  return answer.action === 'poll' && typeof answer.hostname === 'string' && TURNSTILE_HOSTS.includes(answer.hostname);
 }
 
 export async function servePoll(request: Request, env: PollEnv): Promise<Response> {
@@ -65,7 +72,8 @@ export async function servePoll(request: Request, env: PollEnv): Promise<Respons
   if (!ID.test(id) || ['.', '..', 'index'].includes(id.toLowerCase())) return json({error: 'not_found'}, 404);
   if (request.method !== 'GET' && request.method !== 'POST') return json({error: 'method'}, 405, {Allow: 'GET, POST'});
   const {POLLS: db, POLL_RATE_LIMIT: limiter, POLL_RATE_SECRET: secret, TURNSTILE_SECRET: turnstileSecret} = env;
-  if (!db || !limiter || !secret || !turnstileSecret) {
+  const voteLimiter = env.POLL_VOTE_RATE_LIMIT;
+  if (!db || !limiter || !secret || !turnstileSecret || (request.method === 'POST' && !voteLimiter)) {
     return request.method === 'GET'
       ? new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
       : json({error: 'unavailable'}, 503);
@@ -85,7 +93,9 @@ export async function servePoll(request: Request, env: PollEnv): Promise<Respons
     if (!await isPublished(request, env.ASSETS, id)) return json({error: 'not_found'}, 404);
     if (!token) return json({choice: null});
     if (!ip) return json({error: 'unavailable'}, 503);
-    if (!(await limiter.limit({key: await rateKey(secret, ip)})).success) {
+    const key = await rateKey(secret, ip);
+    if (!(await limiter.limit({key})).success ||
+        (request.method === 'POST' && !(await voteLimiter!.limit({key})).success)) {
       return json({error: 'rate_limit'}, 429, {'Retry-After': '60'});
     }
     if (request.method === 'POST' && !await passesTurnstile(turnstileSecret, turnstile!, ip)) return json({error: 'turnstile'}, 403);

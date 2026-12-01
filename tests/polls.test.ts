@@ -16,7 +16,7 @@ const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 // The only global fetch the Worker makes is the Turnstile check; "human" is the one token it accepts here.
 const siteverify = mock.method(globalThis, 'fetch', async (url: string | URL | Request, init?: RequestInit) => {
   assert.equal(url, SITEVERIFY);
-  return Response.json({success: (init!.body as URLSearchParams).get('response') === 'human'});
+  return Response.json({success: (init!.body as URLSearchParams).get('response') === 'human', hostname: 'clareia.org', action: 'poll'});
 });
 const assets = {fetch: async (request: Request) => {
   const {pathname} = new URL(request.url);
@@ -38,7 +38,9 @@ function setup(beforeUpgrade?: (sqlite: DatabaseSync) => void) {
     return {bind: (...values: string[]) => prepare(query, values), run, first: async <T>() => (run()[0] as T) ?? null};
   }
   const gotKeys: string[] = [];
+  const voteKeys: string[] = [];
   let limited = false;
+  let voteLimit: number | Error = Infinity;
   const env: PollEnv = {
     ASSETS: assets,
     POLLS: {prepare, batch: async <T>(statements: {first<T>(): Promise<T | null>}[]) => {
@@ -56,10 +58,15 @@ function setup(beforeUpgrade?: (sqlite: DatabaseSync) => void) {
       gotKeys.push(key);
       return {success: !limited};
     }},
+    POLL_VOTE_RATE_LIMIT: {limit: async ({key}) => {
+      voteKeys.push(key);
+      if (voteLimit instanceof Error) throw voteLimit;
+      return {success: voteKeys.length <= voteLimit};
+    }},
     POLL_RATE_SECRET: 'local-test-secret',
     TURNSTILE_SECRET: 'turnstile-test-secret',
   };
-  return {sqlite, env, gotKeys, limit: () => {limited = true;}};
+  return {sqlite, env, gotKeys, voteKeys, limit: () => {limited = true;}, limitVotes: (limit: number | Error) => {voteLimit = limit;}};
 }
 
 function request(id = 'v1', token?: string, choice?: string, site = origin) {
@@ -95,10 +102,11 @@ test('only published polls accept same-origin valid ballots and write no raw tok
 });
 
 test('concurrent retries count once and changes move the vote between sides in the same poll', async t => {
-  const {env, sqlite} = setup();
+  const {env, sqlite, voteKeys} = setup();
   t.after(() => sqlite.close());
   const requests = Array.from({length: 8}, () => worker.fetch(request('v1', tokenA, 'yes'), env));
   for (const response of await Promise.all(requests)) assert.deepEqual(await response.json(), {choice:'yes', yes:1, no:0, revision:1});
+  assert.equal(voteKeys.length, 8);
   const switches = Array.from({length: 8}, () => worker.fetch(request('v1', tokenA, 'no'), env));
   for (const response of await Promise.all(switches)) assert.deepEqual(await response.json(), {choice:'no', yes:0, no:1, revision:2});
   assert.deepEqual(await (await worker.fetch(request('v1'), env)).json(), {choice:null});
@@ -121,7 +129,7 @@ test('the change migration preserves votes recorded with the original schema', a
 });
 
 test('rate-limited changes leave the previous vote and tally untouched', async t => {
-  const {env, sqlite, limit} = setup();
+  const {env, sqlite, limit, voteKeys} = setup();
   t.after(() => sqlite.close());
   assert.equal((await worker.fetch(request('v1', tokenA, 'yes'), env)).status, 200);
   limit();
@@ -130,7 +138,53 @@ test('rate-limited changes leave the previous vote and tally untouched', async t
   assert.equal(blocked.headers.get('Retry-After'), '60');
   assert.equal((await worker.fetch(request('v1', tokenA), env)).status, 429, 'a read with a token is limited too');
   assert.equal((await worker.fetch(request('v1'), env)).status, 200);
+  assert.equal(voteKeys.length, 1);
   assert.deepEqual({...sqlite.prepare('SELECT yes, no, revision FROM poll_totals').get()}, {yes:1, no:0, revision:1});
+});
+
+test('the vote limiter caps POST attempts while a GET still reaches the existing limiter', async t => {
+  const {env, sqlite, gotKeys, voteKeys, limitVotes} = setup();
+  t.after(() => sqlite.close());
+  t.mock.timers.enable({apis: ['Date']});
+  limitVotes(4);
+  for (const token of [tokenA, tokenB, 'c'.repeat(64), 'd'.repeat(64)]) {
+    assert.equal((await worker.fetch(request('v1', token, 'yes'), env)).status, 200);
+  }
+  const checks = siteverify.mock.callCount();
+  const blocked = await worker.fetch(request('v1', 'e'.repeat(64), 'yes'), env);
+  assert.equal(blocked.status, 429);
+  assert.deepEqual(await blocked.json(), {error: 'rate_limit'});
+  assert.equal(blocked.headers.get('Retry-After'), '60');
+  assert.equal(siteverify.mock.callCount(), checks);
+  assert.equal((await worker.fetch(request('v1', tokenA), env)).status, 200);
+  assert.equal(gotKeys.length, 6);
+  assert.deepEqual(voteKeys, gotKeys.slice(0, 5));
+  for (const key of voteKeys) assert.match(key, /^[0-9a-f]{64}$/);
+});
+
+test('a vote limiter failure returns 503 before siteverify', async t => {
+  const {env, sqlite, gotKeys, voteKeys, limitVotes} = setup();
+  t.after(() => sqlite.close());
+  t.mock.method(console, 'error', () => {});
+  limitVotes(new Error('vote limiter is down'));
+  const checks = siteverify.mock.callCount();
+  const response = await worker.fetch(request('v1', tokenA, 'yes'), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {error: 'unavailable'});
+  assert.equal(siteverify.mock.callCount(), checks);
+  assert.equal(gotKeys.length, 1);
+  assert.deepEqual(voteKeys, gotKeys);
+});
+
+test('only POST requires the vote limiter binding', async t => {
+  const {env, sqlite, gotKeys} = setup();
+  t.after(() => sqlite.close());
+  delete env.POLL_VOTE_RATE_LIMIT;
+  const response = await worker.fetch(request('v1', tokenA, 'yes'), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {error: 'unavailable'});
+  assert.equal((await worker.fetch(request('v1', tokenA), env)).status, 200);
+  assert.equal(gotKeys.length, 1);
 });
 
 test('the rate limit counts an IPv6 /64 as one visitor and an IPv4 address by itself', async t => {
@@ -176,7 +230,7 @@ test('a database failure answers 503 and logs the reason', async t => {
 });
 
 test('a ballot needs a Turnstile token that Cloudflare confirms', async t => {
-  const {env, sqlite} = setup();
+  const {env, sqlite, voteKeys} = setup();
   t.after(() => sqlite.close());
   const checks = siteverify.mock.callCount();
   const missing = request('v1', tokenA, 'yes');
@@ -187,6 +241,7 @@ test('a ballot needs a Turnstile token that Cloudflare confirms', async t => {
   invalid.headers.set('X-Turnstile-Token', 'robot');
   assert.equal((await worker.fetch(invalid, env)).status, 403);
   assert.equal(siteverify.mock.callCount(), checks + 1);
+  assert.equal(voteKeys.length, 1);
   assert.equal(sqlite.prepare('SELECT * FROM poll_receipts').all().length, 0);
 
   assert.equal((await worker.fetch(request('v1', tokenA, 'yes'), env)).status, 200);
@@ -196,6 +251,39 @@ test('a ballot needs a Turnstile token that Cloudflare confirms', async t => {
   assert.equal((await worker.fetch(request('v1', tokenA), env)).status, 200);
   assert.equal(siteverify.mock.callCount(), checks + 2, 'reads need no Turnstile token');
   assert.equal((await worker.fetch(request('v1', tokenA, 'yes'), {...env, TURNSTILE_SECRET: undefined})).status, 503);
+});
+
+test('Turnstile must confirm both an allowed hostname and the poll action', async t => {
+  const {env, sqlite} = setup();
+  t.after(() => sqlite.close());
+  for (const answer of [
+    {hostname: 'example.com', action: 'poll'},
+    {hostname: 'clareia.org', action: 'test'},
+    {action: 'poll'},
+    {hostname: 'clareia.org'},
+  ]) {
+    siteverify.mock.mockImplementationOnce(async () => Response.json({success: true, ...answer}));
+    const response = await worker.fetch(request('v1', tokenA, 'yes'), env);
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), {error: 'turnstile'});
+  }
+  assert.equal(sqlite.prepare('SELECT * FROM poll_receipts').all().length, 0);
+});
+
+test('only an exact public dummy Turnstile secret skips hostname and action checks', async t => {
+  const {env, sqlite} = setup();
+  t.after(() => sqlite.close());
+  const answer = {success: true, hostname: 'example.com', action: 'test'};
+  siteverify.mock.mockImplementationOnce(async () => Response.json(answer));
+  env.TURNSTILE_SECRET = '1x0000000000000000000000000000000AA';
+  assert.equal((await worker.fetch(request('v1', tokenA, 'yes'), env)).status, 200);
+
+  siteverify.mock.mockImplementationOnce(async () => Response.json(answer));
+  env.TURNSTILE_SECRET = '1x00000000000000000000000000000000000AA';
+  const response = await worker.fetch(request('v1', tokenB, 'yes'), env);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {error: 'turnstile'});
+  assert.equal(sqlite.prepare('SELECT * FROM poll_receipts').all().length, 1);
 });
 
 test('closing a poll deletes its receipts, keeps the totals and takes no new ballots', async t => {
