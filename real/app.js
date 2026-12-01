@@ -774,6 +774,11 @@
     const focusKey = focused?.dataset?.house ? ['house', focused.dataset.house] : focused?.dataset?.metric ? ['metric', focused.dataset.metric] : focused?.dataset?.tab ? ['tab', focused.dataset.tab] : null;
     const before = new Map([...document.querySelectorAll('.rank-card')].map(el => [el.dataset.person, el.getBoundingClientRect()]));
     const isSenado = state.house === 'senado';
+    // Menos ranks only full exercise, so a featured deputy picked under another tab or by a search must still be eligible.
+    if (!isSenado && state.tab === 'menos') {
+      const eligible = ranking('gastos');
+      if (eligible.length && !eligible.some(p => p.id === state.featured)) state.featured = eligible[0].id;
+    }
     syncHouseElements();
     $('#rank-slot').innerHTML = rankingSection();
     const senate = isSenado ? senatorFeature() : null;
