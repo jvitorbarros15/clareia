@@ -27,6 +27,32 @@ export async function serve(request:Request,assets:Assets):Promise<Response>{
   if((request.method==='GET'||request.method==='HEAD')&&APP_ROUTE.test(url.pathname))return withAsset(request,assets,'/');
   return withAsset(request,assets,'/404');
 }
-export default {fetch:(request:Request,env:PollEnv)=>new URL(request.url).pathname.startsWith('/api/enquetes/')
-  ? servePoll(request,env)
-  : serve(request,env.ASSETS)};
+type Visits={writeDataPoint(point:{blobs:string[];indexes:string[];doubles:number[]}):void};
+type Env=PollEnv&{VISITS?:Visits};
+const BOT=/bot|crawl|spider|headless/i;
+const IP_HOST=/^[\d.]+$|^\[/;
+function referrerHost(request:Request,url:URL):string{
+  try{
+    const host=new URL(request.headers.get('referer')??'').hostname;
+    return host===url.hostname||IP_HOST.test(host)?'':host;
+  }catch{return '';}
+}
+export function trackVisit(request:Request,response:Response,env:{VISITS?:Visits}):void{
+  try{
+    const url=new URL(request.url);
+    if(request.method!=='GET'||response.status!==200||url.pathname.startsWith('/api/')||url.pathname.startsWith('/data/'))return;
+    if(!(response.headers.get('content-type')??'').toLowerCase().startsWith('text/html'))return;
+    const cf=(request as Request&{cf?:{country?:string;botManagement?:{verifiedBot?:boolean}}}).cf;
+    const bot=cf?.botManagement?.verifiedBot===true||BOT.test(request.headers.get('user-agent')??'');
+    const utm=Array.from(url.searchParams.get('utm_source')??'').slice(0,40).join('');
+    env.VISITS?.writeDataPoint({
+      blobs:[url.pathname,cf?.country||'XX',referrerHost(request,url),utm,bot?'bot':'human'],
+      indexes:[url.pathname.slice(0,96)],doubles:[1]});
+  }catch{}
+}
+export default {fetch:async(request:Request,env:Env)=>{
+  if(new URL(request.url).pathname.startsWith('/api/enquetes/'))return servePoll(request,env);
+  const response=await serve(request,env.ASSETS);
+  trackVisit(request,response,env);
+  return response;
+}};

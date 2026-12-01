@@ -8,6 +8,7 @@
     { "name": "POLL_RATE_LIMIT", "namespace_id": "242", "simple": { "limit": 20, "period": 60 } },
     { "name": "POLL_VOTE_RATE_LIMIT", "namespace_id": "243", "simple": { "limit": 4, "period": 60 } }
   ],
+  "analytics_engine_datasets": [{ "binding": "VISITS", "dataset": "clareia_visits" }],
   "d1_databases": [
     { "binding": "POLLS", "database_name": "clareia-polls", "database_id": "f012bab1-ae0d-4a05-9587-5ed855a66823" }
   ],
@@ -18,6 +19,6 @@
   "assets": {
     "directory": "./build/site",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/enquetes/*"]
+    "run_worker_first": ["/*", "!/data/*"]
   }
 }
