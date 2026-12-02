@@ -72,7 +72,9 @@ export function deriveTemporalPerson(person:HistoryPerson,report:Pick<HistoryRep
   const issues=[...person.issues];
   if(events.some(e=>e.disposition==='outside-legislature'))issues.push('selected-legislature-date-mismatch');
   // An event dated in the window but filed under another legislature can carry a real change.
-  const foreignInWindow=events.some(e=>e.disposition==='other-legislature'&&e.time!==null&&e.time>=start&&e.time<end);
+  // Except the Câmara's stamp of the current legislature start on other legislatures' name/party records: no situation, no change.
+  const startStamp=(e:NormalizedEvent)=>e.time===legStart&&e.original.situacao===null&&/^Nome no início da legislatura/.test(e.original.descricaoStatus??'');
+  const foreignInWindow=events.some(e=>e.disposition==='other-legislature'&&e.time!==null&&e.time>=start&&e.time<end&&!startStamp(e));
   if(foreignInWindow)issues.push('other-legislature-event-in-window');
   const blocked=foreignInWindow||person.status!=='stable'||events.some(e=>e.disposition==='invalid-date');
   const references=new Set(report.references.states.map(s=>fold(s.nome)));
