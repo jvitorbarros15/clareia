@@ -4,7 +4,7 @@ import path from 'node:path';
 import {strFromU8,unzipSync} from 'fflate';
 
 const sha256=(value:string)=>createHash('sha256').update(value).digest('hex');
-const SKIP=new Set(['.jpg','.jpeg','.png','.woff2']);
+const SKIP=new Set(['.jpg','.jpeg','.png','.webp','.woff2']);
 
 export function validCpf(digits:string):boolean{
   if(!/^\d{11}$/.test(digits)||/^(\d)\1+$/.test(digits))return false;
