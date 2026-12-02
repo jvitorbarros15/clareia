@@ -59,9 +59,17 @@ test('totals in the generated files match the database',()=>setup(async(db,dist,
   assert.equal(csv.split('\r\n').length-1,2);
 }));
 test('the same publication produces identical bytes',()=>setup(async(db,dist,portraits)=>{
+  const {default:encodeJpeg,init:initJpeg}=await import('@jsquash/jpeg/encode.js');
+  await initJpeg(await WebAssembly.compile(await fs.readFile(new URL(import.meta.resolve('@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm')))));
+  const jpeg=Buffer.from(await encodeJpeg({data:new Uint8ClampedArray(24*32*4).fill(255),width:24,height:32,colorSpace:'srgb'}));
+  await fs.writeFile(path.join(portraits,'2.jpg'),jpeg);
   const a=version([record(100,1,0)]);
   await publishDomain(db,'despesas',a);await recordDomainAudit(db,a.id,'passed',report);
-  await buildSite(db,dist,portraits);const first=await tree(dist);
+  const {publicationId}=await buildSite(db,dist,portraits);const first=await tree(dist);
+  const dir=path.join(dist,'data',publicationId,'portraits');
+  assert.deepEqual((await fs.readdir(dir)).sort(),['1.jpg','2-lg.webp','2-sm.webp','2.jpg']);
+  assert.equal(await fs.readFile(path.join(dir,'1.jpg'),'utf8'),'jpg');
+  assert.deepEqual(await fs.readFile(path.join(dir,'2.jpg')),jpeg);
   await buildSite(db,dist,portraits);
   assert.deepEqual(await tree(dist),first);
 }));
