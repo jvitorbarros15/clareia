@@ -105,7 +105,7 @@ function visitFixture(){
 test('Wrangler routes page assets through the Worker and binds the visits dataset',()=>{
   const config=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
   assert.deepEqual(config.analytics_engine_datasets,[{binding:'VISITS',dataset:'clareia_visits'}]);
-  assert.deepEqual(config.assets.run_worker_first,['/*','!/data/*']);
+  assert.deepEqual(config.assets.run_worker_first,['/*']);
 });
 
 test('a successful HTML request records one visit with only the selected fields',async()=>{
