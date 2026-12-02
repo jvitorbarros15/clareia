@@ -114,7 +114,9 @@ export async function auditTemporalHistory(history:HistoryReport,temporal:Tempor
       // Suplente's posse deadline: a convocation only counts as absence when the next event is within 30 days.
       const soon=next!==null&&Date.parse(next+'Z')-Date.parse(previous+'Z')<=30*86400000;
       const decided=latest.some(e=>!convocado(e)&&inOffice(e.original.situacao)!==null),exerciseEvents=decided?latest.filter(e=>!convocado(e)):latest;
-      return {exercise:merge(exerciseEvents.map(e=>({row:e.row,value:convocado(e)&&allowedStates.has('convocado')?(soon?'out-of-office':null):inOffice(e.original.situacao)}))),party:merge(latest.map(e=>({row:e.row,value:e.original.siglaPartido?.trim()||null}))),uf:merge(latest.map(e=>({row:e.row,value:allowedUfs.has(e.original.siglaUf??'')?e.original.siglaUf:null})))};
+      const stamp=(e:typeof latest[number])=>e.time===legStart&&e.original.situacao===null&&!!e.original.descricaoStatus?.startsWith('Nome no início da legislatura');
+      const prePosse=previous===legStart&&latest.every(stamp)&&usable.some(e=>e.time!>legStart&&e.time!<dayAfter(leg.dataInicio)+'T00:00:00'&&!!e.original.situacao);
+      return {exercise:prePosse?{status:'known',value:'out-of-office',rows:ordered(latest.map(e=>e.row))}:merge(exerciseEvents.map(e=>({row:e.row,value:convocado(e)&&allowedStates.has('convocado')?(soon?'out-of-office':null):inOffice(e.original.situacao)}))),party:merge(latest.map(e=>({row:e.row,value:e.original.siglaPartido?.trim()||null}))),uf:merge(latest.map(e=>({row:e.row,value:allowedUfs.has(e.original.siglaUf??'')?e.original.siglaUf:null})))};
     };
     const boundaries=[...new Set([windowStart,windowEnd,...usable.map(e=>e.time!).filter(t=>t>windowStart&&t<windowEnd)])].sort();
     const expectedIntervals=boundaries.slice(0,-1).map((start,i)=>({start,end:boundaries[i+1],...stateAt(start)}));

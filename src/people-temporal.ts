@@ -87,7 +87,9 @@ export function deriveTemporalPerson(person:HistoryPerson,report:Pick<HistoryRep
     const preceding=[...groups.keys()].filter(t=>t<=since).sort().at(-1);
     const reason=blocked?'history-not-eligible-for-derivation':'no-prior-history-event';
     const state=blocked||!preceding?{exercise:unknown(reason),party:unknown(reason),uf:unknown(reason)}:stateFor(groups.get(preceding)!,references,[...groups.keys()].sort().find(t=>t>preceding)??null);
-    intervals.push({start:since,end:until,...state});
+    // Before the posse on the legislature's first day the mandate is not exercised yet; only the Câmara's state-less start stamp sits there.
+    const prePosse=!blocked&&preceding===legStart&&groups.get(preceding)!.every(startStamp)&&usable.some(e=>e.time!>legStart&&e.time!<midnight(nextDay(legStart.slice(0,10)))&&!!e.original.situacao);
+    intervals.push({start:since,end:until,...state,...prePosse?{exercise:{status:'known' as const,value:'out-of-office' as const,rows:unique(groups.get(preceding)!.map(e=>e.row)),reasons:[]}}:{}});
   }
   const months:MonthlyCoverage[]=[];
   for(let year=Number(scope.start.slice(0,4));year<=Number(scope.end.slice(0,4));year++)for(let month=1;month<=12;month++){

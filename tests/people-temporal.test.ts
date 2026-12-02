@@ -116,3 +116,17 @@ test('another legislature record stamped at the selected legislature start with 
   const otherText=deriveTemporalPerson(person([event(),{...stamp,descricaoStatus:'Alteração de partido'}]),ctx);
   assert.ok(otherText.issues.includes('other-legislature-event-in-window'));
 });
+test('the hours before a posse on the legislature start day count as out of office, so February is partial',()=>{
+  const ctx={...context,scope:{...context.scope,start:'2023-02-01',end:'2023-12-31'}};
+  const stamp=event({dataHora:'2023-02-01T00:00',situacao:null,condicaoEleitoral:null,descricaoStatus:'Nome no início da legislatura / Partido no início da legislatura'});
+  const sameDay=deriveTemporalPerson(person([stamp,event({dataHora:'2023-02-01T12:05'})]),ctx);
+  assert.equal(sameDay.months.find(m=>m.month===2)!.exercise,'partial');assert.equal(sameDay.months.find(m=>m.month===3)!.exercise,'full');
+  assert.equal(sameDay.intervals[0].exercise.value,'out-of-office');assert.equal(sameDay.intervals[0].party.value,'PL');
+  const later=deriveTemporalPerson(person([stamp,event({dataHora:'2023-02-10T12:05'})]),ctx);
+  assert.equal(later.months.find(m=>m.month===2)!.exercise,'unknown');
+  assert.deepEqual(sameDay.intervals[0].exercise.reasons,[]);
+  const situated=deriveTemporalPerson(person([{...stamp,situacao:'Exercício'},event({dataHora:'2023-02-01T12:05'})]),ctx);
+  assert.equal(situated.intervals[0].exercise.value,'in-office');assert.equal(situated.months.find(m=>m.month===2)!.exercise,'full');
+  const otherText=deriveTemporalPerson(person([{...stamp,descricaoStatus:'Alteração de nome'},event({dataHora:'2023-02-01T12:05'})]),ctx);
+  assert.equal(otherText.months.find(m=>m.month===2)!.exercise,'unknown');
+});
