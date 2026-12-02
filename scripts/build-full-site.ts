@@ -65,7 +65,7 @@ const versions=years.map(year=>{
   const {historyRun,legacyRun}=coverageOf(config,year),source=sources.get(`${historyRun}|${legacyRun}`)!;
   const lots=lotsOf.get(year)!,expenses=buildExpenseVersion(lots,source.history,now);
   assertYearVersion(year,expenses,source.coverage!,lots[0].input.proposal);
-  return {year,lots,expenses};
+  return {year,lots,expenses,coverageId:source.coverage!.id};
 });
 const patrimony=patrimonyInput?buildPatrimonyPublication(patrimonyInput.report,patrimonyInput.audit,versions.flatMap(v=>v.expenses.scope.ids)):null;
 // The default year is published last so the active pointer ends on it; every other year is still named explicitly to the build.
@@ -112,7 +112,7 @@ try{
   if(amendmentsVersion)expected.push(['emendas',amendmentsVersion.id]);
   if(senatorsVersion)expected.push(['senadores',senatorsVersion.id]);
   for(const [domain,id] of expected)if((await activePublication(db,domain))?.id!==id)throw new Error(`Versão de ${domain} não ficou ativa`);
-const {years:yearResults,...built}=await buildSite(db,out,portraits,siteOptions,{defaultYear:config.defaultYear,years:versions.map(v=>({year:v.year,publicationId:v.expenses.id,ceiling:ceilingOf.get(v.year)!})),social,patrimony:patrimonyInput,...amendmentsVersion?{amendments:{publicationId:amendmentsVersion.id}}:{},...senatorsVersion?{senators:{publicationId:senatorsVersion.id}}:{}}),allIds=[...new Set(versions.flatMap(v=>v.expenses.scope.ids))],have=await Promise.all(allIds.map(id=>fs.access(path.join(portraits,`${id}.jpg`)).then(()=>true,()=>false))),noPortrait=have.filter(h=>!h).length;
+const {years:yearResults,...built}=await buildSite(db,out,portraits,siteOptions,{defaultYear:config.defaultYear,years:versions.map(v=>({year:v.year,publicationId:v.expenses.id,ceiling:ceilingOf.get(v.year)!,coverageId:v.coverageId})),social,patrimony:patrimonyInput,...amendmentsVersion?{amendments:{publicationId:amendmentsVersion.id}}:{},...senatorsVersion?{senators:{publicationId:senatorsVersion.id}}:{}}),allIds=[...new Set(versions.flatMap(v=>v.expenses.scope.ids))],have=await Promise.all(allIds.map(id=>fs.access(path.join(portraits,`${id}.jpg`)).then(()=>true,()=>false))),noPortrait=have.filter(h=>!h).length;
   const {review,partyReview,names}=yearResults.find(r=>r.year===config.defaultYear)!;
   await writeReview(built.publicationId,review,names,partyReview);await writeSignReview(built.publicationId,signReviewItems(expenses.records,expenses.people));
   // A non-default year's lists carry the year in the file name so they never overwrite the default year's.

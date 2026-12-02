@@ -19,6 +19,7 @@ export function buildSiteCeiling(report:CeilingReport,audit:{status:string;repor
     if(!UFS.has(r.uf)||r.year!==year||!Number.isInteger(r.month)||r.month<1||r.month>12||!Number.isSafeInteger(r.ceilingCents)||r.ceilingCents<=0)throw new Error('Linha do limite da cota inválida');
     if(year!==2026&&(r.act!==first.act||r.effectiveFrom!==first.effectiveFrom||r.actUrl!==first.actUrl||r.annexUrl!==first.annexUrl))throw new Error('Limite da cota com atos diferentes');
     if(year===2026&&r.month===2)throw new Error('Fevereiro de 2026 não tem teto confirmado');
+    if(year===2023&&r.month===1)throw new Error('Janeiro de 2023 é da legislatura anterior e não tem teto neste anexo');
     const months=byUf[r.uf]??=new Array(12).fill(0);
     if(months[r.month-1])throw new Error('Linha do limite da cota repetida');
     months[r.month-1]=r.ceilingCents;
@@ -27,7 +28,7 @@ export function buildSiteCeiling(report:CeilingReport,audit:{status:string;repor
     entry.months.add(r.month);
     sourceMap.set(key,entry);
   }
-  const allowedMissing=year===2026?new Set([2]):new Set<number>();
+  const allowedMissing=year===2026?new Set([2]):year===2023?new Set([1]):new Set<number>();
   if(Object.keys(byUf).length!==UFS.size||Object.values(byUf).some(m=>m.some((c,i)=>!c&&!allowedMissing.has(i+1))))throw new Error('Limite da cota incompleto');
   const sortedByUf=Object.fromEntries(Object.keys(byUf).sort().map(uf=>[uf,byUf[uf]]));
   if(year!==2026){

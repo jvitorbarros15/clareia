@@ -15,7 +15,8 @@ export const CEILING_ACT='Ato da Mesa nº 270/2023, Anexo I (Anexo Único do Ato
 export const CEILING_EFFECTIVE_FROM='2023-02-01';
 export const PORTAL_2026_ACT='Portal da Câmara dos Deputados (gastos parlamentares)';
 // Ato da Mesa nº 244/2026 enters into force on 2026-02-20; months before it still use the 2023 annex, and March–December 2026 use the portal table.
-export const CEILING_YEARS=[2024,2025,2026];
+// 2023 starts in February: the Anexo of Ato da Mesa nº 270/2023 is in force from 2023-02-01 and legislature 57 starts that day.
+export const CEILING_YEARS=[2023,2024,2025,2026];
 
 const dom=(bytes:Uint8Array):any=>{try{return parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw Error('HTML do ato inválido');}};
 function nodes(root:any):any[]{
@@ -67,10 +68,12 @@ export function ceilingReport(year:number,derived:{annex:[string,number][]},sour
       for(let month=3;month<=12;month++)rows.push({uf,year,month,ceilingCents:portalCents,act:PORTAL_2026_ACT,effectiveFrom:PORTAL_2026_CAPTURED_AT,annexUrl:PORTAL_2026_URL,actUrl:PORTAL_2026_URL});
     }
   }else{
-    for(const [uf,ceilingCents] of derived.annex)for(let month=1;month<=12;month++)rows.push({uf,year,month,ceilingCents,act:CEILING_ACT,effectiveFrom:CEILING_EFFECTIVE_FROM,annexUrl:CEILING_SOURCES.consolidated,actUrl:CEILING_SOURCES.original});
+    for(const [uf,ceilingCents] of derived.annex)for(let month=year===2023?2:1;month<=12;month++)rows.push({uf,year,month,ceilingCents,act:CEILING_ACT,effectiveFrom:CEILING_EFFECTIVE_FROM,annexUrl:CEILING_SOURCES.consolidated,actUrl:CEILING_SOURCES.original});
   }
   const notes=year===2026
     ?['Limite mensal base em 2026: janeiro pelo Anexo Único do Ato da Mesa nº 270/2023, fevereiro sem teto confirmado e março a dezembro conforme a página da Câmara (gastos parlamentares); não inclui adicionais de cargo, trechos aéreos do art. 1º §3º, Mercosul nem a proporcionalidade do art. 11.']
+    :year===2023
+    ?['Limite mensal base de fevereiro a dezembro de 2023 pelo Anexo Único do Ato da Mesa nº 270/2023, em vigor em 1º/2/2023; janeiro de 2023 é da legislatura anterior e fica fora. Não inclui adicionais de cargo, trechos aéreos do art. 1º §3º, Mercosul nem a proporcionalidade do art. 11.']
     :['Limite mensal base do Anexo Único; não inclui adicionais de cargo, trechos aéreos do art. 1º §3º, Mercosul nem a proporcionalidade do art. 11.'];
   return {schema:'clareia.cota-ceiling.v1',year,unit:'monthly-ceiling-per-uf-cents',generatedAt,sources,rows,metrics:{ufs:derived.annex.length,rows:rows.length},publicationEligible:false,notes};
 }
