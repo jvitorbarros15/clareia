@@ -528,6 +528,7 @@ test('the home hero and footer follow Senado data and restore the Câmara highli
   assert.match(feature.innerHTML,/foi o total de despesas de Átila Lins na CEAPS em Jan–Jan 2025\./);
   assert.match(feature.innerHTML,/href="\/senador\/475-atila-lins" data-action="senator-profile" data-senator-id="475">Como chegamos nisso\? →/);
   assert.match(portrait.innerHTML,/src="\/senadores\/portraits\/475.jpg"/);
+  assert.match(portrait.innerHTML,/<picture><source type="image\/webp" srcset="\/senadores\/portraits\/475-lg.webp">/);
   assert.deepEqual([...feature.innerHTML.matchAll(/data-action="feature" data-id="(\d+)"/g)].map(m=>m[1]),['475','5899','800']);
   assert.match(footer.innerHTML,/<span>Versão Jan–Jan 2025<\/span><p>Dados oficiais do Senado Federal \(CEAPS\), Jan–Jan 2025<\/p>/);
   assert.doesNotMatch(footer.innerHTML,/Câmara/);
@@ -910,11 +911,15 @@ test('senatorDescription and renderSenator include distinct parties and photo me
 });
 
 test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wires photo and party to JSON and HTML',async()=>{
+  const {default:encodeJpeg,init:initJpeg}=await import('@jsquash/jpeg/encode.js');
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-build-sen-photo-')),portraits=path.join(dir,'portraits'),db=await openDB(true);
   await fs.mkdir(portraits);
-  const validJpeg=Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x0b,0x08,0x01,0x90,0x01,0x2c,0x01,0x01,0x11,0x00,0xff,0xd9]);
+  await initJpeg(await WebAssembly.compile(await fs.readFile(new URL(import.meta.resolve('@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm')))));
+  const validJpeg=Buffer.from(await encodeJpeg({data:new Uint8ClampedArray(300*400*4).fill(255),width:300,height:400,colorSpace:'srgb'}));
   await fs.writeFile(path.join(portraits,'sen-5899.jpg'),validJpeg);
   await fs.writeFile(path.join(portraits,'sen-5917.jpg'),Buffer.from('not-a-jpeg'));
+  const undecodable=Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x0b,0x08,0x01,0x90,0x01,0x2c,0x01,0x01,0x11,0x00,0xff,0xd9]);
+  await fs.writeFile(path.join(portraits,'sen-6000.jpg'),undecodable);
   try{
     const dep=deputyVersion();
     await publishDomain(db,'despesas',dep);
@@ -938,6 +943,7 @@ test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wir
         review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
       },
     ];
+    senRows.push({...senRows[1],senatorId:6000,name:'Outro Senador'});
     const senVer=makeSenatorsVersion(senRows);
     await storeSenatorsVersion(db,senVer);
     await recordDomainAudit(db,senVer.id,'passed',{checkedAt:'2026-11-26T12:00:00.000Z'});
@@ -945,8 +951,10 @@ test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wir
     const dist=path.join(dir,'dist');
     await buildSite(db,dist,portraits,{siteUrl:SITE,sitemap:true,approvedNames:[]},{defaultYear:2025,years:[{year:2025,publicationId:dep.id,ceiling:null}],senators:{publicationId:senVer.id}});
 
-    assert.deepEqual(await fs.readFile(path.join(dist,'senadores','portraits','5899.jpg')),validJpeg);
-    await assert.rejects(fs.access(path.join(dist,'senadores','portraits','5917.jpg')));
+    const publishedPortraits=path.join(dist,'senadores','portraits');
+    assert.deepEqual((await fs.readdir(publishedPortraits)).sort(),['5899-lg.webp','5899-sm.webp','5899.jpg','6000.jpg']);
+    assert.deepEqual(await fs.readFile(path.join(publishedPortraits,'5899.jpg')),validJpeg);
+    assert.deepEqual(await fs.readFile(path.join(publishedPortraits,'6000.jpg')),undecodable);
 
     const yearJson=JSON.parse(await fs.readFile(path.join(dist,'senadores','2025.json'),'utf8')) as {senators:Array<{senatorId:number;photo:string|null}>};
     assert.equal(yearJson.senators.find(s=>s.senatorId===5899)?.photo,'/senadores/portraits/5899.jpg');
@@ -968,6 +976,14 @@ test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wir
     await db.close();
     await fs.rm(dir,{recursive:true,force:true});
   }
+});
+
+test('the deputy hero and profile use large portrait variants',async()=>{
+  const app=bootAppJs({deputyPhoto:'/data/pub1/portraits/1.jpg'});
+  assert.match(app.elements['#app'].innerHTML,/id="hero-portrait"><span class="photo"><picture><source type="image\/webp" srcset="\/data\/pub1\/portraits\/1-lg.webp"/);
+  app.clareia.openRoute({type:'deputado',id:'1',slug:'ana-souza'});
+  await flush();
+  assert.match(app.elements['#detail-body'].innerHTML,/class="profile-head"><span class="avatar"><span class="photo"><picture><source type="image\/webp" srcset="\/data\/pub1\/portraits\/1-lg.webp"/);
 });
 
 test('real/app.js validates senator photo and party, renders photos/placeholder/fallback and shows party per month',async()=>{
@@ -1031,7 +1047,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   await flush();
 
   const rankHtml=app.elements['#rank-slot'].innerHTML;
-  assert.ok(rankHtml.includes('<span class="photo" data-fallback-name="Vanderlan Cardoso"><img src="/senadores/portraits/5899.jpg"'));
+  assert.match(rankHtml,/<span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-sm.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="240" height="320" loading="lazy"><\/picture>/);
   assert.ok(rankHtml.includes('Senador(a) · PSD / MDB · GO'));
   assert.ok(rankHtml.includes('Senador(a) · PE'));
   assert.ok(rankHtml.includes('class="initials" aria-label="Fernando Dueire — sem retrato">FD</span>'));
@@ -1040,7 +1056,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   app.clareia.openRoute({type:'senador',id:'5899',slug:'vanderlan-cardoso'});
   await flush();
   const detailHtml=app.elements['#detail-body'].innerHTML;
-  assert.ok(detailHtml.includes('<span class="photo" data-fallback-name="Vanderlan Cardoso"><img src="/senadores/portraits/5899.jpg"'));
+  assert.match(detailHtml,/<div class="profile-head"><span class="avatar"><span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-lg.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="640" height="853" loading="lazy"><\/picture>/);
   assert.ok(detailHtml.includes('Senador(a) · PSD / MDB · GO'));
   assert.ok(detailHtml.includes('<strong>Janeiro · PSD · GO</strong>'));
   assert.ok(detailHtml.includes('<strong>Julho · MDB · GO</strong>'));
@@ -1052,7 +1068,18 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
     dataset:{fallbackName:'Vanderlan Cardoso'},
     replaceWith(el:{className:string;textContent:string;attrs:Record<string,string>}){replaced.push(el);},
   };
-  app.fireDoc('error',{target:{tagName:'IMG',closest:(sel:string)=>sel==='.photo[data-fallback-name]'?wrap:null}});
+  let removed=false;
+  const picture={querySelectorAll:()=>[{remove(){removed=true;}}]};
+  const img={tagName:'IMG',currentSrc:'https://clareia.org/senadores/portraits/5899-lg.webp',src:'',dataset:{jpegRetry:''},
+    closest:(sel:string)=>sel==='picture'?picture:sel==='.photo[data-fallback-name]'?wrap:null,
+    getAttribute:()=>'/senadores/portraits/5899.jpg'};
+  app.fireDoc('error',{target:img});
+  assert.equal(replaced.length,0);
+  assert.equal(removed,true);
+  assert.equal(img.src,'/senadores/portraits/5899.jpg');
+  assert.equal(img.dataset.jpegRetry,'1');
+  img.currentSrc=img.src;
+  app.fireDoc('error',{target:img});
   assert.equal(replaced.length,1,'senator image error replaces photo wrapper');
   assert.equal(replaced[0].className,'initials');
   assert.equal(replaced[0].textContent,'VC');

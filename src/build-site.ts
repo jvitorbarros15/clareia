@@ -22,6 +22,7 @@ import type {SiteOptions} from './prerender.ts';
 import {readSenatorRows,writeSenatorsSite} from './senado-publication.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {isJpegBytes} from './senado-profiles.ts';
+import {writePortraitVariants} from './portrait-variants.ts';
 import {generateShareImages} from './share-images.ts';
 import type {Renderer} from './share-images.ts';
 import {assertVotesMatchVersion,readBallots,readVotes} from './votes-publication.ts';
@@ -93,6 +94,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   const siteOptions=resolveOptions(options);
   // Everything is built aside: a refusal at any step leaves the previous output in place.
   const outDir=finalDir+'.building';
+  const portraitCache=finalDir+'.portrait-cache';
   const activeNow=await activePublication(db,'despesas');
   if(!activeNow)throw new Error('Nenhuma versão aprovada para publicar');
   const sitePlan:SitePlan=plan??{defaultYear:activeNow.scope.year,years:[{year:activeNow.scope.year,publicationId:activeNow.id,ceiling:null}]};
@@ -193,8 +195,10 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   const active=pubs.get(sitePlan.defaultYear)!,{summary,suppliers:supplierSummary}=built.get(sitePlan.defaultYear)!;
   const searchBills=new Map<number,SearchBill>();
   const searchYears=new Set(sitePlan.years.map(({year})=>year));
+  const deputyJpegs:string[]=[];
   for(const id of allIds){
-    await fs.copyFile(path.join(portraitsDir,`${id}.jpg`),path.join(data,'portraits',`${id}.jpg`)).catch(()=>{});
+    const jpeg=path.join(data,'portraits',`${id}.jpg`);
+    if(await fs.copyFile(path.join(portraitsDir,`${id}.jpg`),jpeg).then(()=>true,()=>false))deputyJpegs.push(jpeg);
     // Loaded by the page only when someone opens the section, and never joined to expenses.
     if(billsVersion||votesVersion){
       const bills=billList.filter(b=>!b.issues.length&&b.authors.some(a=>a.deputyId===id)).map(b=>({id:b.id,type:b.type,number:b.number,year:b.year,summary:redactCpf(b.summary),situation:b.situation,situationAt:b.situationAt,norm:b.norm,proponent:b.authors.find(a=>a.deputyId===id)!.proponent,joint:b.authors.filter(a=>a.proponent).length+b.otherProponents>1})).sort((x,y)=>y.id-x.id);
@@ -258,6 +262,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   // The cache sits beside the output so an unchanged image is copied, not rendered again; the output folder itself is rebuilt every time.
   const share=siteOptions.shareImages?await generateShareImages({outDir,publicationId:STAGING,deputies,period,portraitsDir,pageDir:PAGE,cacheDir:finalDir+'.share-cache',ceilingNote:summary.ceiling?.note,renderer:shareRenderer}):null;
   if(share)console.error(`Imagens de compartilhamento: ${share.rendered} geradas, ${share.reused} reaproveitadas, ${(share.ms/1000).toFixed(1)} s`);
+  await writePortraitVariants(deputyJpegs,portraitCache);
   const publicationId=await dataFolderId(data);
   await fs.rename(data,path.join(outDir,'data',publicationId));
   const prerenderSenators:Senator[]=[];
@@ -265,13 +270,17 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     const senatorPhotoIds=new Set<number>();
     const senatorIds=[...new Set((await readSenatorRows(db,sitePlan.senators.publicationId)).map(r=>r.senatorId))].sort((a,b)=>a-b);
     const senatorPortraitsDir=path.join(outDir,'senadores','portraits');
+    const senatorJpegs:string[]=[];
     for(const id of senatorIds){
       const bytes=await fs.readFile(path.join(portraitsDir,`sen-${id}.jpg`)).catch((err:NodeJS.ErrnoException)=>{if(err.code==='ENOENT')return null;throw err;});
       if(!bytes||!isJpegBytes(bytes))continue;
       await fs.mkdir(senatorPortraitsDir,{recursive:true});
-      await fs.writeFile(path.join(senatorPortraitsDir,`${id}.jpg`),bytes);
+      const jpeg=path.join(senatorPortraitsDir,`${id}.jpg`);
+      await fs.writeFile(jpeg,bytes);
+      senatorJpegs.push(jpeg);
       senatorPhotoIds.add(id);
     }
+    await writePortraitVariants(senatorJpegs,portraitCache);
     await writeSenatorsSite(db,outDir,sitePlan.senators.publicationId,senatorPhotoIds);
     const senatorsIndex=JSON.parse(await fs.readFile(path.join(outDir,'senadores','index.json'),'utf8')) as {years:{year:number;file:string}[]};
     const orderedSenatorYears=[...senatorsIndex.years].sort((a,b)=>(a.year===sitePlan.defaultYear?-1:b.year===sitePlan.defaultYear?1:a.year-b.year));

@@ -2055,9 +2055,21 @@ check('activity lists start at five, grow by five and can be searched', async ()
 });
 
 check('every portrait fills its frame', async () => {
-  const page = await at(1440);
-  assert.equal(await page.locator('.photo.low-res').count(), 0);
-  await page.close();
+  for (const width of [1440, 390]) {
+    const page = await at(width, { reducedMotion: 'reduce' });
+    try {
+      await page.waitForFunction(() => document.querySelector('#hero-portrait img')?.complete ?? true);
+      assert.equal(await page.locator('.photo.low-res').count(), 0);
+      const failures = await page.locator('.photo img').evaluateAll(imgs => imgs.filter(img => img.complete).flatMap(img => {
+        const image = img.getBoundingClientRect(), frame = img.closest('.photo').getBoundingClientRect();
+        const fillsFrame = ['x', 'y', 'width', 'height'].every(key => Math.abs(image[key] - frame[key]) <= 1);
+        return img.naturalWidth > 0 && fillsFrame ? [] : [{ src: img.currentSrc || img.src, naturalWidth: img.naturalWidth, image, frame }];
+      }));
+      assert.deepEqual(failures, [], `portraits at ${width}px`);
+    } finally {
+      await page.close();
+    }
+  }
 });
 
 check('changing the deputy swaps the activity list without blanking the section', async () => {
