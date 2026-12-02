@@ -50,9 +50,14 @@ export function sourceAllowed(url:string):boolean{
     /^[1-9]\d{0,8}$/.test(u.searchParams.get('nuDeputadoId')||'')&&u.searchParams.get('despesa')==='998'&&
     /^(?:[1-9]|1[0-2])\/\d{4}$/.test(u.searchParams.get('dataInicio')||'')&&u.searchParams.get('dataInicio')===u.searchParams.get('dataFim')&&
     ['cnpjFornecedor','nomeFornecedor','nomeHospede','nomePassageiro','numDocumento','sguf'].every(k=>u.searchParams.get(k)==='');
+  const attendance=u.origin==='https://www.camara.leg.br'&&!u.search&&/^\/deputados\/[1-9]\d{0,8}\/presenca-plenario\/20\d{2}$/.test(u.pathname)||
+    u.origin==='https://dadosabertos.camara.leg.br'&&/^\/api\/v2\/deputados\/[1-9]\d{0,8}\/eventos$/.test(u.pathname)&&
+    [...u.searchParams.keys()].sort().join(',')==='dataFim,dataInicio,itens,ordem,ordenarPor,pagina'&&
+    ['dataInicio','dataFim'].every(key=>validDay(u.searchParams.get(key)||''))&&/^[1-9]\d?$/.test(u.searchParams.get('pagina')||'')&&
+    u.searchParams.get('itens')==='100'&&u.searchParams.get('ordem')==='ASC'&&u.searchParams.get('ordenarPor')==='dataHoraInicio';
   return !u.username&&!u.password&&!u.hash&&(
     u.origin==='https://dadosabertos.camara.leg.br'&&/^\/api\/v2\/(?:api-docs|deputados(?:\/\d+(?:\/historico)?)?|legislaturas\/\d+|referencias\/deputados\/codSituacao)$/.test(u.pathname)||
-    u.origin==='https://www.camara.leg.br'&&/^\/cotas\/Ano-\d{4}\.csv\.zip$/.test(u.pathname)&&!u.search||legacy||expenses||portal
+    u.origin==='https://www.camara.leg.br'&&/^\/cotas\/Ano-\d{4}\.csv\.zip$/.test(u.pathname)&&!u.search||legacy||expenses||portal||attendance
   );
 }
 export class PeopleCapture {
