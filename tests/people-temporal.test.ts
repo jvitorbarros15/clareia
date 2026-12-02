@@ -103,3 +103,16 @@ test('a person who blocks for another reason still blocks even with an outside-l
   assert.ok(result.months.every(m=>m.exercise==='unknown'));
   assert.equal(month([event(),event({dataHora:'2025-02-30T12:00'})],3).exercise,'unknown');
 });
+test('another legislature record stamped at the selected legislature start with no situation does not block the person',()=>{
+  const ctx={...context,scope:{...context.scope,start:'2023-02-01',end:'2023-12-31'}};
+  const stamp=event({idLegislatura:56,dataHora:'2023-02-01T00:00',situacao:null,condicaoEleitoral:null,siglaPartido:'PSD',descricaoStatus:'Nome no início da legislatura / Partido no início da legislatura'});
+  const result=deriveTemporalPerson(person([event(),stamp]),ctx);
+  assert.ok(!result.issues.includes('other-legislature-event-in-window'));
+  const july=result.months.find(m=>m.month===7)!;assert.equal(july.exercise,'full');assert.equal(july.party.value,'PL');
+  const withSituation=deriveTemporalPerson(person([event(),{...stamp,situacao:'Exercício'}]),ctx);
+  assert.ok(withSituation.issues.includes('other-legislature-event-in-window'));
+  const later=deriveTemporalPerson(person([event(),{...stamp,dataHora:'2023-03-01T00:00'}]),ctx);
+  assert.ok(later.issues.includes('other-legislature-event-in-window'));
+  const otherText=deriveTemporalPerson(person([event(),{...stamp,descricaoStatus:'Alteração de partido'}]),ctx);
+  assert.ok(otherText.issues.includes('other-legislature-event-in-window'));
+});

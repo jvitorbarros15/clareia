@@ -102,7 +102,7 @@ export async function auditTemporalHistory(history:HistoryReport,temporal:Tempor
       return {row,original,...stamp,disposition};
     });
     if(canonical(normalized)!==canonical(result.events))failures.push({id:person.id,code:'temporal-event-provenance'});
-    const usable=normalized.filter(e=>e.disposition==='usable'),foreignEvent=normalized.some(e=>e.disposition==='other-legislature'&&e.time!==null&&e.time>=windowStart&&e.time<windowEnd),blocked=foreignEvent||state!=='stable'||normalized.some(e=>e.disposition==='invalid-date');
+    const usable=normalized.filter(e=>e.disposition==='usable'),foreignEvent=normalized.some(e=>e.disposition==='other-legislature'&&e.time!==null&&e.time>=windowStart&&e.time<windowEnd&&!(e.time===legStart&&e.original.situacao===null&&e.original.descricaoStatus?.startsWith('Nome no início da legislatura'))),blocked=foreignEvent||state!=='stable'||normalized.some(e=>e.disposition==='invalid-date');
     const expectedIssues=[...new Set([...person.issues,...(normalized.some(e=>e.disposition==='outside-legislature')?['selected-legislature-date-mismatch']:[]),...(foreignEvent?['other-legislature-event-in-window']:[])])].sort();
     if(canonical(expectedIssues)!==canonical(result.issues))failures.push({id:person.id,code:'person-issues'});
     const stateAt=(time:string):State=>{
