@@ -12,9 +12,9 @@ test('asset headers deny framing in the single global block',async()=>{
   assert.match(blocks![0],/frame-ancestors 'none'/);
   assert.doesNotMatch(headers,/frame-ancestors\s+\*|X-Frame-Options:\s*ALLOWALL/i);
 });
-test('the worker runs first for every path except published data, so embed and the poll API reach it',async()=>{
+test('the worker runs first for every path, so embed, the poll API and missing data files reach it',async()=>{
   const config=JSON.parse(await fs.readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
-  assert.deepEqual(config.assets.run_worker_first,['/*','!/data/*']);
+  assert.deepEqual(config.assets.run_worker_first,['/*']);
 });
 
 test('noindex goes inside the single /* block',()=>{
