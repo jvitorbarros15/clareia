@@ -534,6 +534,30 @@ test('an extra year whose version is withheld is refused even with a passed audi
   await db.query('INSERT INTO withheld_publications VALUES($1,$2)',[b.id,'test']);
   await assert.rejects(buildSite(db,dist,portraits,{approvedNames:[]},{defaultYear:2025,years:[{year:2025,publicationId:a.id,ceiling:null},{year:2026,publicationId:b.id,ceiling:null}]}),/não encontrada/);
 }));
+test('a non-default year takes exercise, UF and party from the coverage the plan names for it, not from the active one',()=>setup(async(db,dist,portraits)=>{
+  const a=yearVersion(2025,[1],[record(100,1,0)]),b=yearVersion(2024,[1],[{...record(70,1,0),year:2024}]);
+  await approve(db,b);await approve(db,a);
+  const coverageFor=(year:number,party:string,uf:string):PeopleCoverage=>{
+    const body={schema:'clareia.people-coverage.v1' as const,metric:'camara.people.monthly-coverage.v1' as const,scope:{legislature:57,start:year+'-01-01',end:year+'-01-31',sampleIds:[1]},temporalSha256:hash('t'+year),crosscheckSha256:hash('c'+year),collectedAt:'2026-11-08T12:00:00Z',rows:[1,2].map(personId=>({personId,year,month:1,exercise:'full',exerciseReview:false,partyStatus:'single',party,partyValues:[],ufStatus:'single',uf,review:false,partialScope:false}))};
+    return {...body,id:hash(canonical({schema:body.schema,metric:body.metric,scope:body.scope,rows:body.rows})),publishedAt:'2026-11-08T13:00:00Z'};
+  };
+  const old=coverageFor(2024,'PT','BA'),current=coverageFor(2025,'PL','SP');
+  for(const c of [old,current]){await storePeopleCoverage(db,c);await recordDomainAudit(db,c.id,'passed',report);}
+  const years=(coverageId?:string)=>[{year:2024,publicationId:b.id,ceiling:null,...coverageId?{coverageId}:{}},{year:2025,publicationId:a.id,ceiling:null,coverageId:current.id}];
+  const monthOf=async(base:string,...dir:string[])=>{const summary=await json(base,...dir,'summary.json'),m=summary.people[0].months[0];return [summary.coverageId,m.exercise,m.ufStatus,m.uf,m.party,summary.totalCents];};
+  // Without its own coverage the older year finds no month in the active one: this is what left 2023 and 2024 without a ceiling percentage.
+  let built=await buildSite(db,dist,portraits,{approvedNames:[]},{defaultYear:2025,years:years()}),base=path.join(dist,'data',built.publicationId);
+  assert.deepEqual(await monthOf(base,'2024'),[current.id,null,'unavailable',null,null,70]);
+  built=await buildSite(db,dist,portraits,{approvedNames:[]},{defaultYear:2025,years:years(old.id)});base=path.join(dist,'data',built.publicationId);
+  assert.deepEqual(await monthOf(base,'2024'),[old.id,'full','single','BA','PT',70]);
+  assert.deepEqual(await monthOf(base),[current.id,'full','single','SP','PL',100]);
+  assert.equal((await json(dist,'manifest.json')).domains.pessoas.version,current.id);
+  await assert.rejects(buildSite(db,dist,portraits,{approvedNames:[]},{defaultYear:2025,years:[{year:2024,publicationId:b.id,ceiling:null,coverageId:old.id},{year:2025,publicationId:a.id,ceiling:null,coverageId:old.id}]}),/cobertura ativa não é a do ano padrão/);
+  await assert.rejects(buildSite(db,dist,portraits,{approvedNames:[]},{defaultYear:2025,years:years(current.id)}),/não tem meses de 2024/);
+  const unaudited=coverageFor(2024,'PSD','RJ');await storePeopleCoverage(db,unaudited);
+  await assert.rejects(buildSite(db,dist,portraits,{approvedNames:[]},{defaultYear:2025,years:years(unaudited.id)}),/sem auditoria aprovada/);
+  await assert.rejects(buildSite(db,dist,portraits,{approvedNames:[]},{defaultYear:2025,years:years(a.id)}),/Cobertura .* não encontrada/);
+}));
 test('a review-outside month keeps totals unchanged, falls back on old coverage rows and updates the deputy page description',()=>setup(async(db,dist,portraits)=>{
   const a=yearVersion(2025,[1,2],[record(100,1,0),record(50,2,1)]);
   await approve(db,a);
