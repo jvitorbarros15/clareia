@@ -28,7 +28,7 @@ test('act text changes and years outside the annex validity are refused',()=>{
   assert.throws(()=>deriveCeiling(2025,ceilingFiles({consolidated:consolidatedHtml(ANNEX,'(Anexo com redação dada pelo Ato da Mesa nº 999)')})));
   assert.throws(()=>deriveCeiling(2025,ceilingFiles({original:originalHtml('1º de março de 2023')})));
   assert.throws(()=>deriveCeiling(2025,ceilingFiles({recomposition:recompositionHtml('janeiro de 2024')})));
-  for(const year of [2022,2023,2027])assert.throws(()=>deriveCeiling(year,ceilingFiles()));
+  for(const year of [2022,2027])assert.throws(()=>deriveCeiling(year,ceilingFiles()));
 });
 test('the independent audit rejects altered originals, values, UFs and months',()=>{
   const {report,files}=build();
@@ -49,7 +49,7 @@ test('the audit does not depend on the collector parser: a layout the parser rej
   assert.equal(auditCeiling(report,s=>files[s.key]).status,'failed');
 });
 test('2026 report has 297 rows: January from 2023 annex, no February, March to December from portal',()=>{
-  assert.deepEqual(CEILING_YEARS,[2024,2025,2026]);
+  assert.deepEqual(CEILING_YEARS,[2023,2024,2025,2026]);
   assert.equal(PORTAL_2026_CENTS.RO,5626790);
   const {report:r2024}=build(ceilingFiles(),2024),{report,audit}=build(ceilingFiles(),2026);
   assert.equal(report.rows.length,297);assert.deepEqual(report.metrics,{ufs:27,rows:297});
@@ -146,4 +146,14 @@ test('auditCeiling for 2026 fails when a portal value is more than 1 cent away f
   const result=audit();
   assert.equal(result.status,'failed');
   assert.ok(result.failures.some(f=>f.includes('1,1375')));
+});
+test('2023 report covers February to December from the 2023 annex, and a January row fails the audit',()=>{
+  const {report,files,audit}=build(ceilingFiles(),2023);
+  assert.equal(report.rows.length,297);assert.deepEqual(report.metrics,{ufs:27,rows:297});
+  assert.equal(report.rows.some(r=>r.month===1),false);
+  assert.ok(report.rows.every(r=>r.act===CEILING_ACT&&r.effectiveFrom==='2023-02-01'));
+  assert.equal(report.rows.find(r=>r.uf==='AC'&&r.month===2)!.ceilingCents,5042626);
+  assert.equal(audit().status,'passed');
+  const withJanuary={...report,rows:[...report.rows.slice(1),{...report.rows[0],month:1}]};
+  assert.equal(auditCeiling(withJanuary,s=>files[s.key]).status,'failed');
 });

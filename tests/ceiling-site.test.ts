@@ -232,3 +232,10 @@ test('ceilingUse excludes a disputed zero-record no-ceiling month instead of lea
   assert.equal(u.ceilingCents,c2026.byUf.SP[0]+c2026.byUf.SP[2]);
   assert.equal(u.tenths,tenthsOf(300000,c2026.byUf.SP[0]+c2026.byUf.SP[2]));
 });
+test('2023 has no January ceiling: the site keeps it as zero and refuses a January row',()=>{
+  const files=ceilingFiles(),report=ceilingReport(2023,deriveCeiling(2023,files),sourcesOf(files,hash),'2026-12-02T12:00:00Z'),audit=auditCeiling(report,s=>files[s.key]);
+  const site=buildSiteCeiling(report,audit,2023);
+  assert.deepEqual(site.byUf.AC,[0,...new Array(11).fill(5042626)]);assert.match(site.act,/270\/2023/);
+  const withJanuary={...report,rows:[...report.rows,{...report.rows[0],month:1}]};
+  assert.throws(()=>buildSiteCeiling(withJanuary,{...audit,reportSha256:hash(canonical(withJanuary))},2023));
+});

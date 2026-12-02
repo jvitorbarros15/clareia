@@ -42,12 +42,13 @@ export function auditCeiling(report:CeilingReport,read:(source:CeilingReport['so
     const annex=annexByPattern(files.consolidated);
     if(annex.size!==27)fail('Anexo sem as 27 UFs');
     const lowest=[...annex].sort((a,b)=>a[1]-b[1])[0];if(lowest?.[0]!=='DF')fail('O menor limite deveria ser o do DF');
-    const expectedRows=report.year===2026?27*11:27*12;
+    const expectedRows=report.year===2026||report.year===2023?27*11:27*12;
     if(report.rows.length!==expectedRows||report.metrics.rows!==report.rows.length||report.metrics.ufs!==27)fail('Quantidade de linhas diverge');
     const seen=new Set<string>();
     for(const r of report.rows){
       const key=r.uf+'/'+r.month;
       if(seen.has(key)||!UFS.has(r.uf)||!Number.isInteger(r.month)||r.month<1||r.month>12||r.year!==report.year)fail('Linha duplicada ou fora do período: '+key);seen.add(key);
+      if(report.year===2023&&r.month===1){fail('Janeiro de 2023 fora do anexo de 2023: '+key);continue;}
       if(report.year===2026&&r.month===2){fail('Fevereiro de 2026 sem teto confirmado: '+key);continue;}
       if(report.year===2026&&r.month>=3){
         const portalCents=PORTAL_2026_CENTS[r.uf],annexCents=annex.get(r.uf);

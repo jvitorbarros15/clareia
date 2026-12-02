@@ -10,6 +10,7 @@ import type {DB} from './store.ts';
 import {csv} from './view.ts';
 import {redactCpf,redactExpense,scanCpfs} from './cpf-scan.ts';
 import {assertCoverageMatchesVersion} from './people-publication.ts';
+import type {CoverageRow} from './people-publication.ts';
 import {buildSiteSummary,buildSupplierSummary,withSupplierLabels} from './site-summary.ts';
 import type {SupplierNames} from './site-summary.ts';
 import {buildLegislatureSummary} from './legislature-summary.ts';
@@ -79,7 +80,7 @@ export function billSearchIndex(bills:Iterable<SearchBill>):string{
   if(gzipSync(json).length>150*1024)throw new Error('O índice de busca de projetos excede 150 KB em gzip');
   return json;
 }
-export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
+export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null;coverageId?:string}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
 export type YearResult={year:number;review:ReviewItem[];names:ReviewNames;partyReview:ReviewItem[]};
 // A year is built only from the exact version the caller names, and only if its own audit passed; the active pointer is never consulted for it.
 async function approvedPublication(db:DB,id:string,year:number):Promise<Publication>{
@@ -89,6 +90,13 @@ async function approvedPublication(db:DB,id:string,year:number):Promise<Publicat
   if(row.status!=='passed')throw new Error(`Versão de despesas ${id} sem auditoria aprovada`);
   if(row.body.scope.year!==year)throw new Error(`Versão ${id} é de ${row.body.scope.year}, não de ${year}`);
   return {...row.body,domain:row.domain};
+}
+// A year that names its own coverage reads only that version, and only if its audit passed.
+async function approvedCoverage(db:DB,id:string):Promise<CoverageRow[]>{
+  const row=(await db.query<{domain:Domain;status:string|null}>('SELECT p.domain,a.status FROM publications p LEFT JOIN publication_audits a ON a.publication_id=p.id WHERE p.id=$1 AND p.id NOT IN (SELECT publication_id FROM withheld_publications)',[id])).rows[0];
+  if(!row||row.domain!=='pessoas')throw new Error(`Cobertura ${id} não encontrada`);
+  if(row.status!=='passed')throw new Error(`Cobertura ${id} sem auditoria aprovada`);
+  return assertCoverageMatchesVersion(db,id);
 }
 export async function buildSite(db:DB,finalDir:string,portraitsDir:string,options:SiteOptions={},plan?:SitePlan,shareRenderer?:Renderer):Promise<{publicationId:string;files:number;years:YearResult[]}>{
   const siteOptions=resolveOptions(options);
@@ -120,6 +128,13 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   const ballotsOf=new Map<number,Awaited<ReturnType<typeof readBallots>>>(),voteTotals=new Map<number,Record<string,number>>(),votesHeld=new Map<number,number>();
   if(votesVersion)for(const id of allIds){const all=await readBallots(db,votesVersion.id,id),own=all.filter(b=>!voteList.get(b[0])?.issues.length),t:Record<string,number>={};votesHeld.set(id,all.length-own.length);for(const b of own)t[b[2]]=(t[b[2]]??0)+1;ballotsOf.set(id,own);voteTotals.set(id,t);}
   const approved=new Set(options.approvedNames??await readApprovedNames()),coverageRows=peopleVersion?await assertCoverageMatchesVersion(db,peopleVersion.id):[],billRows=billsVersion?await assertBillsMatchVersion(db,billsVersion.id):[];
+  if(defaultEntry.coverageId&&defaultEntry.coverageId!==peopleVersion?.id)throw new Error('A cobertura ativa não é a do ano padrão');
+  // The active coverage is the default year's and may not reach the other years: each of them reads the coverage the plan names for it.
+  const coverageOf=new Map<string,CoverageRow[]>(peopleVersion?[[peopleVersion.id,coverageRows]]:[]);
+  for(const e of entries)if(e.coverageId){
+    if(!coverageOf.has(e.coverageId))coverageOf.set(e.coverageId,await approvedCoverage(db,e.coverageId));
+    if(!coverageOf.get(e.coverageId)!.some(r=>r.year===e.year))throw new Error(`Cobertura ${e.coverageId} não tem meses de ${e.year}`);
+  }
   const amendmentsByDeputy=new Map<number,AmendmentRow[]>();
   if(sitePlan.amendments){
     const {publicationId}=sitePlan.amendments;
@@ -160,7 +175,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     if(new Set(allRecords.map(r=>r.id)).size!==allRecords.length)throw new Error('Identificador público de despesa repetido');
     if(allRecords.some(r=>r.receipt!==null&&LABELS.has(r.supplier)))throw new Error('Link de recibo em fornecedor sem identificação');
     if(redacted.n)console.error(`CPF omitido em ${redacted.n} valores de despesas`);
-    const summary=buildSiteSummary({publicationId:active.id,scope:active.scope,people:active.people,records:allRecords,expectedTotalCents:active.validation.totalCents,coverageId:peopleVersion?.id??null,coverage:coverageRows,billsId:billsVersion?.id??null,billsYears:billsVersion?(billsVersion.scope as unknown as {years:number[]}).years:[],bills:billRows,votesId:votesVersion?.id??null,votesYears:votesVersion?(votesVersion.scope as unknown as {years:number[]}).years:[],votes:voteTotals,votesHeld,held:active.validation.heldCompetences??[],ceiling:e.ceiling});
+    const yearCoverageId=e.coverageId??peopleVersion?.id??null;
+    const summary=buildSiteSummary({publicationId:active.id,scope:active.scope,people:active.people,records:allRecords,expectedTotalCents:active.validation.totalCents,coverageId:yearCoverageId,coverage:yearCoverageId?coverageOf.get(yearCoverageId)!:[],billsId:billsVersion?.id??null,billsYears:billsVersion?(billsVersion.scope as unknown as {years:number[]}).years:[],bills:billRows,votesId:votesVersion?.id??null,votesYears:votesVersion?(votesVersion.scope as unknown as {years:number[]}).years:[],votes:voteTotals,votesHeld,held:active.validation.heldCompetences??[],ceiling:e.ceiling});
     await fs.mkdir(ydir,{recursive:true});
     const withoutData:number[]=[],recordsOf=new Map<number,ReturnType<typeof withSupplierLabels>>();for(const r of withSupplierLabels(allRecords,supplierNames)){const list=recordsOf.get(r.personId);if(list)list.push(r);else recordsOf.set(r.personId,[r]);}
     for(const id of active.scope.ids){
