@@ -68,9 +68,9 @@ test('the audit reads the captures again, compares the passes and checks presenc
   const api=(lists:Record<number,unknown[]>)=>async(id:number,month:number)=>month===2?lists[id]??[]:[];
   const both=await auditAttendance(report,read,api({1:[session(10,'2025-02-04'),session(11,'2025-02-05','CSAUDE')],2:[session(10,'2025-02-04')]}),sample);
   assert.deepEqual(both.failures,[]);assert.equal(both.status,'passed');assert.equal(both.sample.daysChecked,2);
-  assert.deepEqual((await auditAttendance(report,read,api({}),sample)).failures,[]);
+  assert.deepEqual((await auditAttendance(report,read,api({}),sample)).failures,['api-sample-empty']);
   assert.deepEqual((await auditAttendance(report,read,api({1:[session(10,'2025-02-04')]}),sample)).failures,['api-presence-2-2025-02-04']);
-  assert.deepEqual((await auditAttendance(report,read,async()=>{throw new Error('offline');},{deputyIds:[1],months:[2]})).failures,['api-unavailable-1-2']);
+  assert.deepEqual((await auditAttendance(report,read,async()=>{throw new Error('offline');},{deputyIds:[1],months:[2]})).failures,['api-unavailable-1-2','api-sample-empty']);
   const edit=(change:(r:typeof report)=>void)=>{const c=structuredClone(report);change(c);return auditAttendance(c,read,api({}),sample);};
   assert.ok((await edit(r=>{r.pages[0].totals![3].percent='99,00%';})).failures.includes('page-1'));
   assert.ok((await edit(r=>{r.pages[1].days[0].sessions[0].frequency='Ausência';})).failures.includes('page-2'));

@@ -32,6 +32,8 @@ import {readAmendmentRows} from './amendments-publication.ts';
 import {buildPatrimonyPublication} from './patrimony.ts';
 import type {AmendmentRow,AmendmentsVersion} from './amendments-publication.ts';
 import type {SiteCeiling} from './ceiling-site.ts';
+import {attendanceForScope} from './attendance-site.ts';
+import type {SiteAttendance} from './attendance-site.ts';
 import {fileEntry,monthlyTables,quirkCounts,zipOf} from './open-data.ts';
 import type {OpenData} from './open-data.ts';
 
@@ -80,7 +82,7 @@ export function billSearchIndex(bills:Iterable<SearchBill>):string{
   if(gzipSync(json).length>150*1024)throw new Error('O índice de busca de projetos excede 150 KB em gzip');
   return json;
 }
-export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null;coverageId?:string}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
+export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null;attendance?:SiteAttendance|null;coverageId?:string}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
 export type YearResult={year:number;review:ReviewItem[];names:ReviewNames;partyReview:ReviewItem[]};
 // A year is built only from the exact version the caller names, and only if its own audit passed; the active pointer is never consulted for it.
 async function approvedPublication(db:DB,id:string,year:number):Promise<Publication>{
@@ -194,11 +196,17 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     // Supplier names are already redacted for private persons; the scan refuses any that slipped through.
     const supplierSummary=buildSupplierSummary(summary,allRecords,supplierNames),suppliers=JSON.stringify(supplierSummary);if(scanCpfs(suppliers,new Set()))throw new Error('Identificador privado nos fornecedores');
     await fs.writeFile(path.join(ydir,'fornecedores.json'),suppliers);
+    // Attendance is a file of its own, read only when a profile or its ranking asks; the index names the version it must match.
+    if(e.attendance){
+      if(e.attendance.year!==e.year)throw new Error(`Presença de ${e.attendance.year} no ano ${e.year}`);
+      const attendance=JSON.stringify(attendanceForScope(e.attendance,active.scope.ids));if(scanCpfs(attendance,new Set()))throw new Error('Identificador privado na presença');
+      await fs.writeFile(path.join(ydir,'presenca.json'),attendance);
+    }
     const {id:snapshotId,domain:_domain,pages:_pages,...meta}=active;
     // Social links are added here, outside the approved version, so they never move its id or totals; the run is checked again link by link.
     const people=meta.people.map(p=>{const social=socialLinks(sitePlan.social?.[p.id]);return social.length?{...p,social}:p;});
     // Share images exist only for the default year, so only its index says so.
-    const indexJson=JSON.stringify({...meta,people,snapshotId,withoutData,...isDefault&&siteOptions.shareImages?{shareImages:true}:{},audit:await publicationAudit(db,active.id)});
+    const indexJson=JSON.stringify({...meta,people,snapshotId,withoutData,...isDefault&&siteOptions.shareImages?{shareImages:true}:{},...e.attendance?{attendance:e.attendance.reportSha256}:{},audit:await publicationAudit(db,active.id)});
     await fs.writeFile(path.join(ydir,'index.json'),indexJson);
     await writeOpenData(ydir,active.scope.ids.flatMap(id=>recordsOf.get(id)??[]),{summary:summaryJson,suppliers,index:indexJson},summary.people.flatMap(p=>p.months.filter(m=>m.held).map(()=>({personId:p.id}))),{year:active.scope.year,publishedAt:active.publishedAt,collectedAt:active.collectedAt});
     results.push({year:e.year,partyReview:partyReviewItems(active.people),names:{withheld:rows(withheldNames),kept:rows(keptNames)},review:[...ufReviewItems(active.people),...[...oddIds].map(([id,n])=>({id,name:active.people.find(p=>p.id===id)?.name??'',used:n+' registros',from:'identificador do fornecedor fora do formato'}))]});

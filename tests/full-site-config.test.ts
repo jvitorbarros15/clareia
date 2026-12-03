@@ -37,6 +37,19 @@ test('config accepts an optional amendmentsRun and rejects a bad value',()=>{
   assert.equal(parseFullSiteConfig({...base(),amendmentsRun:'run-1'}).amendmentsRun,'run-1');
   assert.throws(()=>parseFullSiteConfig({...base(),amendmentsRun:'../x'}),/Configuração inválida: amendmentsRun/);
 });
+test('config accepts optional attendanceRuns by year and refuses a bad run, a bad year key and a year without expenses',()=>{
+  assert.deepEqual(parseFullSiteConfig(base()).attendanceRuns,{});
+  assert.deepEqual(parseFullSiteConfig({...base(),attendanceRuns:{'2025':'attendance-2025'}}).attendanceRuns,{2025:'attendance-2025'});
+  assert.throws(()=>parseFullSiteConfig({...base(),attendanceRuns:{'2025':'../x'}}),/Configuração inválida: attendanceRuns\.2025/);
+  assert.throws(()=>parseFullSiteConfig({...base(),attendanceRuns:{'2025':['a']}}),/Configuração inválida: attendanceRuns\.2025/);
+  assert.throws(()=>parseFullSiteConfig({...base(),attendanceRuns:{'25':'a'}}),/Configuração inválida: attendanceRuns/);
+  assert.throws(()=>parseFullSiteConfig({...base(),attendanceRuns:['a']}),/Configuração inválida: attendanceRuns/);
+  assert.throws(()=>parseFullSiteConfig({...base(),attendanceRuns:{'2026':'a'}}),/attendanceRuns\.2026 sem despesas desse ano/);
+});
+test('the checked-in config publishes plenary attendance for 2025 only',async()=>{
+  const config=parseFullSiteConfig(JSON.parse(await fs.readFile('config/full-site.json','utf8')));
+  assert.deepEqual(config.attendanceRuns,{2025:'attendance-2025-20261202b'});
+});
 test('config accepts an optional senators section and rejects invalid shapes',()=>{
   const without=parseFullSiteConfig(base());
   assert.equal(Object.hasOwn(without,'senators'),false);
