@@ -60,6 +60,10 @@ test('a gap that both sources report and no rule explains is marked as unexplain
   const repeated=[...pair(1,'40'),...pair(1,'40')];assert.equal(review(repeated).permissions.size,0);
   const twoRows=[...pair(1,'40'),...pair(2,'59')],t=review(twoRows);assert.equal(t.documentGaps.get(equationKey(twoRows[0])),100);assert.equal(t.documentGaps.get(equationKey(twoRows[2])),100);assert.equal(independentEquationReview(scope,twoRows).shortfalls.get(equationKey(twoRows[2])),100);assert.equal(t.documentGaps.size,2);
   assert.equal(review([...pair(1,'40'),...pair(2,'59.97')]).permissions.size,0);
+  const glosas=(rows:EquationInput[],values:number[])=>{rows.forEach((r,i)=>{const g=values[Math.floor(i/2)];if(r.kind==='annual')r.raw.vlrGlosa=String(g);else r.raw.valorGlosa=g;});return rows;};
+  assert.equal(review(glosas([...pair(1,'30'),...pair(2,'50')],[0,20])).permissions.size,0);
+  const ownGlosa=glosas([...pair(1,'30'),...pair(2,'40')],[0,20]),o=review(ownGlosa);assert.deepEqual(bases(o),['unexplained-document-gap']);assert.equal(o.documentGaps.get(equationKey(ownGlosa[0])),1000);assert.equal(o.documentGaps.get(equationKey(ownGlosa[2])),1000);
+  const sharedGlosa=glosas([...pair(1,'30'),...pair(2,'40')],[20,20]),s=review(sharedGlosa);assert.equal(s.documentGaps.get(equationKey(sharedGlosa[0])),1000);
   const withInstallment=review([...pair(1,'40'),...pair(2,'70',1)]);assert.equal(withInstallment.permissions.size,0);assert.equal(withInstallment.holds.length,1);
 });
 test('a document shared by categories can close without attributing the full face to each occurrence',()=>{

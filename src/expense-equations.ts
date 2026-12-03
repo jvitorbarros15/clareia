@@ -62,8 +62,9 @@ export function reviewExpenseEquations(scope:Scope,inputs:EquationInput[]){
       // same row: it is published as reported and marked, never recalculated.
       // Installment groups, any negative net in the document and nets above the document stay held.
       if(members.some(hasInstallment)||values.some(p=>p.net<0))continue;
-      // The shortfall belongs to the document, not to the row: face minus glosa minus every row sharing that face and glosa.
-      const shortfall=(p:Payment)=>p.face!-p.glosa!-values.filter(o=>o.face===p.face&&o.glosa===p.glosa).reduce((sum,o)=>sum+o.net,0);
+      // The shortfall belongs to the document, not to the row: face minus glosa minus the net of every row with that face.
+      // One glosa repeated on every row is the document's glosa, counted once; glosas that differ are each row's own and add up.
+      const shortfall=(p:Payment)=>{const same=values.filter(o=>o.face===p.face),glosas=same.map(o=>o.glosa??0);return p.face!-(glosas.every(g=>g===glosas[0])?glosas[0]:glosas.reduce((sum,g)=>sum+g,0))-same.reduce((sum,o)=>sum+o.net,0);};
       const gaps=pairs.filter(({annual:p})=>partial(p)&&p.face!-p.glosa!-p.net>5&&shortfall(p)>5&&!permissions.has(p.key));
       if(gaps.length){
         for(const pair of gaps){permissions.set(pair.annual.key,'unexplained-document-gap');permissions.set(pair.api.key,'unexplained-document-gap');documentGaps.set(pair.annual.key,shortfall(pair.annual));}
