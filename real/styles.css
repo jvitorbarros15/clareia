@@ -446,7 +446,7 @@ body[data-model=editorial]{--chart3:#a08250}
 @media (max-width:760px){body[data-model=editorial] .linked-lines text{font-size:16px}}
 
 /* Secondary sections open on the headline alone; the closer ends on questions, not a feature trio. */
-body[data-model=editorial] :is(#votacoes,#dimensoes,#acompanhar) .p-section-intro .p-kicker{display:none}
+body[data-model=editorial] :is(#votacoes,#presenca,#dimensoes,#acompanhar) .p-section-intro .p-kicker{display:none}
 body[data-model=editorial] #perguntar .trust-row{display:none}
 @media (max-width:560px){body[data-model=editorial] .feature-switch{flex-wrap:nowrap}body[data-model=editorial] .feature-switch>span{display:none}body[data-model=editorial] .feature-switch button{padding-right:10px;font-size:13px}}
 
@@ -1285,9 +1285,7 @@ body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
 @media(max-width:359px){body[data-model=editorial] .p-overview-sentence .p-keep{white-space:normal}}
 
 @media(max-width:700px){.answer-row{grid-template-columns:31px minmax(0,1fr) auto;gap:6px 8px}.answer-row .avatar{grid-row:span 2}.answer-row .track{grid-column:2/-1}}
-.attendance-section{margin-top:40px}
 .attendance-context{font-size:13px}
-body[data-model=editorial] .attendance-section h3{font:600 15px var(--sans);letter-spacing:0;color:var(--muted)}
 .attendance-list{list-style:none;margin:14px 0 0;padding:0}
 .attendance-row{display:grid;grid-template-columns:40px 40px minmax(0,1fr) minmax(0,1.2fr) 300px;align-items:center;gap:16px;width:100%;min-height:44px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .attendance-row .avatar{width:40px;height:40px;border-radius:50%}
@@ -1300,6 +1298,10 @@ body[data-model=editorial] .attendance-section h3{font:600 15px var(--sans);lett
 .attendance-value{font:400 22px/1 var(--serif);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .attendance-value small{margin-top:4px}
 .attendance-left{margin-top:16px}
+#profile-attendance-stat span{text-align:left}
+#profile-attendance-stat strong{text-align:right}
+#profile-attendance-stat small{display:block;margin-top:4px;font:400 12px/1.3 var(--sans);color:var(--muted)}
+#profile-attendance{scroll-margin-top:90px}
 .attendance-table td:first-child{white-space:normal}
 @media(max-width:700px){
   .attendance-row{grid-template-columns:34px 40px minmax(0,1fr);gap:4px 12px;padding:12px 0}
