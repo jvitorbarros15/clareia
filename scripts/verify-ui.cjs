@@ -3739,6 +3739,12 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.ok(bars.every(b => b.role === 'img' && b.aria && b.height >= 12), `accessible bars with minimum height at ${width}: ${JSON.stringify(bars)}`);
       assert.ok(bars[0].aria.includes('PL: 3 de 5 Sim') && bars[0].aria.includes('1 Obstrução') && bars[0].aria.includes('1 Sem voto'), `PL bar aria-label: ${bars[0].aria}`);
       assert.ok(await votePage.locator('#detail .vote-legend li').count() >= 5, `visible legend at ${width}`);
+      const legend = (await votePage.locator('#detail .vote-legend li').allInnerTexts()).map(clean).filter(label => label !== 'Metade da bancada');
+      assert.ok(legend.every(label => bars.some(b => b.aria.includes(` ${label}`))), `legend lists only categories that occur at ${width}: ${legend}`);
+      assert.equal(await text(votePage.locator('#detail .vote-result-verdict')), 'Aprovado', `official result leads at ${width}`);
+      assert.deepEqual((await votePage.locator('#detail .vote-result-tally dd').allInnerTexts()).map(clean), ['318', '135', '10'], `official tally at ${width}`);
+      assert.ok((await votePage.locator('#detail .vote-result-bar').getAttribute('aria-label')).includes('318 Sim'), `official bar text at ${width}`);
+      assert.equal(await votePage.locator('#detail .party-vote-rows .pv-sim').count(), 4, `Sim column in every party row at ${width}`);
 
       const mismatch = clean(await votePage.locator('#detail .vote-mismatch-note').innerText());
       assert.ok(mismatch.includes('+2') && mismatch.includes('-1') && mismatch.includes('0'), `matchesDeclared=false note shows signed differences at ${width}: ${mismatch}`);
