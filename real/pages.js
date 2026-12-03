@@ -60,7 +60,8 @@
     ['duplicateFlag', 'texto, opcional', 'O texto <code>possible</code> quando a fonte repete documento e valor: possível duplicidade. Não é verdadeiro ou falso.'],
     ['sourceCents', 'inteiro, opcional', 'Valor original da fonte, antes da correção de sinal. Vem junto com <code>note</code>.'],
     ['note', 'texto, opcional', 'Explicação de um tratamento aplicado ao registro, como "sinal corrigido conforme a página da Câmara".'],
-    ['financialBasis', 'texto, opcional', 'Marca registros em que o líquido não é o valor do documento menos a glosa, mas foi conferido: <code>reported-installment</code> (parcela informada pela fonte) ou <code>balanced-document-split</code> (documento dividido em lançamentos cuja soma fecha).']
+    ['financialBasis', 'texto, opcional', 'Marca registros em que o líquido não é o valor do documento menos a glosa, mas foi conferido: <code>reported-installment</code> (parcela informada pela fonte) ou <code>balanced-document-split</code> (documento dividido em lançamentos cuja soma fecha). <code>unexplained-document-gap</code> não é conferência: as duas fontes da Câmara trazem o mesmo líquido, menor que documento menos glosa, sem explicação; o registro é publicado como está na fonte, com aviso do Clareia.'],
+    ['restitutionCents', 'inteiro, opcional', 'Valor devolvido à Câmara informado no arquivo anual (<code>vlrRestituicao</code>), em centavos. Vem no lançamento de valor zero do documento; não é descontado do <code>cents</code> de nenhum registro.']
   ];
   const CSV_FIELDS = [
     ['id_ocorrencia', 'texto', 'Igual a <code>id</code>.'],
