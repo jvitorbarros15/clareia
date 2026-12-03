@@ -19,8 +19,8 @@ Fonte: a página "Presença em Plenário" de cada deputado no portal da Câmara,
 - Presença não é ligada a despesas, votos ou projetos e não vira custo por presença.
 - Leitura educada: no máximo uma página por segundo, identificação do Clareia no cabeçalho, nova tentativa só depois de espera.
 
-## Falta
+## Publicação
 
-O coletor e a auditoria existem (`npm run collect:attendance -- --local --year AAAA --run ID`) e o resultado fica só para revisão. Faltam a publicação (versão aprovada no banco, só com `--approve`) e a exibição no perfil.
+O coletor e a auditoria (`npm run collect:attendance -- --local --year AAAA --run ID`) geram o relatório para revisão. Um ano só vai ao site quando a execução está em `attendanceRuns` de `config/full-site.json`; o build recusa a execução se a auditoria não passou, se não conferiu nenhum dia contra a API ou se o relatório mudou depois dela. Publica-se só o quadro de totais (`presenca.json` do ano), sem a tabela por dia: no perfil, a tabela da Câmara; no ranking, os dias com ausência não justificada, com as justificadas ao lado. Quem a Câmara diz não ter dado aparece como sem dado, nunca como zero.
 
 A primeira coleta real ainda tem de confirmar o texto que a Câmara usa no dia com ausência não justificada: a página de exemplo não tem nenhum, e qualquer texto de presença ou ausência diferente de "Presença", "Presença (~)" e "Ausência" retém o deputado.

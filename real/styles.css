@@ -1289,7 +1289,7 @@ body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
 .attendance-context{font-size:13px}
 body[data-model=editorial] .attendance-section h3{font:600 15px var(--sans);letter-spacing:0;color:var(--muted)}
 .attendance-list{list-style:none;margin:14px 0 0;padding:0}
-.attendance-row{display:grid;grid-template-columns:40px 40px minmax(0,1fr) minmax(0,1.2fr) max-content;align-items:center;gap:16px;width:100%;min-height:44px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.attendance-row{display:grid;grid-template-columns:40px 40px minmax(0,1fr) minmax(0,1.2fr) 300px;align-items:center;gap:16px;width:100%;min-height:44px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .attendance-row .avatar{width:40px;height:40px;border-radius:50%}
 .attendance-rank{font:400 22px/1 var(--serif);color:var(--muted)}
 .attendance-who{min-width:0;display:grid;gap:2px}
@@ -1302,7 +1302,7 @@ body[data-model=editorial] .attendance-section h3{font:600 15px var(--sans);lett
 .attendance-left{margin-top:16px}
 .attendance-table td:first-child{white-space:normal}
 @media(max-width:700px){
-  .attendance-row{grid-template-columns:28px 40px minmax(0,1fr);gap:4px 12px;padding:12px 0}
+  .attendance-row{grid-template-columns:34px 40px minmax(0,1fr);gap:4px 12px;padding:12px 0}
   .attendance-rank,.attendance-row .avatar{grid-row:1/4;align-self:start}
   .attendance-who,.attendance-row .track,.attendance-value{grid-column:3}
   .attendance-value{grid-row:2}

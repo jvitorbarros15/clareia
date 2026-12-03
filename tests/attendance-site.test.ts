@@ -16,7 +16,7 @@ import {buildSite} from '../src/build-site.ts';
 const counts=(unjustified:number,justified=0,days=100):[number,string][]=>[[days+5,'100,00%'],[unjustified+1,'1,00%'],[days,'100,00%'],[days-unjustified-justified,'90,00%'],[justified,'5,00%'],[unjustified,(unjustified*100/days).toFixed(2).replace('.',',')+'%']];
 const clean=(deputyId:number,unjustified:number,justified=0,days=100):AttendancePage=>({deputyId,year:2025,totals:counts(unjustified,justified,days).map(([count,percent],i)=>({label:TOTAL_LABELS[i],count,percent})),days:[],issues:[]});
 const pages=():AttendancePage[]=>[clean(1,3,2),clean(2,9,1,40),{deputyId:3,year:2025,totals:null,days:[],issues:['no-data']},{...clean(4,50),issues:['days-mismatch']},unavailablePage(5,2025)];
-const made=(list=pages())=>{const report=attendanceReport(2025,list,list,[],'2026-12-02T00:00:00Z');return {report,audit:{status:'passed',contentSha256:report.contentSha256}};};
+const made=(list=pages())=>{const report=attendanceReport(2025,list,list,[],'2026-12-02T00:00:00Z');return {report,audit:{status:'passed',contentSha256:report.contentSha256,sample:{daysChecked:3}}};};
 const site=(list=pages())=>{const {report,audit}=made(list);return buildSiteAttendance(report,audit,2025);};
 
 test('a reconciled page publishes the six Câmara totals as given, with the labels once and the source page',()=>{
@@ -37,6 +37,7 @@ test('a missing, failed or foreign audit refuses the attendance, and so does a r
   const {report,audit}=made(),refused=/Presença sem auditoria aprovada/;
   assert.throws(()=>buildSiteAttendance(report,null,2025),refused);
   assert.throws(()=>buildSiteAttendance(report,{...audit,status:'failed'},2025),refused);
+  assert.throws(()=>buildSiteAttendance(report,{...audit,sample:{daysChecked:0}},2025),refused);
   assert.throws(()=>buildSiteAttendance(report,{status:'passed',contentSha256:made([clean(1,0)]).report.contentSha256},2025),refused);
   assert.throws(()=>buildSiteAttendance({...report,pages:report.pages.map(p=>p.deputyId===2?clean(2,0):p)},audit,2025),refused);
   assert.throws(()=>buildSiteAttendance(report,audit,2024),/outro ano/);
@@ -60,6 +61,7 @@ test('the ranking orders by days of unjustified absence, breaks ties by name and
 test('the exercise note names the edge of a partial year and stays empty for a full or unknown one',()=>{
   const year=[1,2,3,4,5,6,7,8,9,10,11,12],months=(outside:number[],over:Record<number,object>={})=>year.map(month=>({month,exercise:outside.includes(month)?'outside':'full' as string|null,records:0,exerciseReview:false,...over[month]}));
   assert.equal(exerciseNote(months([]),year),'');
+  assert.equal(exerciseNote(months([12],{1:{exercise:'unknown'}}),year),'');assert.equal(exerciseNote(months([12],{2:{exercise:'conflict'}}),year),'');
   assert.equal(exerciseNote(months([12]),year),'em exercício até novembro');
   assert.equal(exerciseNote(months([1,2,3]),year),'em exercício desde abril');
   assert.equal(exerciseNote(months([1,2,11,12]),year),'em exercício de março a outubro');

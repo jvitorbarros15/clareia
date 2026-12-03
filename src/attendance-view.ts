@@ -21,7 +21,7 @@ export function attendanceRanking<P extends {officialId:number;name:string}>(peo
 export function exerciseNote(months:readonly {month:number;exercise?:string|null;records?:number;exerciseReview?:unknown}[]|null|undefined,scopeMonths:readonly number[]):string{
   if(!months?.length||!scopeMonths.length)return '';
   const of=(month:number)=>months.find(m=>m.month===month);
-  if(scopeMonths.some(month=>!of(month)?.exercise))return '';
+  if(scopeMonths.some(month=>{const e=of(month)?.exercise;return !e||e==='unknown'||e==='conflict';}))return '';
   const inOffice=scopeMonths.filter(month=>{const m=of(month)!;return m.exercise!=='outside'||(m.records??0)>0||Boolean(m.exerciseReview);});
   if(!inOffice.length)return '';
   const first=inOffice[0],last=inOffice.at(-1)!,name=(month:number)=>MONTHS[month-1];

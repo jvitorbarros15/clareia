@@ -6,8 +6,8 @@ export type SiteAttendance={schema:'clareia.site-attendance.v1';year:number;repo
 
 // The site only carries a report whose own audit passed for exactly this content. The Câmara totals go out as given:
 // a page with no issue publishes its six totals, the Câmara's own "no data" is said as such, anything else is held.
-export function buildSiteAttendance(report:AttendanceReport,audit:{status?:unknown;contentSha256?:unknown}|null|undefined,year:number):SiteAttendance{
-  if(audit?.status!=='passed'||audit.contentSha256!==report?.contentSha256||attendanceContentId(report)!==report.contentSha256)throw new Error('Presença sem auditoria aprovada para esta versão');
+export function buildSiteAttendance(report:AttendanceReport,audit:{status?:unknown;contentSha256?:unknown;sample?:{daysChecked?:unknown}}|null|undefined,year:number):SiteAttendance{
+  if(audit?.status!=='passed'||!(Number(audit.sample?.daysChecked)>0)||audit.contentSha256!==report?.contentSha256||attendanceContentId(report)!==report.contentSha256)throw new Error('Presença sem auditoria aprovada para esta versão');
   if(report.schema!=='clareia.attendance.v1'||report.year!==year)throw new Error('Presença de outro ano ou formato');
   const people:Record<string,SiteAttendancePerson>={};
   for(const p of report.pages){
