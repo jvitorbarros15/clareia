@@ -1123,7 +1123,7 @@
       resultBox.innerHTML = `<div class="visitor-poll-percentages${small ? ' is-small' : ''}">${sides.map(([side, label, tenths, count]) =>
         `<div data-side="${side}"><span class="visitor-poll-side">${label}</span><strong>${number(tenths / 10)}%</strong><small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
         <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>
-        <p class="visitor-poll-tally">${number(total)} ${total === 1 ? 'voto' : 'votos'} <span aria-hidden="true">·</span> Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
+        <p class="visitor-poll-tally">Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
         ${small ? '<p class="visitor-poll-sample">Poucos votos: percentuais ainda instáveis.</p>' : ''}
         <div class="visitor-poll-parties" hidden></div>
         ${canVote ? `<button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>` : ''}`;

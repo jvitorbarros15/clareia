@@ -3599,7 +3599,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await height(), votedHeight);
       await previous.press('Space');
       await assertSlide(0);
-      assert.equal(await text(tally), '10 votos · Seu voto foi Sim.');
+      assert.equal(await text(tally), 'Seu voto foi Sim.');
       await previous.press('Space');
       await assertSlide(2);
       await block.getByRole('button', { name: 'Ir para a votação 2 de 3' }).press('Enter');
@@ -3654,12 +3654,12 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await homePoll.locator('.visitor-poll-prompt').isHidden(), true);
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%');
       assert.equal(await text(homeResult.locator('[data-side="no"] strong')), '30%');
-      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${choice}.`);
+      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       assert.equal(await block.evaluate(el => {
         document.dispatchEvent(new CustomEvent('clareia:change'));
         return document.querySelector('#votacoes > .key-vote-home') === el;
       }), true, `filter refresh keeps the live poll mounted at ${width}`);
-      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${choice}.`);
+      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-resultado-${width}.png`) });
       assert.equal(await block.locator('a[href="/votacao/v-latest"]').count(), 1, `home block links to /votacao/v-latest at ${width}`);
       assert.equal(await block.locator('a[href="/votacoes"]').count(), 1, `home block links to /votacoes at ${width}`);
@@ -3671,8 +3671,8 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       const otherChoice = choice === 'Sim' ? 'Não' : 'Sim';
       await openedResult.getByRole('button', {name: `Trocar meu voto para ${otherChoice}`}).click();
       await openedResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor();
-      assert.equal(await text(openedResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${otherChoice}.`);
-      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `10 votos · Seu voto foi ${otherChoice}.`);
+      assert.equal(await text(openedResult.locator('.visitor-poll-tally')), `Seu voto foi ${otherChoice}.`);
+      assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${otherChoice}.`);
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), otherChoice === 'Sim' ? '80%' : '60%');
       assert.equal(home.turnstileLoads, 1, 'two votes load the Turnstile script once');
       await home.reload();
@@ -3711,7 +3711,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await result.waitFor({state: 'visible'});
       assert.equal(await text(result.locator('[data-side="yes"] small')), '7 votos');
       assert.equal(await text(result.locator('[data-side="no"] small')), '3 votos');
-      assert.match(await text(result), /10 votos · Seu voto foi Sim/);
+      assert.match(await text(result), /Seu voto foi Sim/);
       await result.locator('.visitor-poll-chips li').first().waitFor();
       assert.deepEqual((await result.locator('.visitor-poll-chips li').allInnerTexts()).map(clean), ['MDB', 'PL']);
       assert.match(await text(result.locator('.visitor-poll-parties')), /2 de 3 bancadas/);
@@ -3776,7 +3776,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
     try {
       const poll = readOnly.locator('#detail .visitor-poll');
       await poll.locator('.visitor-poll-result').waitFor({ state: 'visible' });
-      assert.match(await text(poll), /10 votos · Seu voto foi Sim/, label);
+      assert.match(await text(poll), /Seu voto foi Sim/, label);
       assert.equal(await readOnly.locator('.visitor-poll button:visible').count(), 0, `${label}: no vote buttons`);
       assert.deepEqual(readOnly.errors, [], label);
     } finally { await readOnly.close(); }
