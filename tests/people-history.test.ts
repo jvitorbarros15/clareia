@@ -124,3 +124,13 @@ test('resolver takes the run lock before attempting to read the mutable input ma
   await assert.rejects(promisify(execFile)(process.execPath,['--import',import.meta.resolve('tsx'),script,'--local','--run','locked-run'],{cwd}),e=>typeof e==='object'&&e!==null&&'stderr' in e&&String(e.stderr).includes('Outra tarefa possui'));
   assert.equal(await fs.readFile(path.join(historyDir,'running.lock'),'utf8'),'keep');
 });
+test('the audit agrees that a posse on the legislature start day covers the stamp hours before it',async t=>{
+  const stamp=(id:number)=>historyEvent(id,{dataHora:'2023-02-01T00:00',situacao:null,condicaoEleitoral:null,descricaoStatus:'Nome no início da legislatura / Partido no início da legislatura'});
+  const captured=await setup(t,url=>{const id=Number(/deputados\/(\d+)/.exec(url)?.[1]);return url.endsWith('/historico')?{dados:id===1?[stamp(1),historyEvent(1)]:[stamp(2),historyEvent(2,{situacao:'Licença'})],links:[]}:undefined;});
+  const found={...discovery(),scope:{...scope,start:'2023-02-01',end:'2023-12-31'}};
+  const history=await collectHistory(found,captured.one,captured.two,{wait:async()=>{}}),temporal=deriveTemporalHistory(history);
+  assert.equal(temporal.people[0].months.find(m=>m.month===2)!.exercise,'full');assert.equal(temporal.people[1].months.find(m=>m.month===2)!.exercise,'unknown');
+  assert.equal((await auditTemporalHistory(history,temporal,captured.read,found)).status,'passed');
+  const wrong=structuredClone(temporal);wrong.people[1].intervals[0].exercise={status:'known',value:'in-office',rows:wrong.people[1].intervals[0].exercise.rows,reasons:[]};
+  assert.equal((await auditTemporalHistory(history,wrong,captured.read,found)).status,'failed');
+});
