@@ -173,7 +173,9 @@
     }
     try { history.replaceState(null, '', url); } catch { /* file previews may restrict history */ }
   }
-  const examples = () => { const [a, b] = byTotal(); return [`${first(a)} gastou mais que ${first(b)}?`, 'Quem mais gastou por mês?', 'Quem mais gastou com passagens?', 'Quem gastou menos?']; };
+  // A shared first name would match several people, so the example adds the last name.
+  const callName = p => all().some(o => o !== p && o.name.split(' ').some(w => norm(w) === norm(first(p)))) ? `${first(p)} ${p.name.split(' ').at(-1)}` : first(p);
+  const examples = () => { const [a, b] = byTotal(); return [`${callName(a)} gastou mais que ${callName(b)}?`, 'Quem mais gastou por mês?', 'Quem mais gastou com passagens?', 'Quem gastou menos?']; };
   function searchForm() {
     return `<div class="search-wrap"><form class="search-form" id="search-form" role="search" autocomplete="off">
       <label class="sr-only" for="query">Pergunte sobre os dados</label>
@@ -850,7 +852,10 @@
     else if (asked) message = ['Período fora desta versão', `Esta versão contém ${span()}. Outros períodos ainda não foram publicados.`];
     else if (/projet|propost|votou|votaram|votac|reforma|corrup|roub|honest|melhor|pior|patrimon|emenda|salario|president|senador|partido/.test(q)) message = ['A busca responde só sobre a cota parlamentar', window.ClareiaData.billsApproved || window.ClareiaData.votesApproved ? 'A busca responde só sobre despesas da cota parlamentar. Projetos e votações aprovados ficam nas seções de atividade, e emendas individuais ficam no perfil do deputado e na aba Emendas; o que não está lá ainda não foi conferido.' : 'A busca responde só sobre despesas da cota parlamentar. Emendas individuais ficam no perfil do deputado e na aba Emendas; projetos, votações, eleições e patrimônio ainda não foram coletados e conferidos.'];
     if (!message) {
-      const matches = all().filter(p => p.name.split(' ').some(word => word.length > 2 && new RegExp(`\\b${norm(word)}\\b`).test(q)));
+      const hits = p => p.name.split(' ').filter(word => word.length > 2 && new RegExp(`\\b${norm(word)}\\b`).test(q));
+      let matches = all().filter(p => hits(p).length);
+      // "Gabriel Mota" also hits every other Gabriel: keep whoever matched more words or a word only they have.
+      if (matches.length > 2) { const owners = w => matches.filter(p => hits(p).includes(w)).length, narrowed = matches.filter(p => hits(p).length > 1 || hits(p).some(w => owners(w) === 1)); if (narrowed.length === 2) matches = narrowed; }
       if (matches.length === 1 && /compar|\bmais que\b|\bmenos que\b|\bversus\b/.test(q)) message = ['Qual é o outro representante?', `Neste recorte, você pode comparar ${all().map(p => p.name).join(', ')}.`];
       else if (matches.length > 2) message = ['Escolha duas pessoas para comparar', `Experimente: “${examples()[0]}”.`];
       else if (!matches.length && !/\bquem\b|maiores gastos|menores gastos|^(gastos|despesas)$/.test(q)) message = ['Vamos delimitar a investigação', `Não identifiquei uma pergunta compatível ou uma pessoa deste recorte. Experimente “${examples()[0]}” ou “Quem mais gastou por mês?”. A busca usa regras locais, sem IA conectada.`];
@@ -1881,7 +1886,8 @@
     const staysInside = event.relatedTarget?.closest('.search-wrap');
     if (event.target.id === 'query' || (event.target.closest('.search-wrap') && !staysInside)) closeSuggestions(Boolean(staysInside));
   });
-  document.addEventListener('mousedown', event => { if (event.target.closest('#suggestions [role="option"]')) event.preventDefault(); });
+  // Keeps focus in the search on tap, so focusout does not hide the list before the click lands (iOS Safari).
+  document.addEventListener('pointerdown', event => { if (event.target.closest('#suggestions [role="option"], #search-examples [data-question]')) event.preventDefault(); });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') { closeSuggestions(); return; }
     if (event.target.matches('.chart-point') && ['Enter', ' '].includes(event.key)) { event.preventDefault(); event.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }

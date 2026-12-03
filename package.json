@@ -21,6 +21,7 @@
     "publish:amendments": "tsx scripts/publish-amendments.ts",
     "publish:expenses": "tsx scripts/publish-expenses.ts",
     "collect:votes": "tsx scripts/collect-votes.ts",
+    "collect:attendance": "tsx scripts/collect-attendance.ts",
     "collect:bills": "tsx scripts/collect-bills.ts",
     "collect:cota-ceiling": "tsx scripts/collect-cota-ceiling.ts",
     "collect:social": "tsx scripts/collect-social.ts",
