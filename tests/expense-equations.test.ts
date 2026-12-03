@@ -18,8 +18,8 @@ test('a reported installment requires unique corroboration of every compared fie
   const rows=pair(1,'40',1),r=review(rows);assert.equal(r.permissions.size,2);assert.equal(r.permissions.get(equationKey(rows[0])),'reported-installment');assert.equal(rows[0].raw.vlrLiquido,'40');assert.equal(r.decisions[0].months[0],1);
   for(const field of ['valorDocumento','valorGlosa','valorLiquido','parcela','numDocumento','dataDocumento','codLote','tipoDespesa']){const changed=structuredClone(rows);changed[1].raw[field]=typeof changed[1].raw[field]==='number'?changed[1].raw[field]+1:'different';assert.equal(review(changed).permissions.size,0,field);}
 });
-test('unlabelled partial, negative or excessive amounts and source-only installments remain unexplained',()=>{
-  for(const rows of [pair(1,'40'),pair(1,'-1',1),pair(1,'101',1),pair(1,'40',1).slice(0,1),pair(1,'40',1,'0'),pair(1,'40',1,'')])assert.equal(review(rows).permissions.size,0);
+test('negative or excessive amounts and source-only installments remain unexplained',()=>{
+  for(const rows of [pair(1,'-1',1),pair(1,'101',1),pair(1,'40',1).slice(0,1),pair(1,'40',1,'0'),pair(1,'40',1,'')])assert.equal(review(rows).permissions.size,0);
 });
 for(const [name,resolve] of [['collector',reviewExpenseEquations],['source verifier',independentEquationReview]] as const)test(`${name} rejects two reported installments of 60 against a document of 100`,()=>{
   const inputs=[...pair(1,'60',1),...pair(2,'60',2)];
@@ -38,9 +38,38 @@ test('installments use the whole document budget once, including glosa and other
 test('ambiguous, missing or inconsistent members cannot authorize the remaining installment',()=>{
   for(const edit of [(r:EquationInput[])=>r.pop(),(r:EquationInput[])=>r.push(structuredClone(r[2]),structuredClone(r[3])),(r:EquationInput[])=>r[2].raw.vlrDocumento='',(r:EquationInput[])=>{r[2].raw.vlrDocumento='200';r[3].raw.valorDocumento=200;}]){const rows=[...pair(1,'40',1),...pair(2,'10',2)];edit(rows);assert.equal(review(rows).permissions.size,0);}
 });
-test('a split across competences closes once against the document face only in a complete-year cohort',()=>{
+const bases=(r:ReturnType<typeof review>)=>[...new Set(r.permissions.values())];
+test('a split across competences closes once against the document face',()=>{
   const rows=[...pair(1,'40'),...pair(2,'60')],r=review(rows);assert.equal(r.permissions.size,4);assert.equal(r.decisions.length,1);assert.equal(r.decisions[0].basis,'balanced-document-split');assert.deepEqual(r.decisions[0].months,[1,2]);
-  assert.equal(review(rows,{...scope,months:[1,2]}).permissions.size,0);assert.equal(review([...pair(1,'40'),...pair(2,'59')]).permissions.size,0);
+});
+test('a partial-year scope accepts a split only when the rows sum exactly to the document',()=>{
+  const eleven={...scope,months:Array.from({length:11},(_,i)=>i+2)},exact=[...pair(2,'40'),...pair(3,'60')];
+  for(const s of [eleven,{...scope,months:[2,3]}]){const r=review(exact,s);assert.equal(r.permissions.size,4);assert.deepEqual(bases(r),['balanced-document-split']);assert.deepEqual(r.decisions[0].months,[2,3]);}
+  for(const s of [eleven,scope])for(const nets of [['40','59'],['40','59.99']]){const r=review([...pair(2,nets[0]),...pair(3,nets[1])],s);assert.ok(!bases(r).includes('balanced-document-split'));assert.ok(r.decisions.every(d=>d.basis!=='balanced-document-split'));}
+  assert.equal(review([...pair(2,'40'),...pair(3,'61')],eleven).holds[0].reason,'over-document-limit');
+  assert.equal(canonical(review(exact,scope).decisions),canonical(review(exact,eleven).decisions));
+});
+test('a gap that both sources report and no rule explains is marked as unexplained, never as a split',()=>{
+  const single=pair(1,'40'),r=review(single);assert.equal(r.permissions.get(equationKey(single[0])),'unexplained-document-gap');assert.equal(r.permissions.get(equationKey(single[1])),'unexplained-document-gap');assert.equal(r.decisions.length,1);assert.equal(r.decisions[0].basis,'unexplained-document-gap');assert.deepEqual(r.decisions[0].months,[1]);
+  const open=review([...pair(1,'40'),...pair(2,'59')]);assert.equal(open.permissions.size,4);assert.deepEqual(bases(open),['unexplained-document-gap']);
+  const mixed=[...pair(1,'100'),...pair(2,'0')];mixed[2].raw.vlrDocumento='50';mixed[3].raw.valorDocumento=50;const m=review(mixed);assert.equal(m.permissions.size,2);assert.equal(m.permissions.get(equationKey(mixed[2])),'unexplained-document-gap');
+  for(const net of ['99.95','100','100.06','-1','-40'])assert.equal(review(pair(1,net)).permissions.size,0,net);
+  const disagree=pair(1,'40');disagree[1].raw.valorLiquido=41;assert.equal(review(disagree).permissions.size,0);
+  assert.equal(review(pair(1,'40').slice(0,1)).permissions.size,0);
+  assert.equal(review([...pair(1,'40'),...pair(2,'-5')]).permissions.size,0);
+  const repeated=[...pair(1,'40'),...pair(1,'40')];assert.equal(review(repeated).permissions.size,0);
+  const twoRows=[...pair(1,'40'),...pair(2,'59')],t=review(twoRows);assert.equal(t.documentGaps.get(equationKey(twoRows[0])),100);assert.equal(t.documentGaps.get(equationKey(twoRows[2])),100);assert.equal(independentEquationReview(scope,twoRows).shortfalls.get(equationKey(twoRows[2])),100);assert.equal(t.documentGaps.size,2);
+  assert.equal(review([...pair(1,'40'),...pair(2,'59.97')]).permissions.size,0);
+  const glosas=(rows:EquationInput[],values:number[])=>{rows.forEach((r,i)=>{const g=values[Math.floor(i/2)];if(r.kind==='annual')r.raw.vlrGlosa=String(g);else r.raw.valorGlosa=g;});return rows;};
+  const perRow=glosas([...pair(1,'30'),...pair(2,'50')],[0,20]),p=review(perRow);assert.equal(p.permissions.size,4);assert.equal(p.permissions.get(equationKey(perRow[0])),'balanced-document-split');assert.equal(p.permissions.get(equationKey(perRow[2])),'balanced-document-split');assert.equal(p.decisions.length,1);assert.equal(p.decisions[0].annualKeys.length,2);assert.equal(p.documentGaps.size,0);
+  for(const s of [scope,{...scope,months:[1,2]}])assert.deepEqual(bases(review(glosas([...pair(1,'30'),...pair(2,'50')],[0,20]),s)),['balanced-document-split']);
+  for(const nets of [['30','49.99'],['30','50.01']])assert.ok(!bases(review(glosas([...pair(1,nets[0]),...pair(2,nets[1])],[0,20]))).includes('balanced-document-split'),nets[1]);
+  assert.deepEqual(bases(review(glosas([...pair(1,'30'),...pair(2,'50')],[20,20]))),['balanced-document-split']);assert.ok(!bases(review(glosas([...pair(1,'30'),...pair(2,'30')],[20,20]))).includes('balanced-document-split'));
+  assert.equal(review(glosas([...pair(1,'30'),...pair(2,'50'),...pair(3,'-0.01')],[0,20,0.01])).permissions.size,0);
+  const otherFace=glosas([...pair(1,'30'),...pair(2,'50')],[0,20]);otherFace[2].raw.vlrDocumento='101';otherFace[3].raw.valorDocumento=101;assert.ok(!bases(review(otherFace)).includes('balanced-document-split'));
+  const ownGlosa=glosas([...pair(1,'30'),...pair(2,'40')],[0,20]),o=review(ownGlosa);assert.deepEqual(bases(o),['unexplained-document-gap']);assert.equal(o.documentGaps.get(equationKey(ownGlosa[0])),1000);assert.equal(o.documentGaps.get(equationKey(ownGlosa[2])),1000);
+  const sharedGlosa=glosas([...pair(1,'30'),...pair(2,'40')],[20,20]),s=review(sharedGlosa);assert.equal(s.documentGaps.get(equationKey(sharedGlosa[0])),1000);
+  const withInstallment=review([...pair(1,'40'),...pair(2,'70',1)]);assert.equal(withInstallment.permissions.size,0);assert.equal(withInstallment.holds.length,1);
 });
 test('a document shared by categories can close without attributing the full face to each occurrence',()=>{
   const rows=[...pair(1,'90'),...pair(1,'10')];rows[2].source.row=22;rows[3].source.row=22;rows[2].raw.txtDescricao='OTHER';rows[3].raw.tipoDespesa='OTHER';
@@ -51,7 +80,7 @@ test('duplicate occurrence counts, missing counterpart, invalid group member or 
   const duplicated=[...good,structuredClone(good[0]),structuredClone(good[1])];assert.equal(review(duplicated).permissions.size,0);
   assert.equal(review(good.slice(0,3)).permissions.size,0);
   const invalid=[...good,...pair(3,'0')];invalid[4].raw.vlrDocumento='';assert.equal(review(invalid).permissions.size,0);
-  const other=structuredClone(good);other[2].personId=2;other[2].raw.ideCadastro='2';other[3].personId=2;assert.equal(review(other).permissions.size,0);
+  const other=structuredClone(good);other[2].personId=2;other[2].raw.ideCadastro='2';other[3].personId=2;assert.deepEqual(bases(review(other)),['unexplained-document-gap']);
   const falseIdentity=pair(1,'40',1);falseIdentity[0].raw.ideCadastro='2';assert.equal(review(falseIdentity).permissions.size,0);
 });
 function flights(){

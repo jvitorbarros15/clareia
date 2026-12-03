@@ -2654,6 +2654,30 @@ check('the record detail shows the possible-duplicate line only for a flagged re
   assert.ok(!(await open(false)).includes('Possível duplicidade'), 'an unflagged record does not');
 });
 
+check('a restitution and an unexplained gap show on the record row and in its detail, and only there', async () => {
+  const open = async mark => {
+    const page = await at(1440, { before: mark ? page => page.route(/despesas.json/, async route => { const res = await route.fetch(), rows = await res.json(); await route.fulfill({ response: res, json: Array.isArray(rows) ? rows.map(r => ({ ...r, ...mark })) : rows }); }) : undefined });
+    await page.locator('.bar-row').first().click();
+    await page.waitForSelector('#detail[open]');
+    await page.locator('#detail [data-action=records]').click();
+    const row = clean(await page.locator('#detail .record-row').first().innerText());
+    await page.locator('#detail .record-row').first().click();
+    await page.waitForFunction(() => document.querySelector('#detail-title').textContent === 'O registro por trás do valor');
+    const detail = clean(await page.locator('#detail').innerText());
+    assert.deepEqual(page.errors, []);
+    await page.close();
+    return { row, detail };
+  };
+  const returned = await open({ restitutionCents: 123456 });
+  assert.ok(returned.row.includes('R$ 1.234,56 devolvidos à Câmara'), 'row shows the returned value');
+  assert.ok(returned.detail.includes('R$ 1.234,56 devolvidos à Câmara neste documento'), 'detail shows the returned value');
+  const gap = await open({ financialBasis: 'unexplained-document-gap', documentGapCents: 9860 });
+  assert.ok(gap.row.includes('Aviso do Clareia: faltam R$ 98,60 para fechar com o valor do documento'), 'row shows the notice with the amount');
+  assert.ok(gap.detail.includes('Aviso do Clareia: faltam R$ 98,60 para os lançamentos deste documento fecharem com o valor do documento menos a glosa'), 'detail shows the notice with the amount');
+  const plain = await open({ restitutionCents: undefined, financialBasis: undefined, documentGapCents: undefined });
+  for (const part of [plain.row, plain.detail]) assert.ok(!part.includes('devolvidos à Câmara') && !part.includes('Aviso do Clareia'), 'an unmarked record shows neither');
+});
+
 check('phone: tapping an example question answers it and amounts clear their bars', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();

@@ -69,8 +69,9 @@ export type Scope={year:number;months:number[];ids:number[];legislature:number};
 export type Person={id:number;name:string;photo:string|null;sourceUrl:string;profileFetchedAt:string;uf?:string|null;ufNote?:string|null;party?:string|null;partyNote?:string|null;statusDate?:string|null;social?:{network:string;url:string}[]};
 export const UFS=new Set(['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO']);
 export type SourceRef={url:string;sha256?:string;row:number;fetchedAt:string};
-export type FinancialBasis='reported-installment'|'balanced-document-split';
-export type Expense={id:string;personId:number;year:number;month:number;category:string;supplier:string;supplierKey?:string;supplierVerified:boolean;supplierIdOdd?:true;documentId:string;documentNumber:string;date:string|null;lot?:string;receipt:string|null;cents:number;documentCents:number|null;disallowedCents:number|null;source:SourceRef;origin?:'both'|'annual'|'api';financialBasis?:FinancialBasis;sourceCents?:number;note?:string;duplicateFlag?:'possible'};
+// unexplained-document-gap: both sources agree on a net below document minus glosa and no rule explains it; published as reported, with a visible notice.
+export type FinancialBasis='reported-installment'|'balanced-document-split'|'unexplained-document-gap';
+export type Expense={id:string;personId:number;year:number;month:number;category:string;supplier:string;supplierKey?:string;supplierVerified:boolean;supplierIdOdd?:true;documentId:string;documentNumber:string;date:string|null;lot?:string;receipt:string|null;cents:number;documentCents:number|null;disallowedCents:number|null;source:SourceRef;origin?:'both'|'annual'|'api';financialBasis?:FinancialBasis;documentGapCents?:number;restitutionCents?:number;sourceCents?:number;note?:string;duplicateFlag?:'possible'};
 export type Page={url:string;sha256:string;file:string;fetchedAt:string;pass:number;count:number|null};
 export type Snapshot={id:string;metric:string;scope:Scope;people:Person[];records:Expense[];collectedAt:string;publishedAt:string;pages:Page[];validation:{stablePasses:number;recordCount:number;totalCents:number;independentTotalCents:string;duplicatePolicy:string;limitations:string[];sourceKind?:string;removedFromPrevious?:{personId:number;month:number;category:string;cents:number}[];heldMonths?:Record<string,number>;heldCompetences?:{personId:number;month:number;reasons:string[]}[];duplicateCompetences?:{personId:number;month:number;reason:DuplicateReason}[];signFix?:{count:number;deltaCents:number};apiSignFix?:{count:number};lots?:{runId:string;lot:number;reportSha256:string;contentSha256:string;auditCheckedAt:string}[]}};
 
@@ -101,7 +102,7 @@ export function normalize(raw:unknown,personId:number,scope:Scope,source:SourceR
   const r=expenseSchema.parse(raw);
   if(!scope.ids.includes(personId)||r.ano!==scope.year||!scope.months.includes(r.mes))throw new Error('Registro fora do recorte contratado');
   const net=cents(r.valorLiquido),face=cents(r.valorDocumento),glosa=r.valorGlosa===null?null:cents(r.valorGlosa);
-  if(glosa!==null&&Math.abs(face-glosa-net)>5&&!invertedApiShape(face,glosa,net,r.tipoDespesa)&&basis!=='reported-installment'&&basis!=='balanced-document-split')throw new Error('Documento menos glosa diverge do valor líquido: revisão obrigatória');
+  if(glosa!==null&&Math.abs(face-glosa-net)>5&&!invertedApiShape(face,glosa,net,r.tipoDespesa)&&!basis)throw new Error('Documento menos glosa diverge do valor líquido: revisão obrigatória');
   const supplierId=(r.cnpjCpfFornecedor||'').replace(/\D/g,'');
   // Only validated CNPJ businesses are grouped across records. CPF/missing IDs remain separate.
   const verified=validCnpj(supplierId),supplier=publicSupplier(r.nomeFornecedor,supplierId);
