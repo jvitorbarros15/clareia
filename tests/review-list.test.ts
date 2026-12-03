@@ -19,7 +19,7 @@ test('a confirmed party is not listed; a fallback and a missing party are',()=>{
 });
 test('only records published with the unexplained-gap notice are listed for review, with the difference',()=>{
   const record=(id:string,extra:Partial<Expense>):Expense=>({id,personId:1,year:2023,month:3,category:'TELEFONIA',supplier:'Empresa',supplierVerified:true,documentId:'10',documentNumber:'N1',date:null,receipt:null,cents:4000,documentCents:10000,disallowedCents:500,source:{url:'u',row:0,fetchedAt:'2026-01-01T00:00:00Z'},...extra});
-  const listed=gapReviewItems([record('a',{financialBasis:'unexplained-document-gap'}),record('b',{financialBasis:'balanced-document-split'}),record('c',{})],[person(1,'SP')]);
+  const listed=gapReviewItems([record('a',{financialBasis:'unexplained-document-gap',documentGapCents:986}),record('b',{financialBasis:'balanced-document-split'}),record('c',{})],[person(1,'SP')]);
   assert.deepEqual(listed.map(i=>i.recordId),['a']);
-  assert.match(gapReviewMarkdown('p',listed),/- 1 | Pessoa 1 | mês 3 | TELEFONIA | documento R$ 100.00 | glosa R$ 5.00 | líquido R$ 40.00 | diferença R$ 55.00 | a/);
+  assert.ok(gapReviewMarkdown('p',listed).includes('- 1 | Pessoa 1 | mês 3 | TELEFONIA | documento R$ 100.00 | glosa R$ 5.00 | líquido deste lançamento R$ 40.00 | falta no documento R$ 9.86 | a'));
 });

@@ -56,7 +56,10 @@ test('a gap that both sources report and no rule explains is marked as unexplain
   for(const net of ['99.95','100','100.06','-1','-40'])assert.equal(review(pair(1,net)).permissions.size,0,net);
   const disagree=pair(1,'40');disagree[1].raw.valorLiquido=41;assert.equal(review(disagree).permissions.size,0);
   assert.equal(review(pair(1,'40').slice(0,1)).permissions.size,0);
-  assert.equal(review([...pair(1,'40'),...pair(2,'-5')]).permissions.size,2);
+  assert.equal(review([...pair(1,'40'),...pair(2,'-5')]).permissions.size,0);
+  const repeated=[...pair(1,'40'),...pair(1,'40')];assert.equal(review(repeated).permissions.size,0);
+  const twoRows=[...pair(1,'40'),...pair(2,'59')],t=review(twoRows);assert.equal(t.documentGaps.get(equationKey(twoRows[0])),100);assert.equal(t.documentGaps.get(equationKey(twoRows[2])),100);assert.equal(independentEquationReview(scope,twoRows).shortfalls.get(equationKey(twoRows[2])),100);assert.equal(t.documentGaps.size,2);
+  assert.equal(review([...pair(1,'40'),...pair(2,'59.97')]).permissions.size,0);
   const withInstallment=review([...pair(1,'40'),...pair(2,'70',1)]);assert.equal(withInstallment.permissions.size,0);assert.equal(withInstallment.holds.length,1);
 });
 test('a document shared by categories can close without attributing the full face to each occurrence',()=>{

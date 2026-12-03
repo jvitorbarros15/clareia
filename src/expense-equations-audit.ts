@@ -5,7 +5,7 @@ import type {EquationInput,EquationDecision,EquationHold,MultiplicityDecision} f
 // Separate implementation of the same rules, not independent methodological
 // validation. No normalizer, money parser, permission or grouping code is reused.
 export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
-  const permissions=new Map<string,FinancialBasis>(),decisions:EquationDecision[]=[],blocked=new Set<string>(),holds:EquationHold[]=[],blockedKeys=new Set<string>(),originalGroups=new Map<string,EquationInput[]>();
+  const permissions=new Map<string,FinancialBasis>(),shortfalls=new Map<string,number>(),decisions:EquationDecision[]=[],blocked=new Set<string>(),holds:EquationHold[]=[],blockedKeys=new Set<string>(),originalGroups=new Map<string,EquationInput[]>();
   type Row={kind:'annual'|'api';person:number;year:number;month:number;document:string;key:string;signature:string;face:number|null;glosa:number|null;net:number;parcel:number|null};
   const groups=new Map<string,Row[]>();
   const parseMoney=(value:unknown)=>{
@@ -50,10 +50,11 @@ export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
     const face=annual[0].face,glosa=annual[0].glosa;
     const exactSplit=pairs.length>=2&&face!==null&&glosa!==null&&face>=0&&glosa>=0&&face>glosa&&annual.every(r=>r.face===face&&r.glosa===glosa&&r.net>=0&&BigInt(r.net)<=BigInt(face)-BigInt(glosa))&&annual.reduce((n,r)=>n+BigInt(r.net),0n)===BigInt(face)-BigInt(glosa);
     if(!exactSplit){
-      if(hasInstallment)continue;
-      const unexplained=pairs.filter(({a})=>a.face!==null&&a.glosa!==null&&a.face>=0&&a.glosa>=0&&a.net>=0&&BigInt(a.face)-BigInt(a.glosa)-BigInt(a.net)>5n&&!permissions.has(a.key));
+      if(hasInstallment||annual.some(r=>r.net<0))continue;
+      const missing=(r:Row)=>{let paid=0n;for(const other of annual)if(other.face===r.face&&other.glosa===r.glosa)paid+=BigInt(other.net);return BigInt(r.face!)-BigInt(r.glosa!)-paid;};
+      const unexplained=pairs.filter(({a})=>a.face!==null&&a.glosa!==null&&a.face>=0&&a.glosa>=0&&a.net>=0&&BigInt(a.face)-BigInt(a.glosa)-BigInt(a.net)>5n&&missing(a)>5n&&!permissions.has(a.key));
       if(unexplained.length){
-        for(const p of unexplained){permissions.set(p.a.key,'unexplained-document-gap');permissions.set(p.b.key,'unexplained-document-gap');}
+        for(const p of unexplained){permissions.set(p.a.key,'unexplained-document-gap');permissions.set(p.b.key,'unexplained-document-gap');shortfalls.set(p.a.key,Number(missing(p.a)));}
         decisions.push({basis:'unexplained-document-gap',personId:unexplained[0].a.person,year:unexplained[0].a.year,documentKey:hash(group),annualKeys:unexplained.map(p=>p.a.key).sort(),apiKeys:unexplained.map(p=>p.b.key).sort(),months:[...new Set(unexplained.map(p=>p.a.month))].sort((x,y)=>x-y)});
       }
       continue;
@@ -70,7 +71,7 @@ export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
     original.forEach(input=>blockedKeys.add(auditKey(input)));
     holds.push({personId:original[0].personId,year:scope.year,documentKey:hash(group),months:[...new Set(original.map(input=>Number(input.kind==='annual'?input.raw.numMes:input.raw.mes)))].sort((a,b)=>a-b),annualKeys:original.filter(input=>input.kind==='annual').map(auditKey).sort(),apiKeys:original.filter(input=>input.kind==='api').map(auditKey).sort(),reason:'document-group-unconfirmed'});
   }
-  return {permissions,decisions,holds,blockedKeys};
+  return {permissions,decisions,holds,blockedKeys,shortfalls};
 }
 
 export function independentFlightMultiplicity(scope:Scope,inputs:EquationInput[]){

@@ -57,10 +57,10 @@ export async function writeSignReview(publicationId:string,items:SignItem[]):Pro
   console.error(`Sinal corrigido: ${items.length} registros em ${file}`);
 }
 
-export type GapItem={id:number;name:string;month:number;category:string;recordId:string;documentCents:number;disallowedCents:number;cents:number};
+export type GapItem={id:number;name:string;month:number;category:string;recordId:string;documentCents:number;disallowedCents:number;cents:number;gapCents:number};
 // Records published with the Clareia notice: both sources agree on a net below document minus glosa and no rule explains it.
-export const gapReviewItems=(records:Expense[],people:Person[]):GapItem[]=>records.flatMap(r=>r.financialBasis==='unexplained-document-gap'?[{id:r.personId,name:people.find(p=>p.id===r.personId)?.name??'',month:r.month,category:r.category,recordId:r.id,documentCents:r.documentCents??0,disallowedCents:r.disallowedCents??0,cents:r.cents}]:[]);
-export const gapReviewMarkdown=(publicationId:string,items:GapItem[])=>[`# Conta do documento não fecha (publicado com aviso) - ${publicationId}`,'',...[...items].sort((a,b)=>a.id-b.id||a.month-b.month).map(i=>`- ${i.id} | ${i.name} | mês ${i.month} | ${i.category} | documento ${brl(i.documentCents)} | glosa ${brl(i.disallowedCents)} | líquido ${brl(i.cents)} | diferença ${brl(i.documentCents-i.disallowedCents-i.cents)} | ${i.recordId}`),''].join('\n');
+export const gapReviewItems=(records:Expense[],people:Person[]):GapItem[]=>records.flatMap(r=>r.financialBasis==='unexplained-document-gap'?[{id:r.personId,name:people.find(p=>p.id===r.personId)?.name??'',month:r.month,category:r.category,recordId:r.id,documentCents:r.documentCents??0,disallowedCents:r.disallowedCents??0,cents:r.cents,gapCents:r.documentGapCents??0}]:[]);
+export const gapReviewMarkdown=(publicationId:string,items:GapItem[])=>[`# Conta do documento não fecha (publicado com aviso) - ${publicationId}`,'',...[...items].sort((a,b)=>a.id-b.id||a.month-b.month).map(i=>`- ${i.id} | ${i.name} | mês ${i.month} | ${i.category} | documento ${brl(i.documentCents)} | glosa ${brl(i.disallowedCents)} | líquido deste lançamento ${brl(i.cents)} | falta no documento ${brl(i.gapCents)} | ${i.recordId}`),''].join('\n');
 export async function writeGapReview(publicationId:string,items:GapItem[]):Promise<void>{
   const file=path.join(reviewDir(),`${publicationId}-conta-nao-fecha.md`);
   await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,gapReviewMarkdown(publicationId,items));

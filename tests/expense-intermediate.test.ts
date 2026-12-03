@@ -384,12 +384,17 @@ test('a partial-year restitution memo row publishes next to its full debit and c
   memo.restitutionCents=1;assert.ok((await auditExpenseBatch(r.report,r.selectedTemporal,r.selectedScope,hash('proposal'),r.read)).failures.some(f=>f.code==='financial-records-coverage-or-union'));
   const partial=await setup(t,url=>url.endsWith('.zip')?restitutionAnnual([full('COMBUSTÍVEIS','100.00','100.00','0','10','0')+';0',full('COMBUSTÍVEIS','0','100.00','0','10','0')+';30.00']):twinApi([near(100,100),near(100,0)])(url));
   assert.equal(partial.report.cells[0].status,'complete');assert.equal(partial.report.cells[0].totalCents,10000);assert.equal(partial.report.cells[0].records.find(x=>x.cents===0)!.restitutionCents,3000);
+  const paid=await setup(t,url=>url.endsWith('.zip')?restitutionAnnual([full('COMBUSTÍVEIS','100.00','100.00','0','10','0')+';30.00']):twinApi([near(100,100)])(url));
+  assert.equal(paid.report.cells[0].status,'complete');assert.equal(paid.report.cells[0].totalCents,10000);assert.equal(paid.report.cells[0].records[0].restitutionCents,3000);assert.equal(paid.report.cells[0].records[0].financialBasis,undefined);
 });
 test('a gap of more than 5 cents that both sources report is published as reported and marked; a split that does not sum is not a split',async t=>{
   const six=await setup(t,url=>url.endsWith('.zip')?offAnnual('99.94'):twinApi([near(100,99.94)])(url));
   const c=six.report.cells[0];assert.equal(c.status,'complete');assert.equal(c.totalCents,9994);assert.equal(c.records[0].financialBasis,'unexplained-document-gap');assert.equal(c.records[0].documentCents,10000);assert.equal(c.diagnostics?.annualCentsTolerated,undefined);assert.equal(six.report.equationDecisions[0].basis,'unexplained-document-gap');
   const open=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','40.00','100.00','0','10','0'),full('TELEFONIA','59.00','100.00','0','10','0')]):twinApi([near(100,40),{...near(100,59),tipoDespesa:'TELEFONIA'}])(url));
-  assert.equal(open.report.cells[0].status,'complete');assert.equal(open.report.cells[0].totalCents,9900);assert.deepEqual(open.report.cells[0].records.map(x=>x.financialBasis),['unexplained-document-gap','unexplained-document-gap']);
+  assert.equal(open.report.cells[0].status,'complete');assert.equal(open.report.cells[0].totalCents,9900);assert.deepEqual(open.report.cells[0].records.map(x=>x.financialBasis),['unexplained-document-gap','unexplained-document-gap']);assert.deepEqual(open.report.cells[0].records.map(x=>x.documentGapCents),[100,100]);assert.equal(c.records[0].documentGapCents,6);
+  const repeated=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','40.00','100.00','0','10','0'),full('COMBUSTÍVEIS','40.00','100.00','0','10','0')]):twinApi([near(100,40),near(100,40)])(url));
+  assert.equal(repeated.report.cells[0].status,'held-review');assert.deepEqual(repeated.report.cells[0].reasons,['financial-normalization-failed']);assert.deepEqual(repeated.report.cells[0].records,[]);
+  open.report.cells[0].records[0].documentGapCents=5900;assert.ok((await auditExpenseBatch(open.report,open.selectedTemporal,open.selectedScope,hash('proposal'),open.read)).failures.some(f=>f.code==='financial-records-coverage-or-union'));
   c.records[0].financialBasis='balanced-document-split';assert.ok((await auditExpenseBatch(six.report,six.selectedTemporal,six.selectedScope,hash('proposal'),six.read)).failures.some(f=>f.code==='financial-records-coverage-or-union'));
 });
 test('an API row without an exact annual twin stays held even next to a twin or one cent away',async t=>{

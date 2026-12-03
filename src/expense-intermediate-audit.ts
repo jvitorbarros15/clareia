@@ -129,7 +129,7 @@ export async function auditExpenseBatch(report:ExpenseBatch,temporal:TemporalRep
   const twinInputs=(annualStable?equationInputs:[]).map(i=>{const n=i.kind==='api'?twins.get(hash(JSON.stringify(['api',i.personId,i.source.url,i.source.sha256,i.source.row]))):undefined;return n===undefined?i:{...i,raw:twinRaw(i.raw,n)};});
   const equationReview=independentEquationReview(scope,twinInputs);
   const multiplicityReview=independentFlightMultiplicity(scope,twinInputs);
-  if(report.equationRule!=='camara.ceap.correlated-net.v2'||canonical(report.equationDecisions)!==canonical(equationReview.decisions))fail('equation-review-evidence');
+  if(report.equationRule!=='camara.ceap.correlated-net.v3'||canonical(report.equationDecisions)!==canonical(equationReview.decisions))fail('equation-review-evidence');
   if(canonical(report.equationHolds)!==canonical(equationReview.holds))fail('equation-review-holds');
   if(report.multiplicityRule!=='camara.ceap.sigepa-publish-flag.v3'||canonical(report.multiplicityDecisions)!==canonical(multiplicityReview.decisions))fail('multiplicity-review-evidence');
   if(report.portalRule!=='camara.ceap.sigepa-portal-ledger.v1'||typeof report.portalRequested!=='boolean')fail('portal-review-contract');
@@ -166,7 +166,7 @@ export async function auditExpenseBatch(report:ExpenseBatch,temporal:TemporalRep
       else{
         dup=unresolved.some(r=>!portalCovered.has(rowKey(r)))||duplicates(annual)?'ambiguous-identical-occurrences':repeatedTicket||b.some(r=>(apiCounts.get(canonical(r.raw))??0)>1)?'sigepa-unit-unconfirmed':null;
         let ar:Expense[]=[],br:Expense[]=[];
-        try{ar=annual.map(r=>project(r,c.personId,scope,'annual',second.csvHash,permission('annual',c.personId,r)));br=b.map(r=>{const n=twins.get(twinKey(c.personId,r));return project(n===undefined?r:{...r,raw:twinRaw(r.raw,n)},c.personId,scope,'api',undefined,permission('api',c.personId,r));});}catch{reasons=['financial-normalization-failed'];}
+        try{ar=annual.map(r=>{const projected=project(r,c.personId,scope,'annual',second.csvHash,permission('annual',c.personId,r)),missing=equationReview.shortfalls.get(hash(JSON.stringify(['annual',c.personId,r.source.url,second.csvHash,r.row])));return missing===undefined?projected:{...projected,documentGapCents:missing};});br=b.map(r=>{const n=twins.get(twinKey(c.personId,r));return project(n===undefined?r:{...r,raw:twinRaw(r.raw,n)},c.personId,scope,'api',undefined,permission('api',c.personId,r));});}catch{reasons=['financial-normalization-failed'];}
         if(!reasons.length){const first=new Map<string,string>();annual.forEach((r,i)=>{const raw=canonical(r.raw),seen=first.get(ar[i].id);if(seen!==undefined&&seen!==raw){reasons=['supplier-only-difference'];dup=null;}first.set(ar[i].id,raw);});}
         if(!reasons.length){
           const key=(r:Expense)=>canonical([r.personId,r.month,blank(r.documentId),r.category,r.cents]),pool=new Map<string,Expense[]>(),left:Expense[]=[],matches:{a:Expense;b:Expense}[]=[];
