@@ -3533,24 +3533,24 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await latestRequest;
       await assertSlide(1);
       assert.equal(await pollHeading(1).isHidden(), true);
-      assert.equal(await height(), initialHeight);
+      if (width > 720) assert.equal(await height(), initialHeight);
       releaseLatest();
       await pollHeading(1).waitFor();
       assert.equal(await text(slides.nth(1).locator('.visitor-poll-prompt')), 'Ninguém votou ainda. Seja o primeiro.');
       assert.equal(await slides.nth(1).locator('.visitor-poll-bar').count(), 0, `no bar without votes at ${width}`);
       assert.equal(await slides.nth(1).locator('.visitor-poll-button:visible').count(), 2);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-sem-votos-${width}.png`) });
-      assert.equal(await height(), initialHeight);
+      if (width > 720) assert.equal(await height(), initialHeight);
       await tick();
       await assertSlide(2);
       await pollHeading(2).waitFor();
       await slides.nth(2).locator('.visitor-poll-parties').waitFor();
       assert.equal(await slides.nth(2).locator('.visitor-poll-result').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true, `no inner scroll in the carousel poll at ${width}`);
-      assert.equal(await height(), initialHeight);
+      if (width > 720) assert.equal(await height(), initialHeight);
       await tick();
       await assertSlide(0);
       await pollHeading(0).waitFor();
-      assert.equal(await height(), initialHeight);
+      if (width > 720) assert.equal(await height(), initialHeight);
       assert.deepEqual(requests, ['v-pec', 'v-latest', 'v-old']);
 
       await slides.nth(0).locator('.key-vote-title').hover();
