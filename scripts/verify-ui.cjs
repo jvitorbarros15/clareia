@@ -3458,7 +3458,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
         browserChoice = choice;
       }
       return route.fulfill({ json: browserToken && browserToken === headers['x-poll-token']
-        ? { choice: browserChoice, yes, no: 10 - yes, revision } : { choice: null } });
+        ? { choice: browserChoice, yes, no: 10 - yes, revision } : { choice: null, yes, no: 10 - yes } });
     });
   };
 
@@ -3481,7 +3481,8 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
         requests.push(id);
         if (id === 'v-latest') await delayedLatest;
         const returning = id === 'v-old' && route.request().headers()['x-poll-token'] === 'c'.repeat(64);
-        return route.fulfill({ json: returning ? { choice: 'no', yes: 7, no: 3, revision: 1 } : { choice: null } });
+        // v-latest has no votes yet and v-pec answers without totals, as the Worker does when it cannot read them.
+        return route.fulfill({ json: returning ? { choice: 'no', yes: 7, no: 3, revision: 1 } : id === 'v-latest' ? { choice: null, yes: 0, no: 0 } : { choice: null } });
       });
     } });
     try {
@@ -3498,6 +3499,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
         assert.equal(await block.locator('.key-vote-slide[inert][aria-hidden="true"]:not([hidden])').count(), 2);
       };
       await pollHeading(0).waitFor();
+      assert.equal(await text(slides.nth(0).locator('.visitor-poll-prompt')), 'Vote para ver o placar.', `no totals keeps the prompt at ${width}`);
       await carousel.mouse.move(0, 0);
       assert.equal(await block.getAttribute('aria-roledescription'), 'carrossel');
       assert.ok(await block.getAttribute('aria-label'));
@@ -3534,6 +3536,10 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await height(), initialHeight);
       releaseLatest();
       await pollHeading(1).waitFor();
+      assert.equal(await text(slides.nth(1).locator('.visitor-poll-prompt')), 'Ninguém votou ainda. Seja o primeiro.');
+      assert.equal(await slides.nth(1).locator('.visitor-poll-bar').count(), 0, `no bar without votes at ${width}`);
+      assert.equal(await slides.nth(1).locator('.visitor-poll-button:visible').count(), 2);
+      if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-sem-votos-${width}.png`) });
       assert.equal(await height(), initialHeight);
       await tick();
       await assertSlide(2);
@@ -3621,7 +3627,15 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
       assert.equal(await homePoll.locator('.visitor-poll-people').getAttribute('aria-hidden'), 'true');
       assert.equal(await homePoll.locator('.visitor-poll-people .icon:visible').count(), 3);
-      assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), 'Vote para ver o placar.');
+      assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), '10 votos até agora · Sim 7 · Não 3');
+      const beforeBar = await homePoll.locator('.visitor-poll-controls .visitor-poll-bar').evaluate(el => {
+        const box = el.getBoundingClientRect(), prompt = el.previousElementSibling.getBoundingClientRect(), actions = el.nextElementSibling.getBoundingClientRect();
+        return { share: el.style.getPropertyValue('--yes-share'), height: box.height, width: box.width, below: box.top >= prompt.bottom, above: box.bottom < actions.top };
+      });
+      assert.equal(beforeBar.share, '70%');
+      assert.ok(beforeBar.height === 10 && beforeBar.width > 200 && beforeBar.below && beforeBar.above, `pre-vote bar sits between the counts and the buttons at ${width}: ${JSON.stringify(beforeBar)}`);
+      assert.match(await text(homePoll.locator('.visitor-poll-note')), /não é pesquisa estatística/);
+      assert.doesNotMatch(await text(homePoll), /bancada|partido/i, 'no party comparison before the vote');
       assert.equal(await homePoll.locator('.visitor-poll-result').isHidden(), true);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-${width}.png`) });
       const choices = [['yes', 'rgb(21, 81, 255)'], ['no', 'rgb(156, 47, 40)']];
@@ -3690,6 +3704,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await poll.waitFor({state: 'visible'});
       assert.match(await text(poll.locator('.visitor-poll-note')), /não é pesquisa estatística nem dado oficial da Câmara/);
       assert.equal(await poll.locator('.visitor-poll-result').isHidden(), true);
+      assert.equal(await text(poll.locator('.visitor-poll-prompt')), '10 votos até agora · Sim 7 · Não 3');
       if (process.env.VOTE_SCREENSHOTS) await votePage.locator('#detail').screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `enquete-${width}.png`) });
       await poll.getByRole('button', {name: 'Sim', exact: true}).click();
       const result = poll.locator('.visitor-poll-result');

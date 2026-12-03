@@ -21,6 +21,10 @@ const TOKEN = /^[0-9a-f]{64}$/;
 const RESULT = `SELECT r.choice, t.yes, t.no, t.revision
   FROM poll_receipts r JOIN poll_totals t USING (vote_id)
   WHERE r.vote_id = ? AND r.token_hash = ?`;
+const TOTALS = 'SELECT yes, no FROM poll_totals WHERE vote_id = ?';
+// Every visitor reads the totals before voting, so each Cloudflare location asks D1 at most once per poll in this window.
+const TOTALS_TTL_SECONDS = 30;
+type EdgeCache = {match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void>};
 const TURNSTILE_HOSTS = ['clareia.org', 'www.clareia.org', 'clareia.clareia.workers.dev'];
 const TURNSTILE_DUMMY_SECRETS = ['1', '2', '3'].map(n => `${n}x0000000000000000000000000000000AA`);
 const encode = (value: string) => new TextEncoder().encode(value);
@@ -103,7 +107,28 @@ export async function servePoll(request: Request, env: PollEnv): Promise<Respons
 
   try {
     if (!await isPublished(request, env.ASSETS, id)) return json({error: 'not_found'}, 404);
-    if (!token) return json({choice: null});
+    // The key holds the poll id alone, so a query string or a header cannot force a fresh D1 read.
+    const cache = (globalThis as {caches?: {default?: EdgeCache}}).caches?.default;
+    const cacheKey = `${url.origin}/api/enquetes/${id}`;
+    const totals = async () => {
+      const row = await db.prepare(TOTALS).bind(id).first<{yes: number; no: number}>();
+      const body = {choice: null, yes: row?.yes ?? 0, no: row?.no ?? 0};
+      await cache?.put(cacheKey, Response.json(body, {headers: {'Cache-Control': `max-age=${TOTALS_TTL_SECONDS}`}}));
+      return body;
+    };
+    if (!token) {
+      // A visitor who has not voted still gets the vote buttons when the totals cannot be read.
+      try {
+        const cached = await cache?.match(cacheKey);
+        if (cached) return json(await cached.json());
+        // workers.dev has no edge cache, so a read that misses it counts against the visitor's limit.
+        if (!ip || !(await limiter.limit({key: await rateKey(secret, ip)})).success) return json({choice: null});
+        return json(await totals());
+      } catch (error) {
+        console.error(`poll totals failed: ${error instanceof Error ? error.message : error}`);
+        return json({choice: null});
+      }
+    }
     if (!ip) return json({error: 'unavailable'}, 503);
     const key = await rateKey(secret, ip);
     if (!(await limiter.limit({key})).success ||
@@ -113,7 +138,7 @@ export async function servePoll(request: Request, env: PollEnv): Promise<Respons
     if (request.method === 'POST' && !await passesTurnstile(turnstileSecret, turnstile!, ip)) return json({error: 'turnstile'}, 403);
     const tokenHash = hex(await crypto.subtle.digest('SHA-256', encode(`${id}:${token}`)));
     const result = db.prepare(RESULT).bind(id, tokenHash);
-    if (request.method === 'GET') return json(await result.first<Result>() ?? {choice: null});
+    if (request.method === 'GET') return json(await result.first<Result>() ?? await totals());
 
     // Updating the same receipt moves the existing vote. Repeating the current choice is a no-op.
     const save = db.prepare(`INSERT INTO poll_receipts (vote_id, token_hash, choice)

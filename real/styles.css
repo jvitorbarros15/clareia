@@ -1222,6 +1222,9 @@ body[data-model=explorador] .visitor-poll{--poll-yes-ink:#82a9ff;--poll-no-ink:#
 .visitor-poll :is(.visitor-poll-note,.visitor-poll-status,.visitor-poll-tally,.visitor-poll-parties){margin:8px 0 0;font-size:13px;line-height:1.45}
 .visitor-poll .visitor-poll-note{color:var(--muted);font-size:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .visitor-poll .visitor-poll-prompt{color:var(--muted);font-size:13px;margin:0 0 10px}
+.visitor-poll-prompt strong{color:var(--ink)}
+.visitor-poll-prompt [data-side]{color:var(--poll-side-ink);font-weight:650;white-space:nowrap}
+.visitor-poll-controls .visitor-poll-bar{margin:0 0 14px}
 .visitor-poll-actions{display:flex;gap:10px}
 .visitor-poll-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:1;min-width:0;min-height:48px;border:1px solid color-mix(in srgb,var(--poll-side-ink) 38%,var(--line));border-radius:8px;color:var(--poll-side-ink);background:color-mix(in srgb,var(--poll-side-ink) 7%,var(--surface));font-size:15px;font-weight:650;transition:background .15s,color .15s,border-color .15s}
 .visitor-poll-button .icon{width:17px;height:17px}

@@ -1142,6 +1142,14 @@
       if (rows) showParties(rows);
       else void loadVoteDetail(id).then(v => showParties(v.rows.map(row => ({row, counts: partyRowCounts(row)})))).catch(() => {});
     };
+    // Without totals from the server the prompt in the markup stays.
+    const showTotals = data => {
+      if (data?.choice !== null || ![data.yes, data.no].every(count => Number.isSafeInteger(count) && count >= 0)) return;
+      const total = data.yes + data.no, prompt = controls.querySelector('.visitor-poll-prompt');
+      if (!total) { prompt.textContent = 'Ninguém votou ainda. Seja o primeiro.'; return; }
+      prompt.innerHTML = `<strong>${number(total)} ${total === 1 ? 'voto' : 'votos'} até agora</strong> <span aria-hidden="true">·</span> <span data-side="yes">Sim ${number(data.yes)}</span> <span aria-hidden="true">·</span> <span data-side="no">Não ${number(data.no)}</span>`;
+      prompt.insertAdjacentHTML('afterend', `<div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${Math.round(data.yes / total * 1000) / 10}%"></div>`);
+    };
     votePolls.set(box, {id, showResult});
     const publishResult = (data, focus = false) => {
       for (const mountedBox of document.querySelectorAll('.visitor-poll')) {
@@ -1163,6 +1171,7 @@
       const data = await response.json();
       if (!box.isConnected) return;
       if (validPollResult(data)) publishResult(data);
+      else if (canVote) showTotals(data);
     } catch { return dropPoll(); }
     if (!canVote) return dropPoll();
     showPoll();

@@ -109,8 +109,8 @@ test('concurrent retries count once and changes move the vote between sides in t
   assert.equal(voteKeys.length, 8);
   const switches = Array.from({length: 8}, () => worker.fetch(request('v1', tokenA, 'no'), env));
   for (const response of await Promise.all(switches)) assert.deepEqual(await response.json(), {choice:'no', yes:0, no:1, revision:2});
-  assert.deepEqual(await (await worker.fetch(request('v1'), env)).json(), {choice:null});
-  assert.deepEqual(await (await worker.fetch(request('v1', tokenB), env)).json(), {choice:null});
+  assert.deepEqual(await (await worker.fetch(request('v1'), env)).json(), {choice:null, yes:0, no:1});
+  assert.deepEqual(await (await worker.fetch(request('v1', tokenB), env)).json(), {choice:null, yes:0, no:1});
   assert.deepEqual(await (await worker.fetch(request('v1', tokenB, 'no'), env)).json(), {choice:'no', yes:0, no:2, revision:3});
   assert.deepEqual(await (await worker.fetch(request('v2', tokenA, 'no'), env)).json(), {choice:'no', yes:0, no:1, revision:1});
   assert.deepEqual(await (await worker.fetch(request('v1', tokenA, 'yes'), env)).json(), {choice:'yes', yes:1, no:1, revision:4});
@@ -295,10 +295,58 @@ test('closing a poll deletes its receipts, keeps the totals and takes no new bal
   const close = sqlite.prepare('INSERT INTO poll_totals (vote_id, yes, no, closed) VALUES (?, 0, 0, 1) ON CONFLICT (vote_id) DO UPDATE SET closed = 1');
   close.run('v1');
   assert.deepEqual(sqlite.prepare('SELECT vote_id FROM poll_receipts').all().map(row => row.vote_id), ['v2']);
-  assert.deepEqual(await (await worker.fetch(request('v1', tokenA), env)).json(), {choice: null});
+  assert.deepEqual(await (await worker.fetch(request('v1', tokenA), env)).json(), {choice: null, yes: 1, no: 1});
+  assert.deepEqual(await (await worker.fetch(request('v1'), env)).json(), {choice: null, yes: 1, no: 1});
   const late = await worker.fetch(request('v1', tokenA, 'no'), env);
   assert.equal(late.status, 409);
   assert.deepEqual(await late.json(), {error: 'closed'});
   assert.deepEqual({...sqlite.prepare("SELECT yes, no, closed FROM poll_totals WHERE vote_id = 'v1'").get()}, {yes:1, no:1, closed:1});
   assert.deepEqual(await (await worker.fetch(request('v2', tokenA), env)).json(), {choice:'no', yes:0, no:1, revision:1});
+});
+
+test('a visitor without a token reads only the totals, from the edge cache while it is fresh', async t => {
+  const {env, sqlite, gotKeys, limit} = setup();
+  const stored = new Map<string, Response>();
+  const scope = globalThis as {caches?: unknown};
+  scope.caches = {default: {
+    match: async (key: string) => stored.get(key)?.clone(),
+    put: async (key: string, response: Response) => { stored.set(key, response); },
+  }};
+  t.after(() => { delete scope.caches; sqlite.close(); });
+  const read = async (id: string, query = '') => {
+    const response = await worker.fetch(new Request(`${origin}/api/enquetes/${id}${query}`, {headers: {'CF-Connecting-IP': '192.0.2.5'}}), env);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store', 'the browser must not reuse this answer for a read with a token');
+    return response.json();
+  };
+  assert.deepEqual(await read('v2'), {choice: null, yes: 0, no: 0});
+  assert.equal(stored.get(`${origin}/api/enquetes/v2`)!.headers.get('Cache-Control'), 'max-age=30');
+  await worker.fetch(request('v1', tokenA, 'yes'), env);
+  await worker.fetch(request('v1', tokenB, 'no'), env);
+  await worker.fetch(request('v1', 'c'.repeat(64), 'yes'), env);
+  assert.deepEqual(await read('v1'), {choice: null, yes: 2, no: 1});
+  assert.equal((await worker.fetch(new Request(`${origin}/api/enquetes/unpublished`), env)).status, 404);
+  assert.deepEqual([...stored.keys()], [`${origin}/api/enquetes/v2`, `${origin}/api/enquetes/v1`]);
+
+  const limiterCalls = gotKeys.length;
+  env.POLLS = {prepare: () => assert.fail('a cached read must not reach D1'), batch: async () => assert.fail('unexpected batch')};
+  assert.deepEqual(await read('v1', '?x=1'), {choice: null, yes: 2, no: 1}, 'a query string does not skip the cache');
+  assert.equal(gotKeys.length, limiterCalls, 'a cached read does not spend the rate limit');
+
+  stored.clear();
+  limit();
+  assert.deepEqual(await read('v1'), {choice: null}, 'a limited visitor gets the vote buttons without totals and without D1');
+});
+
+test('totals that cannot be read leave a visitor without a token able to vote', async t => {
+  const {env, sqlite} = setup();
+  t.after(() => sqlite.close());
+  const logged = t.mock.method(console, 'error', () => {});
+  env.POLLS = {prepare: () => { throw new Error('D1 is down'); }, batch: async () => { throw new Error('D1 is down'); }};
+  const response = await worker.fetch(request('v1'), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {choice: null});
+  assert.match(String(logged.mock.calls[0].arguments[0]), /D1 is down/);
+  const noAddress = await worker.fetch(new Request(`${origin}/api/enquetes/v1`), env);
+  assert.deepEqual(await noAddress.json(), {choice: null});
+  assert.equal(logged.mock.callCount(), 1);
 });
