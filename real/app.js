@@ -1049,7 +1049,6 @@
   const votePollMarkup = (placement, reserveSpace = false) => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" ${reserveSpace ? 'data-poll-pending inert' : 'hidden'}>
     <div class="visitor-poll-heading">
       <h3 id="visitor-poll-title-${placement}">Como os visitantes do Clareia votaram</h3>
-      <div class="visitor-poll-people" aria-hidden="true"><span>${icon('person')}</span><span>${icon('person')}</span><span>${icon('person')}</span></div>
     </div>
     <div class="visitor-poll-controls">
       <p class="visitor-poll-prompt">Vote para ver o placar.</p>
@@ -1064,6 +1063,8 @@
     <p class="visitor-poll-note">Enquete informal dos visitantes do Clareia — não é pesquisa estatística nem dado oficial da Câmara.</p>
   </section>`;
   const votePolls = new WeakMap();
+  const POLL_MIN_FOR_SHARE = 30;
+  const POLL_CHIPS_OPEN_MAX = 6;
   // Turnstile is loaded on the first vote, so a visit that never votes sends nothing to it.
   let turnstileScript = null;
   const turnstileToken = host => new Promise((resolve, reject) => {
@@ -1117,12 +1118,14 @@
       const total = data.yes + data.no;
       const yes = data.choice === 'yes';
       const yesTenths = Math.round(data.yes / total * 1000);
+      const small = total < POLL_MIN_FOR_SHARE;
       const sides = [['yes', 'Sim', yesTenths, data.yes], ['no', 'Não', 1000 - yesTenths, data.no]];
-      resultBox.innerHTML = `<div class="visitor-poll-percentages">${sides.map(([side, label, tenths, count]) =>
-        `<div data-side="${side}"><strong>${number(tenths / 10)}%</strong> ${label}<small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
+      resultBox.innerHTML = `<div class="visitor-poll-percentages${small ? ' is-small' : ''}">${sides.map(([side, label, tenths, count]) =>
+        `<div data-side="${side}"><span class="visitor-poll-side">${label}</span><strong>${number(tenths / 10)}%</strong><small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
         <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>
-        <p class="visitor-poll-tally">${number(total)} ${total === 1 ? 'voto' : 'votos'} <span aria-hidden="true">·</span> Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
-        <p class="visitor-poll-parties" hidden></p>
+        <p class="visitor-poll-tally">Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
+        ${small ? '<p class="visitor-poll-sample">Poucos votos: percentuais ainda instáveis.</p>' : ''}
+        <div class="visitor-poll-parties" hidden></div>
         ${canVote ? `<button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>` : ''}`;
       controls.hidden = true;
       resultBox.hidden = false;
@@ -1132,11 +1135,13 @@
       const partiesNote = resultBox.querySelector('.visitor-poll-parties');
       const showParties = officialRows => {
         if (!partiesNote.isConnected) return;
-        const parties = officialRows.filter(({ row, counts }) => row.party && (yes ? counts.sim > counts.nao : counts.nao > counts.sim))
+        const confirmed = officialRows.filter(({ row }) => row.party);
+        const parties = confirmed.filter(({ counts }) => yes ? counts.sim > counts.nao : counts.nao > counts.sim)
           .map(({ row }) => row.label).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-        partiesNote.textContent = parties.length
-          ? `Seu voto coincidiu com a maioria da bancada em ${parties.join(', ')}, considerando os votos Sim e Não.`
-          : 'Nenhum partido confirmado teve maioria de votos Sim e Não no mesmo sentido que você.';
+        const chips = `<ul class="visitor-poll-chips">${parties.map(label => `<li>${escape(label)}</li>`).join('')}</ul>`;
+        partiesNote.innerHTML = parties.length
+          ? `<p>Seu voto coincidiu com a maioria em <strong>${parties.length} de ${confirmed.length} ${confirmed.length === 1 ? 'bancada' : 'bancadas'}</strong>, considerando só Sim e Não.</p>${parties.length > POLL_CHIPS_OPEN_MAX ? `<details><summary>Ver as bancadas</summary>${chips}</details>` : chips}`
+          : '<p>Nenhum partido confirmado teve maioria de votos Sim e Não no mesmo sentido que você.</p>';
         partiesNote.hidden = false;
       };
       if (rows) showParties(rows);
@@ -1220,9 +1225,9 @@
       if (cmp !== 0) return cmp;
       return String(a.row.label || '').localeCompare(String(b.row.label || ''), 'pt-BR');
     });
-    const hasOutros = rows.some(r => r.counts.outros > 0);
-    const legendItems = [['Sim', 'seg-sim'], ['Não', 'seg-nao'], ['Abstenção', 'seg-abstencao'], ['Obstrução', 'seg-obstrucao'], ...(hasOutros ? [['Outros', 'seg-outros']] : []), ['Sem voto', 'seg-sem-voto']];
-    const legendHtml = `<ul class="vote-legend" aria-label="Legenda dos votos">${legendItems.map(([lbl, cls]) => `<li><span class="vote-legend-swatch ${cls}" aria-hidden="true"></span>${escape(lbl)}</li>`).join('')}</ul>`;
+    const seen = key => rows.some(r => r.counts[key] > 0);
+    const legendItems = [['Sim', 'seg-sim', 'sim'], ['Não', 'seg-nao', 'nao'], ['Abstenção', 'seg-abstencao', 'abst'], ['Obstrução', 'seg-obstrucao', 'obst'], ['Outros', 'seg-outros', 'outros'], ['Sem voto', 'seg-sem-voto', 'semVoto']].filter(([,, key]) => seen(key));
+    const legendHtml = `<ul class="vote-legend" aria-label="Legenda dos votos">${legendItems.map(([lbl, cls]) => `<li><span class="vote-legend-swatch ${cls}" aria-hidden="true"></span>${escape(lbl)}</li>`).join('')}<li><span class="vote-legend-mark" aria-hidden="true"></span>Metade da bancada</li></ul>`;
     const mismatchHtml = v.matchesDeclared === false && isPlainObj(v.differences)
       ? `<p class="records-note vote-mismatch-note" role="note">A soma dos votos por partido diverge do placar declarado pela Câmara (Sim: ${escape(signedDiff(v.differences.yes))}, Não: ${escape(signedDiff(v.differences.no))}, Outros: ${escape(signedDiff(v.differences.other))}).</p>`
       : '';
@@ -1230,23 +1235,35 @@
       const segs = [['Sim', counts.sim, 'seg-sim'], ['Não', counts.nao, 'seg-nao'], ['Abstenção', counts.abst, 'seg-abstencao'], ['Obstrução', counts.obst, 'seg-obstrucao'], ...(counts.outros > 0 ? [['Outros', counts.outros, 'seg-outros']] : []), ['Sem voto', counts.semVoto, 'seg-sem-voto']];
       const extraParts = segs.slice(1).filter(([, n]) => n > 0).map(([lbl, n]) => `${n} ${lbl}`);
       const barAria = `${row.label}: ${counts.sim} de ${counts.total} Sim${extraParts.length ? ', ' + extraParts.join(', ') : ''}`;
-      const countParts = segs.filter(([, n]) => n > 0).map(([lbl, n]) => `${n} ${lbl}`);
-      const countsText = countParts.length ? countParts.join(' · ') : '0 votos';
+      const restParts = segs.slice(2).filter(([, n]) => n > 0).map(([lbl, n]) => lbl === 'Outros' ? `${n} ${n === 1 ? 'outro' : 'outros'}` : `${n} ${lbl.toLowerCase()}`);
+      const restText = restParts.join(' · ');
       const barSegs = segs.filter(([, n]) => n > 0).map(([, n, cls]) => `<span class="vote-seg ${cls}" style="width:${(counts.total > 0 ? n / counts.total * 100 : 0).toFixed(4)}%"></span>`).join('');
       const deputies = (Array.isArray(row.deputies) ? row.deputies : []).map(d => {
         const p = person(String(d.id));
         return { id: d.id, name: p ? p.name : `ID ${d.id}`, href: p ? deputyPath(p) : `/deputado/${encodeURIComponent(String(d.id))}`, ballot: d.category === null || d.category === undefined || d.category === '' ? 'Sem voto' : String(d.category) };
       }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || Number(a.id) - Number(b.id));
       const depHtml = deputies.map(d => `<li class="party-deputy-item"><a href="${escape(d.href)}">${escape(d.name)}</a><span class="party-deputy-ballot">${escape(d.ballot)}</span></li>`).join('');
-      return `<li class="party-vote-row" data-party-row="${escape(row.party ?? '__unconfirmed')}"><button type="button" class="party-vote-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="party-deputies-${i}"><span class="party-vote-head"><strong class="party-vote-label">${escape(row.label)} (${counts.total})</strong><span class="party-vote-counts">${escape(countsText)}</span></span><span class="vote-bar" role="img" aria-label="${escape(barAria)}">${barSegs}</span></button><ul id="party-deputies-${i}" class="party-deputies" hidden>${depHtml}</ul></li>`;
+      return `<li class="party-vote-row${counts.total <= 3 ? ' is-small' : ''}" data-party-row="${escape(row.party ?? '__unconfirmed')}"><button type="button" class="party-vote-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="party-deputies-${i}"><span class="party-vote-head"><span class="party-vote-name"><strong class="party-vote-label">${escape(row.label)} <span class="party-vote-size">(${counts.total})</span></strong>${restText ? `<span class="party-vote-rest">${escape(restText)}</span>` : ''}</span><span class="party-vote-counts"><span class="pv-n pv-sim${counts.sim ? '' : ' is-zero'}"><b>${counts.sim}</b><span class="sr-only"> Sim</span></span><span class="pv-n pv-nao${counts.nao ? '' : ' is-zero'}"><b>${counts.nao}</b><span class="sr-only"> Não</span></span></span></span><span class="vote-bar" role="img" aria-label="${escape(barAria)}">${barSegs}</span></button><ul id="party-deputies-${i}" class="party-deputies" hidden>${depHtml}</ul></li>`;
     }).join('');
     const summary = voteSummary(v), description = voteText(v.description);
-    const summaryHtml = summary ? `<p class="vote-context"><strong>Ementa da proposição</strong> ${escape(summary)}</p>` : '';
-    const descHtml = description && description !== title ? `<p class="context vote-detail-desc">${escape(description)}</p>` : '';
+    const clamp = (cls, inner, n) => `<div class="vote-clamp-box"><p class="${cls} is-clamped" id="vote-text-${n}">${inner}</p><button type="button" class="text-button vote-more" data-action="toggle-clamp" aria-controls="vote-text-${n}" aria-expanded="false" hidden>Ler mais</button></div>`;
+    const summaryHtml = summary ? clamp('vote-context', `<strong>Ementa da proposição</strong> ${escape(summary)}`, 'summary') : '';
+    const descHtml = description && description !== title ? clamp('context vote-detail-desc', escape(description), 'desc') : '';
+    const approved = v.approved === '1' || v.approved === 1 || v.approved === true;
+    const decl = { yes: Number(v.declared?.yes ?? 0), no: Number(v.declared?.no ?? 0), other: Number(v.declared?.other ?? 0) };
+    const declTotal = decl.yes + decl.no + decl.other;
+    const share = n => (declTotal > 0 ? n / declTotal * 100 : 0).toFixed(3);
+    const resultAria = `${approved ? 'Aprovado' : 'Rejeitado'}: ${decl.yes} Sim, ${decl.no} Não${decl.other ? `, ${decl.other} outros` : ''}`;
+    const resultHtml = `<section class="vote-result ${approved ? 'is-approved' : 'is-rejected'}" aria-label="Resultado oficial da votação"><p class="vote-result-verdict">${approved ? 'Aprovado' : 'Rejeitado'}</p><p class="vote-result-date">${escape(dateText)} · Placar oficial da Câmara</p><dl class="vote-result-tally"><div class="is-sim"><dt>Sim</dt><dd>${number(decl.yes)}</dd></div><div class="is-nao"><dt>Não</dt><dd>${number(decl.no)}</dd></div>${decl.other ? `<div><dt>Outros</dt><dd>${number(decl.other)}</dd></div>` : ''}</dl><span class="vote-result-bar" role="img" aria-label="${escape(resultAria)}"><span class="vote-seg seg-sim" style="width:${share(decl.yes)}%"></span><span class="vote-seg seg-nao" style="width:${share(decl.no)}%"></span><span class="vote-seg seg-outros" style="width:${share(decl.other)}%"></span></span></section>`;
     const sourceUrl = `https://dadosabertos.camara.leg.br/api/v2/votacoes/${encodeURIComponent(v.id)}`;
-    const html = `<h3 class="vote-detail-title">${escape(title)}</h3><p class="vote-detail-meta">${escape(dateText)} · ${escape(resultText)}</p>${summaryHtml}${descHtml}${votePollMarkup('detail')}${mismatchHtml}${legendHtml}<ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
+    const html = `<h3 class="vote-detail-title">${escape(title)}</h3>${resultHtml}${summaryHtml}${descHtml}${votePollMarkup('detail')}<h4 class="party-vote-heading">Como votou cada bancada</h4><p class="party-sort-note">Bancadas ordenadas pela parcela de votos Sim entre os membros; partido não confirmado por último.</p>${mismatchHtml}${legendHtml}<div class="party-vote-columns" aria-hidden="true"><span>Sim</span><span>Não</span></div><ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
     showDialog('Votação por partido', html, true, { url: target, title: `${title} — Clareia` });
     $('#detail').classList.add('records-wide');
+    for (const box of document.querySelectorAll('#detail .vote-clamp-box')) {
+      const text = box.firstElementChild, more = box.lastElementChild;
+      more.hidden = text.scrollHeight <= text.clientHeight + 1;
+      if (more.hidden) text.classList.remove('is-clamped');
+    }
     void mountVotePoll($('#detail .visitor-poll'), v.id, rows);
   }
   let voteRouteRun = 0;
@@ -1352,7 +1369,7 @@
       `<section class="detail-section"><h3>Despesas por mês</h3>${byMonthHtml}</section>` +
       `<section class="detail-section"><h3>Principais fornecedores</h3>${suppliersHtml}</section>` +
       `<section class="detail-section"><h3>Exercício do mandato por mês</h3>${exerciseHtml}</section>` +
-      `<div class="action-row"><button type="button" class="share-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}" data-senator-year="${escape(s.year)}">Compartilhar</button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div>` +
+      `<div class="action-row profile-actions"><div class="profile-actions-secondary"><button type="button" class="outline-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}" data-senator-year="${escape(s.year)}">${icon('share')}<span>Compartilhar</span></button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div></div>` +
       `<div class="fixture-note">Dados oficiais do Senado Federal (CEAPS), versão ${escape((yearData?.publicationId || '').slice(0, 12))}. Verificações automáticas não são auditoria do gasto.</div>`;
     showDialog('Perfil do senador', html, true, route);
   }
@@ -1362,7 +1379,7 @@
     if (!s) return;
     const url = location.origin + senatorUrl(s);
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${s.name} — Clareia`, text: `Despesas de ${s.name} no Senado, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
-    const copied = () => { toast('Link do perfil copiado.'); const text = button.textContent; button.textContent = 'Link copiado'; setTimeout(() => { if (button.isConnected) button.textContent = text; }, 2000); };
+    const copied = () => { toast('Link do perfil copiado.'); const label = button.querySelector('span') ?? button, text = label.textContent; label.textContent = 'Link copiado'; setTimeout(() => { if (label.isConnected) label.textContent = text; }, 2000); };
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(url); copied(); return; } catch { /* falls back to a selectable field */ }
     let box = $('#profile-link-box');
     if (!box) { box = document.createElement('div'); box.id = 'profile-link-box'; box.className = 'manual-share'; box.innerHTML = `<label for="profile-link">Copie o link do perfil</label><input id="profile-link" readonly value="${escape(url)}">`; button.closest('.action-row').after(box); }
@@ -1654,7 +1671,7 @@
     const p = person(id), peer = comparable(p) ? byTotal().find(other => other.id !== id) : null;
     const route = { url: withYear(deputyPath(p)), title: `${p.name} — Clareia` };
     const run = ++amendmentsProfileRun;
-    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button>${D.attendanceVersion ? '<button class="profile-stat" id="profile-attendance-stat" data-action="attendance-jump" hidden></button>' : ''}</div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${attendanceSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : ''}<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button><button class="share-button" data-action="copy-link" data-id="${id}">Compartilhar</button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}${safeUrl(p.sourceUrl) ? `<a class="outline-button" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ↗︎</a>` : ''}</div>${sourceNote()}`, true, route);
+    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button>${D.attendanceVersion ? '<button class="profile-stat" id="profile-attendance-stat" data-action="attendance-jump" hidden></button>' : ''}</div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${attendanceSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row profile-actions">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : `<button class="outline-button primary" data-action="records" data-id="${id}">Abrir registros</button>`}<div class="profile-actions-secondary">${peer ? `<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button>` : ''}<button class="outline-button" data-action="copy-link" data-id="${id}">${icon('share')}<span>Compartilhar</span></button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}</div>${safeUrl(p.sourceUrl) ? `<a class="profile-source-link" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ${icon('external')}</a>` : ''}</div>${sourceNote()}`, true, route);
     if (!navigating && dialogView) {
       dialogView.render = () => profile(id, { focusAmendments });
       if (session?.views[session.d]) session.views[session.d].render = dialogView.render;
@@ -1822,7 +1839,7 @@
   async function copyProfileLink(id, button) {
     const p = person(id), link = new URL(location.origin + withYear(deputyPath(p))), url = (link.searchParams.set('v', publicationId()), link.href);
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${p.name} — Clareia`, text: `Despesas e atividade de ${p.name} na Câmara, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
-    const copied = () => { toast('Link do perfil copiado.'); const text = button.textContent; button.textContent = 'Link copiado'; setTimeout(() => { if (button.isConnected) button.textContent = text; }, 2000); };
+    const copied = () => { toast('Link do perfil copiado.'); const label = button.querySelector('span') ?? button, text = label.textContent; label.textContent = 'Link copiado'; setTimeout(() => { if (label.isConnected) label.textContent = text; }, 2000); };
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(url); copied(); return; } catch { /* falls back to a selectable field */ }
     let box = $('#profile-link-box');
     if (!box) { box = document.createElement('div'); box.id = 'profile-link-box'; box.className = 'manual-share'; box.innerHTML = `<label for="profile-link">Copie o link do perfil</label><input id="profile-link" readonly value="${escape(url)}">`; button.closest('.action-row').after(box); }
@@ -1901,6 +1918,12 @@
     }
     else if (action === 'votacoes') openView(() => openVotesIndexRoute('/votacoes'));
     else if (action === 'votacao') openView(() => openVoteRoute({ type: 'votacao', id: target.dataset.voteId || null }, `/votacao/${target.dataset.voteId || ''}`));
+    else if (action === 'toggle-clamp') {
+      const text = document.getElementById(target.getAttribute('aria-controls')), open = target.getAttribute('aria-expanded') === 'true';
+      text.classList.toggle('is-clamped', open);
+      target.setAttribute('aria-expanded', String(!open));
+      target.textContent = open ? 'Ler mais' : 'Ler menos';
+    }
     else if (action === 'toggle-party') {
       const expanded = target.getAttribute('aria-expanded') === 'true';
       target.setAttribute('aria-expanded', String(!expanded));

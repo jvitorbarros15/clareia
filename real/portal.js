@@ -402,10 +402,12 @@
     }).join('');
     box.innerHTML = carousel ? `<div class="key-vote-slides">${cards}</div>
       <div class="key-vote-controls">
-        <button type="button" data-step="-1" aria-label="Votação anterior">←</button>
-        ${votes.map((_, i) => `<button type="button" data-slide="${i}" aria-label="Ir para a votação ${i + 1} de ${count}"${i === 0 ? ' aria-current="true"' : ''}><span aria-hidden="true"></span></button>`).join('')}
-        <button type="button" data-step="1" aria-label="Próxima votação">→</button>
-        <span class="key-vote-counter">1/${count}</span>${allVotes}
+        <div class="key-vote-pager">
+          <button type="button" class="key-vote-step key-vote-prev" data-step="-1" aria-label="Votação anterior">${icon('arrow')}</button>
+          ${votes.map((_, i) => `<button type="button" data-slide="${i}" aria-label="Ir para a votação ${i + 1} de ${count}"${i === 0 ? ' aria-current="true"' : ''}><span aria-hidden="true"></span></button>`).join('')}
+          <button type="button" class="key-vote-step" data-step="1" aria-label="Próxima votação">${icon('arrow')}</button>
+          <span class="key-vote-counter sr-only">1/${count}</span>
+        </div>${allVotes}
       </div>` : cards;
 
     const listeners = new AbortController(), options = {signal: listeners.signal};
