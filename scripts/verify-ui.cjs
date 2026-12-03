@@ -3128,7 +3128,7 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
       } else {
         assert.equal(await page.locator('#senator-ceiling').count(), 0, `no senators ceiling section for uncovered year ${yearEntry.year} at ${width}`);
       }
-      for (const id of ['atlas', 'projetos', 'votacoes']) {
+      for (const id of ['atlas', 'projetos', 'votacoes', 'presenca']) {
         assert.ok(await page.locator(`#${id}`).isHidden(), `#${id} hidden for senators at ${width}`);
       }
 
@@ -3831,6 +3831,14 @@ check('attendance: the profile shows the Câmara table as published, and no data
     assert.equal(await block.locator('a').getAttribute('href'), `https://www.camara.leg.br/deputados/${shown.id}/presenca-plenario/${year}`);
     const fit = await block.evaluate(el => { const box = el.closest('.dialog-body') ?? el.closest('dialog'), table = el.querySelector('table').getBoundingClientRect(), outer = box.getBoundingClientRect(); return { left: table.left >= outer.left - 0.5, right: table.right <= outer.right + 0.5, scroll: box.scrollWidth <= box.clientWidth + 1 }; });
     assert.deepEqual(fit, { left: true, right: true, scroll: true }, `the table fits the profile at ${width}`);
+    const stat = page.locator('#detail .profile-stats > :nth-child(2) + #profile-attendance-stat'), days = n => n.toLocaleString('pt-BR') + (n === 1 ? ' dia' : ' dias'), [sessions, , justified, unjustified] = shown.own.totals.slice(2).map(([count]) => count);
+    assert.equal(await text(stat.locator('span')), 'Faltas não justificadas no plenário');
+    assert.equal(await stat.locator('strong').evaluate(el => el.firstChild.textContent), days(unjustified), 'the summary row repeats the table figure at ' + width);
+    assert.equal(rows[5][1], unjustified.toLocaleString('pt-BR'));
+    assert.equal(await text(stat.locator('small')), justified.toLocaleString('pt-BR') + (justified === 1 ? ' justificada' : ' justificadas') + ' · de ' + days(sessions) + ' com sessão');
+    assert.ok(await stat.evaluate(el => { const own = el.getBoundingClientRect(), box = el.closest('.profile-stats').getBoundingClientRect(), label = el.querySelector('span').getBoundingClientRect(), value = el.querySelector('strong').getBoundingClientRect(); return own.right <= box.right + 0.5 && value.right <= own.right && label.right <= value.left + 0.5; }), 'the summary row keeps label and value apart at ' + width);
+    await stat.click();
+    await page.waitForFunction(() => { const head = document.querySelector('#detail .dialog-header').getBoundingClientRect(), top = document.querySelector('#profile-attendance h3').getBoundingClientRect().top; return top >= head.bottom - 1 && top < innerHeight; });
     assert.deepEqual(page.errors, []);
     await page.close();
     for (const [p, message] of [[noData, `A Câmara não tem dado de presença para ${year}.`], [held, 'Em revisão.']]) {
@@ -3841,6 +3849,7 @@ check('attendance: the profile shows the Câmara table as published, and no data
       assert.ok(said.startsWith(message), `deputy ${p.id} reads "${message}" at ${width}`);
       assert.equal(await page.locator('#profile-attendance table').count(), 0);
       assert.doesNotMatch(said.replace(message, ''), /\d/, `no number for deputy ${p.id}`);
+      assert.equal(await text(page.locator('#profile-attendance-stat strong')), p === noData ? 'sem dado da Câmara' : 'em revisão', 'summary row of deputy ' + p.id + ' at ' + width);
       await page.close();
     }
   }
@@ -3852,6 +3861,7 @@ check('attendance: a deputy of the year without a page has no attendance block',
   needCase(Boolean(p), 'every deputy with a profile has an attendance page');
   const page = await at(1440, { search: path(p) });
   await page.waitForFunction(() => document.querySelector('#detail').open && !document.querySelector('#profile-attendance'));
+  assert.equal(await page.locator('#profile-attendance-stat').count(), 0);
   await page.close();
 });
 check('attendance: the ranking orders by days of unjustified absence, counts who stays out and keeps values clear of the bars at 390 and 1440', async () => {
@@ -3860,10 +3870,14 @@ check('attendance: the ranking orders by days of unjustified absence, counts who
   needCase(people.some(p => p.own.totals), 'the published attendance has a deputy with the totals table');
   for (const width of [390, 1440]) {
     const page = await at(width);
-    await page.locator('#attendance-ranking').scrollIntoViewIfNeeded();
-    await page.waitForSelector('#attendance-ranking .attendance-row');
-    const section = page.locator('#attendance-ranking');
-    assert.match(await text(section.locator('h3')), /^Faltas no plenário · \d{4}$/);
+    await page.locator('#presenca').scrollIntoViewIfNeeded();
+    await page.waitForSelector('#presenca .attendance-row');
+    const section = page.locator('#presenca');
+    assert.equal(await text(section.locator('h2')), 'Presença no plenário');
+    assert.ok((await text(section.locator('.p-description'))).includes(' em ' + index.scope.year + ','), 'the section says its year at ' + width);
+    assert.equal(await section.evaluate(el => el.previousElementSibling?.id), 'votacoes', 'Presença follows Votações at ' + width);
+    assert.equal(await page.locator('#rankings .attendance-row').count(), 0, 'the spending rankings carry no attendance at ' + width);
+    assert.equal(await page.locator('.section-dock a[href="#votacoes"] + a').getAttribute('href'), '#presenca', 'dock link after Votações at ' + width);
     const expected = await page.evaluate(entries => window.ClareiaData.dataset().filter(p => entries[p.officialId]?.totals).map(p => ({ id: p.id, name: p.name, days: entries[p.officialId].totals[5][0], percent: entries[p.officialId].totals[5][1], justified: entries[p.officialId].totals[4][0] })).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name, 'pt-BR')), data.people);
     const read = () => section.locator('.attendance-row').evaluateAll(rows => rows.map(row => ({ id: row.dataset.id, name: row.querySelector('.attendance-who b').textContent, value: row.querySelector('.attendance-value').firstChild.textContent, detail: row.querySelector('.attendance-value small').textContent })));
     const first = await read();
@@ -3896,6 +3910,14 @@ check('attendance: the ranking orders by days of unjustified absence, counts who
     assert.deepEqual(page.errors, []);
     await page.close();
   }
+});
+check('attendance: a year without presenca.json has no Presença section and no dock link', async () => {
+  const page = await at(1440, { before: p => p.route('**/index.json', async route => { if (/\/(?:votacoes|senadores|share)\/index\.json(?:$|\?)/.test(route.request().url())) return route.fallback(); const res = await route.fetch(), j = await res.json(); Reflect.deleteProperty(j, 'attendance'); await route.fulfill({ response: res, json: j }); }) });
+  await page.waitForSelector('#votacoes');
+  assert.equal(await page.locator('#presenca, #attendance-ranking, .section-dock a[href="#presenca"]').count(), 0);
+  assert.equal(await page.locator('#votacoes').evaluate(el => el.nextElementSibling?.id), 'dimensoes');
+  assert.deepEqual(page.errors, []);
+  await page.close();
 });
 
 (async () => {
