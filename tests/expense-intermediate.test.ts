@@ -375,6 +375,23 @@ test('an API row with the exact opposite net of its annual twin takes the annual
   const split=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','3.96','7.06','0','10','0',1),full('COMBUSTÍVEIS','3.10','7.06','0','10','0',2)]):url.includes('/1/despesas')?{dados:month(url)<=2?[apiRow(month(url),{valorDocumento:7.06,valorLiquido:month(url)===1?-3.96:-3.10})]:[],links:[]}:undefined,true);
   assert.equal(split.report.cells[0].status,'complete');assert.equal(split.report.totalCents,706);assert.equal(split.report.cells[0].records[0].financialBasis,'balanced-document-split');
 });
+const restitutionAnnual=(lines:string[])=>zipSync({'Ano-2025.csv':strToU8(columns+';vlrRestituicao\n'+lines.join('\n')+'\n')},{mtime:'2025-01-01'});
+test('a partial-year restitution memo row publishes next to its full debit and carries the returned value',async t=>{
+  const r=await setup(t,url=>url.endsWith('.zip')?restitutionAnnual([full('COMBUSTÍVEIS','100.00','100.00','0','10','0')+';0',full('COMBUSTÍVEIS','0','100.00','0','10','0')+';100.00']):twinApi([near(100,100),near(100,0)])(url));
+  const c=r.report.cells[0];assert.deepEqual(r.report.scope.months,[1,2]);assert.equal(c.status,'complete');assert.equal(c.totalCents,10000);assert.equal(c.records.length,2);
+  const memo=c.records.find(x=>x.cents===0)!,debit=c.records.find(x=>x.cents===10000)!;
+  assert.equal(memo.restitutionCents,10000);assert.equal(memo.financialBasis,'balanced-document-split');assert.equal(memo.origin,'both');assert.equal(debit.restitutionCents,undefined);assert.equal(debit.financialBasis,undefined);
+  memo.restitutionCents=1;assert.ok((await auditExpenseBatch(r.report,r.selectedTemporal,r.selectedScope,hash('proposal'),r.read)).failures.some(f=>f.code==='financial-records-coverage-or-union'));
+  const partial=await setup(t,url=>url.endsWith('.zip')?restitutionAnnual([full('COMBUSTÍVEIS','100.00','100.00','0','10','0')+';0',full('COMBUSTÍVEIS','0','100.00','0','10','0')+';30.00']):twinApi([near(100,100),near(100,0)])(url));
+  assert.equal(partial.report.cells[0].status,'complete');assert.equal(partial.report.cells[0].totalCents,10000);assert.equal(partial.report.cells[0].records.find(x=>x.cents===0)!.restitutionCents,3000);
+});
+test('a gap of more than 5 cents that both sources report is published as reported and marked; a split that does not sum is not a split',async t=>{
+  const six=await setup(t,url=>url.endsWith('.zip')?offAnnual('99.94'):twinApi([near(100,99.94)])(url));
+  const c=six.report.cells[0];assert.equal(c.status,'complete');assert.equal(c.totalCents,9994);assert.equal(c.records[0].financialBasis,'unexplained-document-gap');assert.equal(c.records[0].documentCents,10000);assert.equal(c.diagnostics?.annualCentsTolerated,undefined);assert.equal(six.report.equationDecisions[0].basis,'unexplained-document-gap');
+  const open=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','40.00','100.00','0','10','0'),full('TELEFONIA','59.00','100.00','0','10','0')]):twinApi([near(100,40),{...near(100,59),tipoDespesa:'TELEFONIA'}])(url));
+  assert.equal(open.report.cells[0].status,'complete');assert.equal(open.report.cells[0].totalCents,9900);assert.deepEqual(open.report.cells[0].records.map(x=>x.financialBasis),['unexplained-document-gap','unexplained-document-gap']);
+  c.records[0].financialBasis='balanced-document-split';assert.ok((await auditExpenseBatch(six.report,six.selectedTemporal,six.selectedScope,hash('proposal'),six.read)).failures.some(f=>f.code==='financial-records-coverage-or-union'));
+});
 test('an API row without an exact annual twin stays held even next to a twin or one cent away',async t=>{
   const extra=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','46.32','50.00','0','10','1')]):twinApi([{valorDocumento:50,valorGlosa:0,valorLiquido:-46.32,parcela:1},{valorDocumento:50,valorGlosa:0,valorLiquido:5.28,parcela:1}])(url));
   const cent=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','50.00','50.00','0','10','0')]):twinApi([{valorDocumento:49.94,valorGlosa:0,valorLiquido:-49.94}])(url));
@@ -427,14 +444,13 @@ test('an annual row whose document minus glosa is up to 5 cents from its net pub
   }
   const exact=await setup(t);assert.equal(exact.report.cells[0].diagnostics?.annualCentsTolerated,undefined);
 });
-test('an annual row or an API row 6 cents off its own equation, or an API-only row off by any amount, stays held',async t=>{
-  const six=await setup(t,url=>url.endsWith('.zip')?offAnnual('99.94'):twinApi([near(100,99.94)])(url));
+test('a row 6 cents above its equation, off in one source only, or an API-only row off by any amount, stays held',async t=>{
   const sixAbove=await setup(t,url=>url.endsWith('.zip')?offAnnual('100.06'):twinApi([])(url));
   const apiOnly=await setup(t,url=>url.endsWith('.zip')?annual():twinApi([{},{codDocumento:'12',tipoDespesa:'PASSAGEM AÉREA - SIGEPA',valorDocumento:3,valorLiquido:2.97}])(url));
   const annualAlone=await setup(t,url=>url.endsWith('.zip')?annual([full('TELEFONIA','99.94','100.00','0','0','0')]):twinApi([])(url));
   const apiAlone=await setup(t,url=>url.endsWith('.zip')?offAnnual('100.00'):twinApi([near(100.06,100)])(url));
   const tolerated=await setup(t,url=>url.endsWith('.zip')?offAnnual('99.97'):twinApi([near(100,99.97),{codDocumento:'12',tipoDespesa:'PASSAGEM AÉREA - SIGEPA',valorDocumento:3,valorLiquido:2.97}])(url));
-  for(const r of [six,sixAbove,apiOnly,annualAlone,apiAlone,tolerated]){const c=r.report.cells[0];assert.equal(c.status,'held-review');assert.deepEqual(c.reasons,['financial-normalization-failed']);assert.deepEqual(c.records,[]);assert.equal(c.totalCents,null);assert.equal(c.diagnostics?.annualCentsTolerated,undefined);}
+  for(const r of [sixAbove,apiOnly,annualAlone,apiAlone,tolerated]){const c=r.report.cells[0];assert.equal(c.status,'held-review');assert.deepEqual(c.reasons,['financial-normalization-failed']);assert.deepEqual(c.records,[]);assert.equal(c.totalCents,null);assert.equal(c.diagnostics?.annualCentsTolerated,undefined);}
 });
 test('two rows on one document key whose API documents are 4 cents above their nets publish the exact annual values, with no counter',async t=>{
   const r=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','100.00','100.00','0','10','0'),full('COMBUSTÍVEIS','50.00','50.00','0','10','0')]):twinApi([near(100.04,100),near(50.04,50)])(url));

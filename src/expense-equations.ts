@@ -52,11 +52,23 @@ export function reviewExpenseEquations(scope:Scope,inputs:EquationInput[]){
       decisions.push({basis,personId:sample.input.personId,year:sample.year,documentKey:sample.documentKey,annualKeys:rows.map(p=>p.annual.key).sort(),apiKeys:rows.map(p=>p.api.key).sort(),months:[...new Set(rows.map(p=>p.annual.month))].sort((a,b)=>a-b),...(basis==='reported-installment'?{documentBudget:{faceCents:face!,disallowedCents:glosa!,observedNetCents:String(groupNet),annualKeys:pairs.map(p=>p.annual.key).sort(),apiKeys:pairs.map(p=>p.api.key).sort()}}:{})});
     };
     if(withinBudget)approve('reported-installment',pairs.filter(({annual:p})=>partial(p)&&p.installment!==null&&p.installment>0));
-    // A split must close over the full contracted year, with every occurrence
-    // paired exactly once, and a single document face/glosa. No inferred share.
-    if(invalidGroups.has(group)||scope.months.length!==12||new Set(scope.months).size!==12||pairs.length<2||pairs.length!==bucket.annual.length||pairs.length!==bucket.api.length)continue;
+    if(invalidGroups.has(group)||!pairs.length||pairs.length!==bucket.annual.length||pairs.length!==bucket.api.length)continue;
     const values=bucket.annual;
-    if(face===null||glosa===null||face<0||glosa<0||face-glosa<=0||values.some(p=>p.face!==face||p.glosa!==glosa||p.net<0||p.net>face-glosa)||values.reduce((sum,p)=>sum+BigInt(p.net),0n)!==BigInt(face)-BigInt(glosa))continue;
+    // A split must sum exactly to the document, with every occurrence paired
+    // exactly once and a single document face/glosa. No inferred share. The
+    // scope may be a partial year: the exact sum is required either way.
+    if(pairs.length<2||face===null||glosa===null||face<0||glosa<0||face-glosa<=0||values.some(p=>p.face!==face||p.glosa!==glosa||p.net<0||p.net>face-glosa)||values.reduce((sum,p)=>sum+BigInt(p.net),0n)!==BigInt(face)-BigInt(glosa)){
+      // Nothing explains the gap, but the annual file and the API report the
+      // same row: it is published as reported and marked, never recalculated.
+      // Installment groups, negative nets and nets above the document stay held.
+      if(members.some(hasInstallment))continue;
+      const gaps=pairs.filter(({annual:p})=>partial(p)&&p.face!-p.glosa!-p.net>5&&!permissions.has(p.key));
+      if(gaps.length){
+        for(const pair of gaps){permissions.set(pair.annual.key,'unexplained-document-gap');permissions.set(pair.api.key,'unexplained-document-gap');}
+        const sample=gaps[0].annual;decisions.push({basis:'unexplained-document-gap',personId:sample.input.personId,year:sample.year,documentKey:sample.documentKey,annualKeys:gaps.map(p=>p.annual.key).sort(),apiKeys:gaps.map(p=>p.api.key).sort(),months:[...new Set(gaps.map(p=>p.annual.month))].sort((a,b)=>a-b)});
+      }
+      continue;
+    }
     // Keep already explained installments distinct; attach the split rule only
     // to the remaining mismatched rows, with the full group as evidence below.
     const mismatched=pairs.filter(({annual:p})=>p.face!-p.glosa! !==p.net&&!permissions.has(p.key));

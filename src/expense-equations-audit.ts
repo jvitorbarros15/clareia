@@ -46,9 +46,18 @@ export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
       for(const p of installment){permissions.set(p.a.key,'reported-installment');permissions.set(p.b.key,'reported-installment');}
       decisions.push({basis:'reported-installment',personId:installment[0].a.person,year:installment[0].a.year,documentKey:hash(group),annualKeys:installment.map(p=>p.a.key).sort(),apiKeys:installment.map(p=>p.b.key).sort(),months:[...new Set(installment.map(p=>p.a.month))].sort((a,b)=>a-b),documentBudget:{faceCents:documentFace!,disallowedCents:documentGlosa!,observedNetCents:String(totalObserved),annualKeys:pairs.map(p=>p.a.key).sort(),apiKeys:pairs.map(p=>p.b.key).sort()}});
     }
-    if(blocked.has(group)||scope.months.length!==12||new Set(scope.months).size!==12||pairs.length<2||pairs.length!==annual.length||pairs.length!==api.length)continue;
+    if(blocked.has(group)||pairs.length<1||pairs.length!==annual.length||pairs.length!==api.length)continue;
     const face=annual[0].face,glosa=annual[0].glosa;
-    if(face===null||glosa===null||face<0||glosa<0||face<=glosa||annual.some(r=>r.face!==face||r.glosa!==glosa||r.net<0||BigInt(r.net)>BigInt(face)-BigInt(glosa))||annual.reduce((n,r)=>n+BigInt(r.net),0n)!==BigInt(face)-BigInt(glosa))continue;
+    const exactSplit=pairs.length>=2&&face!==null&&glosa!==null&&face>=0&&glosa>=0&&face>glosa&&annual.every(r=>r.face===face&&r.glosa===glosa&&r.net>=0&&BigInt(r.net)<=BigInt(face)-BigInt(glosa))&&annual.reduce((n,r)=>n+BigInt(r.net),0n)===BigInt(face)-BigInt(glosa);
+    if(!exactSplit){
+      if(hasInstallment)continue;
+      const unexplained=pairs.filter(({a})=>a.face!==null&&a.glosa!==null&&a.face>=0&&a.glosa>=0&&a.net>=0&&BigInt(a.face)-BigInt(a.glosa)-BigInt(a.net)>5n&&!permissions.has(a.key));
+      if(unexplained.length){
+        for(const p of unexplained){permissions.set(p.a.key,'unexplained-document-gap');permissions.set(p.b.key,'unexplained-document-gap');}
+        decisions.push({basis:'unexplained-document-gap',personId:unexplained[0].a.person,year:unexplained[0].a.year,documentKey:hash(group),annualKeys:unexplained.map(p=>p.a.key).sort(),apiKeys:unexplained.map(p=>p.b.key).sort(),months:[...new Set(unexplained.map(p=>p.a.month))].sort((x,y)=>x-y)});
+      }
+      continue;
+    }
     const explain=pairs.filter(({a})=>a.face!-a.glosa! !==a.net&&!permissions.has(a.key));
     if(explain.length){
       for(const p of explain){permissions.set(p.a.key,'balanced-document-split');permissions.set(p.b.key,'balanced-document-split');}
