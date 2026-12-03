@@ -1243,7 +1243,7 @@ body[data-model=explorador] .visitor-poll{--poll-yes-ink:#82a9ff;--poll-no-ink:#
 .visitor-poll:has(.visitor-poll-result:not([hidden])) .visitor-poll-note{margin-top:0}
 .key-vote-slide .visitor-poll-controls,.key-vote-slide .visitor-poll-result{min-block-size:15.5rem}
 .key-vote-slide .visitor-poll-controls{align-content:center}
-@media(max-width:720px){.key-vote-slide .visitor-poll-controls{align-content:start}}
+@media(max-width:720px){.key-vote-slide .visitor-poll-controls,.key-vote-slide .visitor-poll-result{min-block-size:0}}
 .key-vote-slide .visitor-poll:has(.visitor-poll-result:not([hidden])) .visitor-poll-note{margin-top:14px}
 @media(max-width:720px){
   .key-vote-home-inner:has(>.visitor-poll:not([hidden])){grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"info" "poll" "actions";gap:16px}
