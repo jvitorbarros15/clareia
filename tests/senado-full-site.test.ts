@@ -234,9 +234,13 @@ test('full-site build keeps deputy files and summary byte-identical with or with
     assert.equal(Object.keys(withoutTree).some(isSenatorFile), false);
     const senatorFiles = Object.keys(withTree).filter(isSenatorFile);
     assert.equal(withFiles, (withoutFiles as number) + senatorFiles.length);
-    const withOutside = Object.fromEntries(Object.entries(withTree).filter(([k]) => !isSenatorFile(k) && k !== 'manifest.json'));
-    const withoutOutside = Object.fromEntries(Object.entries(withoutTree).filter(([k]) => k !== 'manifest.json'));
+    const {['slugs.json']: withSlugs, ...withOtherFiles} = withTree;
+    const {['slugs.json']: withoutSlugs, ...withoutOtherFiles} = withoutTree;
+    const withOutside = Object.fromEntries(Object.entries(withOtherFiles).filter(([k]) => !isSenatorFile(k) && k !== 'manifest.json'));
+    const withoutOutside = Object.fromEntries(Object.entries(withoutOtherFiles).filter(([k]) => k !== 'manifest.json'));
     assert.deepEqual(withOutside, withoutOutside);
+    assert.deepEqual(JSON.parse(Buffer.from(withSlugs, 'base64').toString('utf8')).deputado,
+      JSON.parse(Buffer.from(withoutSlugs, 'base64').toString('utf8')).deputado);
     assert.deepEqual(
       Object.keys(withTree).filter(k => k.startsWith('senadores/')).sort(),
       ['senadores/2025.json', 'senadores/index.json'],

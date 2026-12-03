@@ -18,12 +18,30 @@ async function withAsset(request:Request,assets:Assets,path:string):Promise<Resp
   const page=await assets.fetch(new Request(new URL(path,request.url)));
   return noStore(new Response(request.method==='HEAD'?null:page.body,{status:404,headers:page.headers}));
 }
+async function slugRedirect(request:Request,assets:Assets,url:URL):Promise<Response|null>{
+  if(request.method!=='GET'&&request.method!=='HEAD')return null;
+  const match=/^\/(deputado|senador)\/(\d+)\/?$/.exec(url.pathname);
+  if(!match)return null;
+  const [,kind,id]=match;
+  try{
+    const response=await assets.fetch(new Request(new URL('/slugs.json',request.url)));
+    if(response.status!==200)return null;
+    const map=await response.json();
+    const section=map?.[kind];
+    if(!section||typeof section!=='object'||Array.isArray(section)||!Object.hasOwn(section,id))return null;
+    const slug=section[id];
+    if(typeof slug!=='string'||!/^[a-z0-9-]*$/.test(slug))return null;
+    return new Response(null,{status:301,headers:{Location:`/${kind}/${id}-${slug}${url.search}`,'Cache-Control':'public, max-age=3600'}});
+  }catch{return null;}
+}
 // The app corrects old slugs and lowercase UFs, or shows its own "não encontrado" message; the 404 keeps search engines from indexing it.
 export async function serve(request:Request,assets:Assets):Promise<Response>{
   const url=new URL(request.url);
   if(url.pathname.startsWith('/data/'))return serveData(request,assets);
   const response=await assets.fetch(request);
   if(response.status!==404)return response;
+  const redirect=await slugRedirect(request,assets,url);
+  if(redirect)return redirect;
   if((request.method==='GET'||request.method==='HEAD')&&APP_ROUTE.test(url.pathname))return withAsset(request,assets,'/');
   return withAsset(request,assets,'/404');
 }

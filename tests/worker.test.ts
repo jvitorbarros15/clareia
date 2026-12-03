@@ -25,9 +25,10 @@ test('the default export serves through the ASSETS binding',async()=>{
   const r=await worker.fetch(request,{ASSETS:assets(404)});
   assert.equal(r.headers.get('Cache-Control'),'no-store');
 });
-const site=(prerendered:string[]=[])=>{const seen:string[]=[];return {seen,fetch:async(r:Request)=>{const p=new URL(r.url).pathname;seen.push(p);
+const site=(prerendered:string[]=[],slugs?:()=>Response)=>{const seen:string[]=[];return {seen,fetch:async(r:Request)=>{const p=new URL(r.url).pathname;seen.push(p);
   if(p==='/')return new Response('<html>home',{status:200,headers:{'Cache-Control':'max-age=0, must-revalidate'}});
   if(p==='/404')return new Response('<html>404 page',{status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'max-age=0'}});
+  if(p==='/slugs.json'&&r.method==='GET'&&slugs)return slugs();
   if(prerendered.includes(p))return new Response('<html>deputy',{status:200});
   return new Response('Not found',{status:404,headers:immutable});}};};
 test('a prerendered page is served as an asset',async()=>{
@@ -42,14 +43,57 @@ test('unknown deputy and state routes get the app shell with 404 and no-store',a
   for(const path of ['/deputado/999-x','/deputado/62881','/deputado/62881-gabriel-mota','/estado/ZZ','/estado/sp']){
     const a=site(),r=await worker.fetch(new Request(`https://clareia.example${path}`),{ASSETS:a});
     assert.equal(r.status,404,path);assert.equal(await r.text(),'<html>home',path);
-    assert.equal(r.headers.get('Cache-Control'),'no-store',path);assert.deepEqual(a.seen,[path,'/'],path);
+    assert.equal(r.headers.get('Cache-Control'),'no-store',path);assert.deepEqual(a.seen,path==='/deputado/62881'?[path,'/slugs.json','/']:[path,'/'],path);
   }
 });
 test('unknown senator routes get the app shell with 404 and no-store',async()=>{
   for(const path of ['/senador/123','/senador/123-fulano']){
     const a=site(),r=await worker.fetch(new Request(`https://clareia.example${path}`),{ASSETS:a});
     assert.equal(r.status,404,path);assert.equal(await r.text(),'<html>home',path);
-    assert.equal(r.headers.get('Cache-Control'),'no-store',path);assert.deepEqual(a.seen,[path,'/'],path);
+    assert.equal(r.headers.get('Cache-Control'),'no-store',path);assert.deepEqual(a.seen,path==='/senador/123'?[path,'/slugs.json','/']:[path,'/'],path);
+  }
+});
+test('slugless deputy and senator URLs redirect to the canonical page',async()=>{
+  for(const [method,path,location] of [
+    ['GET','/deputado/1','/deputado/1-ana'],
+    ['GET','/senador/1','/senador/1-jose'],
+    ['GET','/deputado/1?utm_source=x','/deputado/1-ana?utm_source=x'],
+    ['HEAD','/deputado/1','/deputado/1-ana'],
+    ['GET','/deputado/1/','/deputado/1-ana'],
+  ]){
+    const a=site([],()=>Response.json({deputado:{1:'ana'},senador:{1:'jose'}}));
+    const r=await worker.fetch(new Request(`https://clareia.example${path}`,{method}),{ASSETS:a});
+    assert.equal(r.status,301,path);
+    assert.equal(r.headers.get('Location'),location,path);
+    assert.equal(r.headers.get('Cache-Control'),'public, max-age=3600',path);
+    assert.equal(r.body,null,path);
+  }
+});
+test('unknown IDs and unusable slug maps keep the app shell with 404 and no-store',async()=>{
+  const cases:[string,(()=>Response)?][]=[
+    ['unknown ID',()=>Response.json({deputado:{2:'ana'}})],
+    ['missing map'],
+    ['malformed JSON',()=>new Response('{')],
+    ['array section',()=>Response.json({deputado:[]})],
+    ['slash in slug',()=>Response.json({deputado:{1:'a/b'}})],
+    ['uppercase slug',()=>Response.json({deputado:{1:'Ana'}})],
+    ['non-string slug',()=>Response.json({deputado:{1:123}})],
+    ['failed fetch',()=>{throw new Error('asset fetch failed');}],
+  ];
+  for(const [label,slugs] of cases){
+    const a=site([],slugs),r=await worker.fetch(new Request('https://clareia.example/deputado/1'),{ASSETS:a});
+    assert.equal(r.status,404,label);
+    assert.equal(r.headers.get('Cache-Control'),'no-store',label);
+    assert.equal(await r.text(),'<html>home',label);
+    assert.deepEqual(a.seen,['/deputado/1','/slugs.json','/'],label);
+  }
+});
+test('prototype names never trigger a slug map lookup',async()=>{
+  for(const path of ['/deputado/__proto__','/deputado/constructor']){
+    const a=site([],()=>new Response('{"deputado":{"__proto__":"ana","constructor":"ana"}}'));
+    const r=await worker.fetch(new Request(`https://clareia.example${path}`),{ASSETS:a});
+    assert.equal(r.status,404,path);
+    assert.deepEqual(a.seen,[path,'/'],path);
   }
 });
 test('HEAD on an unknown senator route answers 404 with no body and no-store',async()=>{
