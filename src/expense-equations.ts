@@ -23,7 +23,7 @@ function payment(input:EquationInput,scope:Scope):Payment|null{
 // reported net, authorizes a duplicate, joins by supplier or declares legitimacy.
 const hasInstallment=(i:EquationInput)=>{const value=i.kind==='annual'?i.raw.numParcela:i.raw.parcela;return /^[1-9]\d*$/.test(String(value))&&Number.isSafeInteger(Number(value));};
 export function reviewExpenseEquations(scope:Scope,inputs:EquationInput[]){
-  const payments:Payment[]=[],invalidGroups=new Set<string>(),permissions=new Map<string,FinancialBasis>(),decisions:EquationDecision[]=[],holds:EquationHold[]=[],blockedKeys=new Set<string>(),inputGroups=new Map<string,EquationInput[]>();
+  const payments:Payment[]=[],invalidGroups=new Set<string>(),permissions=new Map<string,FinancialBasis>(),documentGaps=new Map<string,number>(),decisions:EquationDecision[]=[],holds:EquationHold[]=[],blockedKeys=new Set<string>(),inputGroups=new Map<string,EquationInput[]>();
   for(const input of inputs){const r=input.raw;if(r&&typeof r==='object'){const group=canonical([input.personId,Number(input.kind==='annual'?r.numAno:r.ano),String((input.kind==='annual'?r.ideDocumento:r.codDocumento)??'')]);inputGroups.set(group,[...(inputGroups.get(group)??[]),input]);const p=payment(input,scope);if(p)payments.push(p);else invalidGroups.add(group);}}
   const pool=new Map<string,{annual:Payment[];api:Payment[]}>();
   for(const p of payments){const bucket=pool.get(p.group)??{annual:[],api:[]};bucket[p.input.kind].push(p);pool.set(p.group,bucket);}
@@ -52,11 +52,30 @@ export function reviewExpenseEquations(scope:Scope,inputs:EquationInput[]){
       decisions.push({basis,personId:sample.input.personId,year:sample.year,documentKey:sample.documentKey,annualKeys:rows.map(p=>p.annual.key).sort(),apiKeys:rows.map(p=>p.api.key).sort(),months:[...new Set(rows.map(p=>p.annual.month))].sort((a,b)=>a-b),...(basis==='reported-installment'?{documentBudget:{faceCents:face!,disallowedCents:glosa!,observedNetCents:String(groupNet),annualKeys:pairs.map(p=>p.annual.key).sort(),apiKeys:pairs.map(p=>p.api.key).sort()}}:{})});
     };
     if(withinBudget)approve('reported-installment',pairs.filter(({annual:p})=>partial(p)&&p.installment!==null&&p.installment>0));
-    // A split must close over the full contracted year, with every occurrence
-    // paired exactly once, and a single document face/glosa. No inferred share.
-    if(invalidGroups.has(group)||scope.months.length!==12||new Set(scope.months).size!==12||pairs.length<2||pairs.length!==bucket.annual.length||pairs.length!==bucket.api.length)continue;
+    if(invalidGroups.has(group)||!pairs.length||pairs.length!==bucket.annual.length||pairs.length!==bucket.api.length)continue;
     const values=bucket.annual;
-    if(face===null||glosa===null||face<0||glosa<0||face-glosa<=0||values.some(p=>p.face!==face||p.glosa!==glosa||p.net<0||p.net>face-glosa)||values.reduce((sum,p)=>sum+BigInt(p.net),0n)!==BigInt(face)-BigInt(glosa))continue;
+    // A split must sum exactly to the document, with every occurrence paired
+    // exactly once and a single document face/glosa. No inferred share. The
+    // scope may be a partial year: the exact sum is required either way.
+    const netSum=values.reduce((sum,p)=>sum+BigInt(p.net),0n);
+    const sharedGlosa=pairs.length>=2&&face!==null&&face!==undefined&&glosa!==null&&glosa!==undefined&&face>=0&&glosa>=0&&face-glosa>0&&values.every(p=>p.face===face&&p.glosa===glosa&&p.net>=0&&p.net<=face-glosa)&&netSum===BigInt(face)-BigInt(glosa);
+    // Rows may each carry their own glosa instead of repeating the document's: then the glosas add up, and the sum must still be exact.
+    const ownGlosa=!sharedGlosa&&pairs.length>=2&&face!==null&&face!==undefined&&face>0&&values.every(p=>p.face===face&&p.glosa!==null&&p.glosa>=0&&p.net>=0&&p.net<=face)&&values.some(p=>p.glosa!==values[0].glosa)&&netSum+values.reduce((sum,p)=>sum+BigInt(p.glosa!),0n)===BigInt(face);
+    if(!sharedGlosa&&!ownGlosa){
+      // Nothing explains the gap, but the annual file and the API report the
+      // same row: it is published as reported and marked, never recalculated.
+      // Installment groups, any negative net in the document and nets above the document stay held.
+      if(members.some(hasInstallment)||values.some(p=>p.net<0))continue;
+      // The shortfall belongs to the document, not to the row: face minus glosa minus the net of every row with that face.
+      // One glosa repeated on every row is the document's glosa, counted once; glosas that differ are each row's own and add up.
+      const shortfall=(p:Payment)=>{const same=values.filter(o=>o.face===p.face),glosas=same.map(o=>o.glosa??0);return p.face!-(glosas.every(g=>g===glosas[0])?glosas[0]:glosas.reduce((sum,g)=>sum+g,0))-same.reduce((sum,o)=>sum+o.net,0);};
+      const gaps=pairs.filter(({annual:p})=>partial(p)&&p.face!-p.glosa!-p.net>5&&shortfall(p)>5&&!permissions.has(p.key));
+      if(gaps.length){
+        for(const pair of gaps){permissions.set(pair.annual.key,'unexplained-document-gap');permissions.set(pair.api.key,'unexplained-document-gap');documentGaps.set(pair.annual.key,shortfall(pair.annual));}
+        const sample=gaps[0].annual;decisions.push({basis:'unexplained-document-gap',personId:sample.input.personId,year:sample.year,documentKey:sample.documentKey,annualKeys:gaps.map(p=>p.annual.key).sort(),apiKeys:gaps.map(p=>p.api.key).sort(),months:[...new Set(gaps.map(p=>p.annual.month))].sort((a,b)=>a-b)});
+      }
+      continue;
+    }
     // Keep already explained installments distinct; attach the split rule only
     // to the remaining mismatched rows, with the full group as evidence below.
     const mismatched=pairs.filter(({annual:p})=>p.face!-p.glosa! !==p.net&&!permissions.has(p.key));
@@ -70,7 +89,7 @@ export function reviewExpenseEquations(scope:Scope,inputs:EquationInput[]){
     for(const input of members)blockedKeys.add(equationKey(input));
     holds.push({personId:members[0].personId,year:scope.year,documentKey:hash(group),months:[...new Set(members.map(i=>Number(i.kind==='annual'?i.raw.numMes:i.raw.mes)))].sort((a,b)=>a-b),annualKeys:members.filter(i=>i.kind==='annual').map(equationKey).sort(),apiKeys:members.filter(i=>i.kind==='api').map(equationKey).sort(),reason:'document-group-unconfirmed'});
   }
-  return {permissions,decisions,holds,blockedKeys};
+  return {permissions,decisions,holds,blockedKeys,documentGaps};
 }
 
 // The API returns the net with the opposite sign on many rows, and sometimes 1-5 cents off in face and net. An API row takes the annual face and net when it is the only API row and the only annual row sharing every other field (document, category, number, date, lot, installment, glosa), the faces differ by at most 5 cents and the absolute nets by at most 5 cents, with either sign. Anything else keeps the API value.

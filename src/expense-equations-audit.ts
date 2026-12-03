@@ -5,7 +5,7 @@ import type {EquationInput,EquationDecision,EquationHold,MultiplicityDecision} f
 // Separate implementation of the same rules, not independent methodological
 // validation. No normalizer, money parser, permission or grouping code is reused.
 export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
-  const permissions=new Map<string,FinancialBasis>(),decisions:EquationDecision[]=[],blocked=new Set<string>(),holds:EquationHold[]=[],blockedKeys=new Set<string>(),originalGroups=new Map<string,EquationInput[]>();
+  const permissions=new Map<string,FinancialBasis>(),shortfalls=new Map<string,number>(),decisions:EquationDecision[]=[],blocked=new Set<string>(),holds:EquationHold[]=[],blockedKeys=new Set<string>(),originalGroups=new Map<string,EquationInput[]>();
   type Row={kind:'annual'|'api';person:number;year:number;month:number;document:string;key:string;signature:string;face:number|null;glosa:number|null;net:number;parcel:number|null};
   const groups=new Map<string,Row[]>();
   const parseMoney=(value:unknown)=>{
@@ -46,9 +46,25 @@ export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
       for(const p of installment){permissions.set(p.a.key,'reported-installment');permissions.set(p.b.key,'reported-installment');}
       decisions.push({basis:'reported-installment',personId:installment[0].a.person,year:installment[0].a.year,documentKey:hash(group),annualKeys:installment.map(p=>p.a.key).sort(),apiKeys:installment.map(p=>p.b.key).sort(),months:[...new Set(installment.map(p=>p.a.month))].sort((a,b)=>a-b),documentBudget:{faceCents:documentFace!,disallowedCents:documentGlosa!,observedNetCents:String(totalObserved),annualKeys:pairs.map(p=>p.a.key).sort(),apiKeys:pairs.map(p=>p.b.key).sort()}});
     }
-    if(blocked.has(group)||scope.months.length!==12||new Set(scope.months).size!==12||pairs.length<2||pairs.length!==annual.length||pairs.length!==api.length)continue;
+    if(blocked.has(group)||pairs.length<1||pairs.length!==annual.length||pairs.length!==api.length)continue;
     const face=annual[0].face,glosa=annual[0].glosa;
-    if(face===null||glosa===null||face<0||glosa<0||face<=glosa||annual.some(r=>r.face!==face||r.glosa!==glosa||r.net<0||BigInt(r.net)>BigInt(face)-BigInt(glosa))||annual.reduce((n,r)=>n+BigInt(r.net),0n)!==BigInt(face)-BigInt(glosa))continue;
+    const exactSplit=pairs.length>=2&&face!==null&&glosa!==null&&face>=0&&glosa>=0&&face>glosa&&annual.every(r=>r.face===face&&r.glosa===glosa&&r.net>=0&&BigInt(r.net)<=BigInt(face)-BigInt(glosa))&&annual.reduce((n,r)=>n+BigInt(r.net),0n)===BigInt(face)-BigInt(glosa);
+    let perRowGlosa=false;
+    if(!exactSplit&&pairs.length>=2&&face!==null&&face>0){
+      let paid=0n,refused=0n,valid=true;const distinct=new Set<number>();
+      for(const r of annual){if(r.face!==face||r.glosa===null||r.glosa<0||r.net<0||r.net>face){valid=false;break;}paid+=BigInt(r.net);refused+=BigInt(r.glosa);distinct.add(r.glosa);}
+      perRowGlosa=valid&&distinct.size>1&&paid+refused===BigInt(face);
+    }
+    if(!exactSplit&&!perRowGlosa){
+      if(hasInstallment||annual.some(r=>r.net<0))continue;
+      const missing=(r:Row)=>{let paid=0n,refused=0n,uniform=true,first:number|null=null,seen=false;for(const other of annual){if(other.face!==r.face)continue;const g=other.glosa??0;if(!seen){first=g;seen=true;}else if(g!==first)uniform=false;paid+=BigInt(other.net);refused+=BigInt(g);}return BigInt(r.face!)-(uniform?BigInt(first??0):refused)-paid;};
+      const unexplained=pairs.filter(({a})=>a.face!==null&&a.glosa!==null&&a.face>=0&&a.glosa>=0&&a.net>=0&&BigInt(a.face)-BigInt(a.glosa)-BigInt(a.net)>5n&&missing(a)>5n&&!permissions.has(a.key));
+      if(unexplained.length){
+        for(const p of unexplained){permissions.set(p.a.key,'unexplained-document-gap');permissions.set(p.b.key,'unexplained-document-gap');shortfalls.set(p.a.key,Number(missing(p.a)));}
+        decisions.push({basis:'unexplained-document-gap',personId:unexplained[0].a.person,year:unexplained[0].a.year,documentKey:hash(group),annualKeys:unexplained.map(p=>p.a.key).sort(),apiKeys:unexplained.map(p=>p.b.key).sort(),months:[...new Set(unexplained.map(p=>p.a.month))].sort((x,y)=>x-y)});
+      }
+      continue;
+    }
     const explain=pairs.filter(({a})=>a.face!-a.glosa! !==a.net&&!permissions.has(a.key));
     if(explain.length){
       for(const p of explain){permissions.set(p.a.key,'balanced-document-split');permissions.set(p.b.key,'balanced-document-split');}
@@ -61,7 +77,7 @@ export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
     original.forEach(input=>blockedKeys.add(auditKey(input)));
     holds.push({personId:original[0].personId,year:scope.year,documentKey:hash(group),months:[...new Set(original.map(input=>Number(input.kind==='annual'?input.raw.numMes:input.raw.mes)))].sort((a,b)=>a-b),annualKeys:original.filter(input=>input.kind==='annual').map(auditKey).sort(),apiKeys:original.filter(input=>input.kind==='api').map(auditKey).sort(),reason:'document-group-unconfirmed'});
   }
-  return {permissions,decisions,holds,blockedKeys};
+  return {permissions,decisions,holds,blockedKeys,shortfalls};
 }
 
 export function independentFlightMultiplicity(scope:Scope,inputs:EquationInput[]){
