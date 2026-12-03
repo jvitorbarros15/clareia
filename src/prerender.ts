@@ -47,7 +47,7 @@ export function safeVoteId(id:string):string{
 export const votePath=(id:string)=>`/votacao/${safeVoteId(id)}`;
 export const money=(cents:number)=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}).replace(/^-/,'−');
 
-export type Deputy={id:number;name:string;uf:string|null;ufNote:string|null;party:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null;sourceUrl:string;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;cents:number;hasCells:boolean;projects:number|null;use?:CeilingUse;social?:{network:string;url:string}[]};
+export type Deputy={id:number;name:string;uf:string|null;ufNote:string|null;party:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null;sourceUrl:string;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;cents:number;hasCells:boolean;projects:number|null;categories?:{category:string;cents:number}[];use?:CeilingUse;social?:{network:string;url:string}[]};
 export type Senator={senatorId:number;year:number;name:string|null;totalCents:number;records:number;months:SenatorYearRecord['months'];review:SenatorYearRecord['review'];collectedAt?:string|null;photo?:string|null};
 export type PartyVote={id:string;date:string;description:string;objects:{billId:number|null;title:string|null;summary?:string|null}[];declared:{yes:number;no:number;other:number};approved:string|boolean|null;matchesDeclared:boolean};
 export type Period={year:string;coverage:number[];minMonths:number;collectedAt?:string|null};
@@ -58,7 +58,7 @@ export function deputiesOf(input:{ids:number[];people:Person[];summary:SiteSumma
   const {summary,suppliers}=input,summaryOf=new Map(summary.people.map(p=>[p.id,p]));
   return input.ids.map(id=>{
     const info=input.people.find(p=>p.id===id),own=summaryOf.get(id)!;
-    return {id,name:plain(info?.name??`ID ${id}`),uf:info?.uf??null,ufNote:info?.ufNote??null,party:own.party,partyNote:own.partyNote,partyInReview:own.partyInReview,lastConfirmedParty:own.lastConfirmedParty,sourceUrl:info?.sourceUrl??'',exercisedMonths:own.exercisedMonths,noExercise:own.noExercise,heldMonths:own.heldMonths.map(m=>m-1),exerciseReviewMonths:(own.exerciseReviewMonths??[]).map(m=>m-1),comparable:own.comparable,cents:own?.cents??0,use:ceilingUse(own?.months??[],summary.ceiling,Boolean(summary.coverageId)),hasCells:(suppliers.people[id]??[]).length>0,projects:own?.bills?.proposed??null,...info?.social?.length?{social:info.social}:{}};
+    return {id,name:plain(info?.name??`ID ${id}`),uf:info?.uf??null,ufNote:info?.ufNote??null,party:own.party,partyNote:own.partyNote,partyInReview:own.partyInReview,lastConfirmedParty:own.lastConfirmedParty,sourceUrl:info?.sourceUrl??'',exercisedMonths:own.exercisedMonths,noExercise:own.noExercise,heldMonths:own.heldMonths.map(m=>m-1),exerciseReviewMonths:(own.exerciseReviewMonths??[]).map(m=>m-1),comparable:own.comparable,cents:own?.cents??0,use:ceilingUse(own?.months??[],summary.ceiling,Boolean(summary.coverageId)),hasCells:(suppliers.people[id]??[]).length>0,categories:(own.categories??[]).map(c=>({category:plain(c.category),cents:c.cents})),projects:own?.bills?.proposed??null,...info?.social?.length?{social:info.social}:{}};
   });
 }
 
@@ -142,8 +142,13 @@ export function renderDeputy(shell:string,p:Deputy,period:Period,siteUrl:string,
 export function renderState(shell:string,uf:string,deputies:Deputy[],period:Period,siteUrl:string):string{
   const description=stateDescription(uf,deputies,period),title=`${UFS[uf]} — Clareia`;
   const people=[...inState(deputies,uf)].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
-  const list=people.length?`<ul>${people.map(p=>`<li><a href="${deputyPath(p.id,p.name)}">${esc(p.name)}</a></li>`).join('')}</ul>`:'';
-  const noscript=`<noscript><main id="main"><h1>${esc(UFS[uf])}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.</p>${list}${homeLink}</main></noscript>`;
+  const amount=(p:Deputy)=>p.heldMonths.length&&!p.hasCells?'Em revisão':`${money(p.cents)}${p.heldMonths.length?' (total parcial)':''}`;
+  const list=people.length?`<h2>Deputados</h2><ul>${people.map(p=>`<li><a href="${esc(deputyPath(p.id,p.name))}">${esc(p.name)}</a>: ${esc(amount(p))}</li>`).join('')}</ul>`:'';
+  const sums=new Map<string,number>();
+  for(const p of people)for(const c of p.categories??[])sums.set(c.category,(sums.get(c.category)??0)+c.cents);
+  const top=[...sums].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).slice(0,5);
+  const categories=top.length?`<h2>Principais categorias de despesa</h2><ul>${top.map(([name,cents])=>`<li>${esc(name)}: ${esc(money(cents))}</li>`).join('')}</ul>`:'';
+  const noscript=`<noscript><main id="main"><h1>${esc(UFS[uf])}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.</p>${list}${categories}${homeLink}</main></noscript>`;
   return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:icon(siteUrl)},noscript);
 }
 
