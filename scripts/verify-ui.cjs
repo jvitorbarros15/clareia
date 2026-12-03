@@ -557,7 +557,8 @@ check('filtered mobile', async () => {
   assert.ok(filtered > 0, 'the published sample has air-ticket expenses');
   const expected = brlCompact(filtered);
   await page.evaluate(() => document.querySelector('#panorama').scrollIntoView());
-  await page.waitForTimeout(1200);
+  // The total counts up once the panorama scrolls into view; a longer page only delays it.
+  await page.waitForFunction(value => document.querySelector('[data-p-summary=expenses] strong')?.innerText.replace(/\s+/g, ' ').trim() === value, clean(expected), { timeout: 5000 }).catch(() => {});
   assert.equal(await text(page.locator('[data-p-summary=expenses] strong')), clean(expected), 'panorama total equals the filtered sum');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
   await page.close();
@@ -3800,6 +3801,99 @@ check('patrimony: held and no-assets declarations show no amount in the profile'
       assert.equal(value, texts[declared.get(year)] ?? 'Sem candidatura vinculada com segurança.', `${year} for deputy ${p.id}`);
       assert.doesNotMatch(text, /R\$/, `${year} for deputy ${p.id} shows no amount`);
     }
+    await page.close();
+  }
+});
+
+// Plenary attendance is a file of its own per year; a build without it publishes neither the block nor the ranking.
+async function publishedAttendance() {
+  const manifest = await (await fetch(`${base}/manifest.json`)).json(), index = await (await fetch(`${base}/${manifest.base}/index.json`)).json();
+  needCase(Boolean(index.attendance), 'the built site has no presenca.json published for the default year');
+  const data = await (await fetch(`${base}/${manifest.base}/presenca.json`)).json();
+  // Only who has a profile page: a deputy without expense data in the year has none.
+  const people = index.scope.ids.filter(id => !index.withoutData?.includes(id)).map(id => ({ ...index.people.find(p => p.id === id), own: data.people[id] })).filter(p => p.own);
+  const path = p => `deputado/${p.id}-${p.name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
+  return { index, data, people, path, year: index.scope.year };
+}
+check('attendance: the profile shows the Câmara table as published, and no data or a held page never reads as zero, at 390 and 1440', async () => {
+  const { data, people, path, year } = await publishedAttendance();
+  const shown = people.find(p => p.own.totals), noData = people.find(p => p.own.noData), held = people.find(p => p.own.held);
+  needCase(Boolean(shown), 'the published attendance has a deputy with the totals table');
+  assert.equal(data.labels.length, 6);
+  for (const width of [390, 1440]) {
+    let page = await at(width, { search: path(shown) });
+    await page.waitForSelector('#profile-attendance .attendance-table');
+    const block = page.locator('#profile-attendance');
+    assert.equal(await text(block.locator('h3')), `Presença no plenário · ${year}`);
+    const rows = await block.locator('tbody tr').evaluateAll(list => list.map(row => [...row.cells].map(cell => cell.textContent.trim())));
+    assert.deepEqual(rows, shown.own.totals.map(([count, percent], i) => [data.labels[i], count.toLocaleString('pt-BR'), percent]), `the six totals as the Câmara gives them at ${width}`);
+    assert.match(await text(block), /Números da Câmara \(Ato da Mesa 191\/2017\), só sessões deliberativas do plenário, no período de exercício do mandato\./);
+    assert.equal(await block.locator('a').getAttribute('href'), `https://www.camara.leg.br/deputados/${shown.id}/presenca-plenario/${year}`);
+    const fit = await block.evaluate(el => { const box = el.closest('.dialog-body') ?? el.closest('dialog'), table = el.querySelector('table').getBoundingClientRect(), outer = box.getBoundingClientRect(); return { left: table.left >= outer.left - 0.5, right: table.right <= outer.right + 0.5, scroll: box.scrollWidth <= box.clientWidth + 1 }; });
+    assert.deepEqual(fit, { left: true, right: true, scroll: true }, `the table fits the profile at ${width}`);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+    for (const [p, message] of [[noData, `A Câmara não tem dado de presença para ${year}.`], [held, 'Em revisão.']]) {
+      if (!p) continue;
+      page = await at(width, { search: path(p) });
+      await page.waitForFunction(() => { const el = document.querySelector('#profile-attendance .records-note'); return el && !/Carregando/.test(el.textContent); });
+      const said = clean(await page.locator('#profile-attendance').evaluate(el => el.textContent.replace(el.querySelector('h3').textContent, '')));
+      assert.ok(said.startsWith(message), `deputy ${p.id} reads "${message}" at ${width}`);
+      assert.equal(await page.locator('#profile-attendance table').count(), 0);
+      assert.doesNotMatch(said.replace(message, ''), /\d/, `no number for deputy ${p.id}`);
+      await page.close();
+    }
+  }
+  if (!noData) throw new NoCase('the published attendance has no deputy the Câmara lacks data for (table checked)');
+});
+check('attendance: a deputy of the year without a page has no attendance block', async () => {
+  const { index, data, path } = await publishedAttendance();
+  const p = index.people.find(person => index.scope.ids.includes(person.id) && !data.people[person.id] && !index.withoutData?.includes(person.id));
+  needCase(Boolean(p), 'every deputy with a profile has an attendance page');
+  const page = await at(1440, { search: path(p) });
+  await page.waitForFunction(() => document.querySelector('#detail').open && !document.querySelector('#profile-attendance'));
+  await page.close();
+});
+check('attendance: the ranking orders by days of unjustified absence, counts who stays out and keeps values clear of the bars at 390 and 1440', async () => {
+  const { index, data, people } = await publishedAttendance();
+  const every = index.scope.ids.map(id => data.people[id]).filter(Boolean), outside = { noData: every.filter(own => own.noData).length, held: every.filter(own => own.held).length };
+  needCase(people.some(p => p.own.totals), 'the published attendance has a deputy with the totals table');
+  for (const width of [390, 1440]) {
+    const page = await at(width);
+    await page.locator('#attendance-ranking').scrollIntoViewIfNeeded();
+    await page.waitForSelector('#attendance-ranking .attendance-row');
+    const section = page.locator('#attendance-ranking');
+    assert.match(await text(section.locator('h3')), /^Faltas no plenário · \d{4}$/);
+    const expected = await page.evaluate(entries => window.ClareiaData.dataset().filter(p => entries[p.officialId]?.totals).map(p => ({ id: p.id, name: p.name, days: entries[p.officialId].totals[5][0], percent: entries[p.officialId].totals[5][1], justified: entries[p.officialId].totals[4][0] })).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name, 'pt-BR')), data.people);
+    const read = () => section.locator('.attendance-row').evaluateAll(rows => rows.map(row => ({ id: row.dataset.id, name: row.querySelector('.attendance-who b').textContent, value: row.querySelector('.attendance-value').firstChild.textContent, detail: row.querySelector('.attendance-value small').textContent })));
+    const first = await read();
+    assert.equal(first.length, Math.min(10, expected.length));
+    assert.deepEqual(first.map(r => [r.id, r.name, r.value]), expected.slice(0, 10).map(e => [e.id, e.name, `${e.days} ${e.days === 1 ? 'dia' : 'dias'}`]), `order and values at ${width}`);
+    for (const [i, row] of first.entries()) { assert.ok(row.detail.startsWith(expected[i].percent + ' de '), 'the Câmara percent is shown as given'); assert.match(row.detail, new RegExp(`· ${expected[i].justified} justificadas?$`)); }
+    const left = [outside.noData ? `${outside.noData} sem dado da Câmara` : '', outside.held ? `${outside.held} em revisão` : ''].filter(Boolean).join(', ');
+    if (left) assert.equal(await text(section.locator('.attendance-left')), `Fora do ranking: ${left}.`);
+    else assert.equal(await section.locator('.attendance-left').count(), 0);
+    const layout = await section.locator('.attendance-row').evaluateAll(rows => rows.map(row => {
+      const box = name => row.querySelector(name).getBoundingClientRect(), who = box('.attendance-who'), track = box('.track'), value = box('.attendance-value'), small = box('.attendance-value small'), own = row.getBoundingClientRect();
+      const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5;
+      return { clear: apart(who, track) && apart(track, value) && apart(who, value), inside: value.right <= own.right + 0.5 && small.right <= own.right + 0.5 && own.right <= innerWidth + 0.5 && own.left >= 0, stacked: value.top >= who.bottom - 0.5 && track.top >= value.bottom - 0.5, beside: value.left >= track.right - 0.5 && track.left >= who.right - 0.5, bar: track.width };
+    }));
+    for (const [i, row] of layout.entries()) {
+      assert.ok(row.clear, `name, bar and value do not overlap in row ${i + 1} at ${width}`);
+      assert.ok(row.inside, `row ${i + 1} stays inside the page at ${width}`);
+      assert.ok(width === 390 ? row.stacked : row.beside, `row ${i + 1} is ${width === 390 ? 'stacked' : 'in one line'} at ${width}`);
+      assert.ok(row.bar >= 80, `the bar keeps its room in row ${i + 1} at ${width}`);
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}`);
+    if (expected.length > 10) {
+      await section.locator('[data-action=attendance-more]').click();
+      assert.deepEqual((await read()).map(r => r.id), expected.slice(0, 20).map(e => e.id));
+      await page.locator('#attendance-ranking [data-action=attendance-less]').click();
+      assert.equal((await read()).length, 10);
+    }
+    await page.locator('#attendance-ranking .attendance-row').first().click();
+    await page.waitForSelector('#detail[open] #profile-attendance .attendance-table');
+    assert.deepEqual(page.errors, []);
     await page.close();
   }
 });

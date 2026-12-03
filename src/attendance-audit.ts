@@ -68,5 +68,7 @@ export async function auditAttendance(report:AttendanceReport,read:(source:Atten
       if([...api].some(session=>!mine.has(session)))failures.push(`api-presence-${id}-${day.date}`);
     }
   }
+  // An audit that could not compare a single day against the API has not checked anything.
+  if(!daysChecked)failures.push('api-sample-empty');
   return {status:failures.length?'failed':'passed',failures,checkedAt:new Date().toISOString(),contentSha256:report.contentSha256,sample:{...sample,daysChecked}};
 }

@@ -7,6 +7,7 @@ export function csv(rows:Expense[]):string {
 export {ceilingUse,tenthsOf,ufStandings} from "./ceiling-use.ts";
 export {yearFolder,yearFolderOf,partialLabel,provisionalMonths,cutoffLine} from "./year-view.ts";
 export {rankingCsv,csvWarning} from "./ranking-csv.ts";
+export {attendanceRanking,exerciseNote} from "./attendance-view.ts";
 
 export function fullExercise(months:readonly {month:number;exercise?:string|null;exerciseReview?:unknown}[]|null|undefined,scopeMonths:readonly number[]):boolean{
   return Boolean(months?.length && scopeMonths.every(month => months.some(m => m.month === month && m.exercise === 'full' && !m.exerciseReview)));
