@@ -3545,6 +3545,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await assertSlide(2);
       await pollHeading(2).waitFor();
       await slides.nth(2).locator('.visitor-poll-parties').waitFor();
+      assert.equal(await slides.nth(2).locator('.visitor-poll-result').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true, `no inner scroll in the carousel poll at ${width}`);
       assert.equal(await height(), initialHeight);
       await tick();
       await assertSlide(0);
@@ -3625,8 +3626,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       const homePoll = block.locator('.visitor-poll');
       await homePoll.waitFor({state: 'visible'});
       assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
-      assert.equal(await homePoll.locator('.visitor-poll-people').getAttribute('aria-hidden'), 'true');
-      assert.equal(await homePoll.locator('.visitor-poll-people .icon:visible').count(), 3);
+      assert.equal(await homePoll.locator('.visitor-poll-people').count(), 0, `no decorative avatars at ${width}`);
       assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), '10 votos até agora · Sim 7 · Não 3');
       const beforeBar = await homePoll.locator('.visitor-poll-controls .visitor-poll-bar').evaluate(el => {
         const box = el.getBoundingClientRect(), prompt = el.previousElementSibling.getBoundingClientRect(), actions = el.nextElementSibling.getBoundingClientRect();
@@ -3712,7 +3712,12 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(result.locator('[data-side="yes"] small')), '7 votos');
       assert.equal(await text(result.locator('[data-side="no"] small')), '3 votos');
       assert.match(await text(result), /10 votos · Seu voto foi Sim/);
-      assert.match(await text(result), /MDB, PL/);
+      await result.locator('.visitor-poll-chips li').first().waitFor();
+      assert.deepEqual((await result.locator('.visitor-poll-chips li').allInnerTexts()).map(clean), ['MDB', 'PL']);
+      assert.match(await text(result.locator('.visitor-poll-parties')), /2 de 3 bancadas/);
+      assert.match(await text(result.locator('.visitor-poll-sample')), /poucos votos/i, `small sample is flagged at ${width}`);
+      assert.equal(await result.locator('.visitor-poll-percentages.is-small').count(), 1, `small sample de-emphasizes the percentages at ${width}`);
+      assert.equal(await result.evaluate(el => el.scrollHeight <= el.clientHeight + 1), true, `no inner scroll in the poll result at ${width}`);
       assert.doesNotMatch(await text(result), /\bPT\b|Partido não confirmado/);
       assert.equal(await poll.getByRole('button', {name:'Sim', exact:true}).count(), 0, 'initial choices are hidden after voting');
       assert.equal(await text(result.getByRole('button')), 'Trocar meu voto para Não');

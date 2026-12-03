@@ -1049,7 +1049,6 @@
   const votePollMarkup = (placement, reserveSpace = false) => `<section class="visitor-poll" aria-labelledby="visitor-poll-title-${placement}" ${reserveSpace ? 'data-poll-pending inert' : 'hidden'}>
     <div class="visitor-poll-heading">
       <h3 id="visitor-poll-title-${placement}">Como os visitantes do Clareia votaram</h3>
-      <div class="visitor-poll-people" aria-hidden="true"><span>${icon('person')}</span><span>${icon('person')}</span><span>${icon('person')}</span></div>
     </div>
     <div class="visitor-poll-controls">
       <p class="visitor-poll-prompt">Vote para ver o placar.</p>
@@ -1064,6 +1063,8 @@
     <p class="visitor-poll-note">Enquete informal dos visitantes do Clareia — não é pesquisa estatística nem dado oficial da Câmara.</p>
   </section>`;
   const votePolls = new WeakMap();
+  const POLL_MIN_FOR_SHARE = 30;
+  const POLL_CHIPS_OPEN_MAX = 6;
   // Turnstile is loaded on the first vote, so a visit that never votes sends nothing to it.
   let turnstileScript = null;
   const turnstileToken = host => new Promise((resolve, reject) => {
@@ -1117,12 +1118,14 @@
       const total = data.yes + data.no;
       const yes = data.choice === 'yes';
       const yesTenths = Math.round(data.yes / total * 1000);
+      const small = total < POLL_MIN_FOR_SHARE;
       const sides = [['yes', 'Sim', yesTenths, data.yes], ['no', 'Não', 1000 - yesTenths, data.no]];
-      resultBox.innerHTML = `<div class="visitor-poll-percentages">${sides.map(([side, label, tenths, count]) =>
-        `<div data-side="${side}"><strong>${number(tenths / 10)}%</strong> ${label}<small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
+      resultBox.innerHTML = `<div class="visitor-poll-percentages${small ? ' is-small' : ''}">${sides.map(([side, label, tenths, count]) =>
+        `<div data-side="${side}"><span class="visitor-poll-side">${label}</span><strong>${number(tenths / 10)}%</strong><small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
         <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>
         <p class="visitor-poll-tally">${number(total)} ${total === 1 ? 'voto' : 'votos'} <span aria-hidden="true">·</span> Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
-        <p class="visitor-poll-parties" hidden></p>
+        ${small ? '<p class="visitor-poll-sample">Poucos votos: percentuais ainda instáveis.</p>' : ''}
+        <div class="visitor-poll-parties" hidden></div>
         ${canVote ? `<button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>` : ''}`;
       controls.hidden = true;
       resultBox.hidden = false;
@@ -1132,11 +1135,13 @@
       const partiesNote = resultBox.querySelector('.visitor-poll-parties');
       const showParties = officialRows => {
         if (!partiesNote.isConnected) return;
-        const parties = officialRows.filter(({ row, counts }) => row.party && (yes ? counts.sim > counts.nao : counts.nao > counts.sim))
+        const confirmed = officialRows.filter(({ row }) => row.party);
+        const parties = confirmed.filter(({ counts }) => yes ? counts.sim > counts.nao : counts.nao > counts.sim)
           .map(({ row }) => row.label).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-        partiesNote.textContent = parties.length
-          ? `Seu voto coincidiu com a maioria da bancada em ${parties.join(', ')}, considerando os votos Sim e Não.`
-          : 'Nenhum partido confirmado teve maioria de votos Sim e Não no mesmo sentido que você.';
+        const chips = `<ul class="visitor-poll-chips">${parties.map(label => `<li>${escape(label)}</li>`).join('')}</ul>`;
+        partiesNote.innerHTML = parties.length
+          ? `<p>Seu voto coincidiu com a maioria em <strong>${parties.length} de ${confirmed.length} ${confirmed.length === 1 ? 'bancada' : 'bancadas'}</strong>, considerando só Sim e Não.</p>${parties.length > POLL_CHIPS_OPEN_MAX ? `<details><summary>Ver as bancadas</summary>${chips}</details>` : chips}`
+          : '<p>Nenhum partido confirmado teve maioria de votos Sim e Não no mesmo sentido que você.</p>';
         partiesNote.hidden = false;
       };
       if (rows) showParties(rows);
@@ -1352,7 +1357,7 @@
       `<section class="detail-section"><h3>Despesas por mês</h3>${byMonthHtml}</section>` +
       `<section class="detail-section"><h3>Principais fornecedores</h3>${suppliersHtml}</section>` +
       `<section class="detail-section"><h3>Exercício do mandato por mês</h3>${exerciseHtml}</section>` +
-      `<div class="action-row"><button type="button" class="share-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}" data-senator-year="${escape(s.year)}">Compartilhar</button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div>` +
+      `<div class="action-row profile-actions"><div class="profile-actions-secondary"><button type="button" class="outline-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}" data-senator-year="${escape(s.year)}">${icon('share')}<span>Compartilhar</span></button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div></div>` +
       `<div class="fixture-note">Dados oficiais do Senado Federal (CEAPS), versão ${escape((yearData?.publicationId || '').slice(0, 12))}. Verificações automáticas não são auditoria do gasto.</div>`;
     showDialog('Perfil do senador', html, true, route);
   }
@@ -1362,7 +1367,7 @@
     if (!s) return;
     const url = location.origin + senatorUrl(s);
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${s.name} — Clareia`, text: `Despesas de ${s.name} no Senado, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
-    const copied = () => { toast('Link do perfil copiado.'); const text = button.textContent; button.textContent = 'Link copiado'; setTimeout(() => { if (button.isConnected) button.textContent = text; }, 2000); };
+    const copied = () => { toast('Link do perfil copiado.'); const label = button.querySelector('span') ?? button, text = label.textContent; label.textContent = 'Link copiado'; setTimeout(() => { if (label.isConnected) label.textContent = text; }, 2000); };
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(url); copied(); return; } catch { /* falls back to a selectable field */ }
     let box = $('#profile-link-box');
     if (!box) { box = document.createElement('div'); box.id = 'profile-link-box'; box.className = 'manual-share'; box.innerHTML = `<label for="profile-link">Copie o link do perfil</label><input id="profile-link" readonly value="${escape(url)}">`; button.closest('.action-row').after(box); }
@@ -1650,7 +1655,7 @@
     const p = person(id), peer = comparable(p) ? byTotal().find(other => other.id !== id) : null;
     const route = { url: withYear(deputyPath(p)), title: `${p.name} — Clareia` };
     const run = ++amendmentsProfileRun;
-    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button>${D.attendanceVersion ? '<button class="profile-stat" id="profile-attendance-stat" data-action="attendance-jump" hidden></button>' : ''}</div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${attendanceSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : ''}<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button><button class="share-button" data-action="copy-link" data-id="${id}">Compartilhar</button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}${safeUrl(p.sourceUrl) ? `<a class="outline-button" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ↗︎</a>` : ''}</div>${sourceNote()}`, true, route);
+    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button>${D.attendanceVersion ? '<button class="profile-stat" id="profile-attendance-stat" data-action="attendance-jump" hidden></button>' : ''}</div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${attendanceSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row profile-actions">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : `<button class="outline-button primary" data-action="records" data-id="${id}">Abrir registros</button>`}<div class="profile-actions-secondary">${peer ? `<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button>` : ''}<button class="outline-button" data-action="copy-link" data-id="${id}">${icon('share')}<span>Compartilhar</span></button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}</div>${safeUrl(p.sourceUrl) ? `<a class="profile-source-link" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ${icon('external')}</a>` : ''}</div>${sourceNote()}`, true, route);
     if (!navigating && dialogView) {
       dialogView.render = () => profile(id, { focusAmendments });
       if (session?.views[session.d]) session.views[session.d].render = dialogView.render;
@@ -1818,7 +1823,7 @@
   async function copyProfileLink(id, button) {
     const p = person(id), link = new URL(location.origin + withYear(deputyPath(p))), url = (link.searchParams.set('v', publicationId()), link.href);
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${p.name} — Clareia`, text: `Despesas e atividade de ${p.name} na Câmara, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
-    const copied = () => { toast('Link do perfil copiado.'); const text = button.textContent; button.textContent = 'Link copiado'; setTimeout(() => { if (button.isConnected) button.textContent = text; }, 2000); };
+    const copied = () => { toast('Link do perfil copiado.'); const label = button.querySelector('span') ?? button, text = label.textContent; label.textContent = 'Link copiado'; setTimeout(() => { if (label.isConnected) label.textContent = text; }, 2000); };
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(url); copied(); return; } catch { /* falls back to a selectable field */ }
     let box = $('#profile-link-box');
     if (!box) { box = document.createElement('div'); box.id = 'profile-link-box'; box.className = 'manual-share'; box.innerHTML = `<label for="profile-link">Copie o link do perfil</label><input id="profile-link" readonly value="${escape(url)}">`; button.closest('.action-row').after(box); }
