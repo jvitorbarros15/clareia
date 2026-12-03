@@ -397,6 +397,11 @@ test('a gap of more than 5 cents that both sources report is published as report
   open.report.cells[0].records[0].documentGapCents=5900;assert.ok((await auditExpenseBatch(open.report,open.selectedTemporal,open.selectedScope,hash('proposal'),open.read)).failures.some(f=>f.code==='financial-records-coverage-or-union'));
   c.records[0].financialBasis='balanced-document-split';assert.ok((await auditExpenseBatch(six.report,six.selectedTemporal,six.selectedScope,hash('proposal'),six.read)).failures.some(f=>f.code==='financial-records-coverage-or-union'));
 });
+test('a document split in rows that each carry their own glosa is released only when it sums exactly',async t=>{
+  const rows=(second:string)=>(url:string)=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','30.00','100.00','0','10','0'),full('TELEFONIA',second,'100.00','20.00','10','0')]):twinApi([near(100,30),{valorDocumento:100,valorGlosa:20,valorLiquido:Number(second),tipoDespesa:'TELEFONIA'}])(url);
+  const exact=await setup(t,rows('50.00')),c=exact.report.cells[0];assert.equal(c.status,'complete');assert.equal(c.totalCents,8000);assert.deepEqual(c.records.map(x=>[x.cents,x.financialBasis,x.documentGapCents]),[[3000,'balanced-document-split',undefined],[5000,'balanced-document-split',undefined]]);
+  const off=await setup(t,rows('49.99'));assert.ok(off.report.equationDecisions.every(d=>d.basis!=='balanced-document-split'));assert.equal(off.report.cells[0].status,'held-review');
+});
 test('an API row without an exact annual twin stays held even next to a twin or one cent away',async t=>{
   const extra=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','46.32','50.00','0','10','1')]):twinApi([{valorDocumento:50,valorGlosa:0,valorLiquido:-46.32,parcela:1},{valorDocumento:50,valorGlosa:0,valorLiquido:5.28,parcela:1}])(url));
   const cent=await setup(t,url=>url.endsWith('.zip')?annual([full('COMBUSTÍVEIS','50.00','50.00','0','10','0')]):twinApi([{valorDocumento:49.94,valorGlosa:0,valorLiquido:-49.94}])(url));

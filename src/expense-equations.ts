@@ -57,7 +57,11 @@ export function reviewExpenseEquations(scope:Scope,inputs:EquationInput[]){
     // A split must sum exactly to the document, with every occurrence paired
     // exactly once and a single document face/glosa. No inferred share. The
     // scope may be a partial year: the exact sum is required either way.
-    if(pairs.length<2||face===null||glosa===null||face<0||glosa<0||face-glosa<=0||values.some(p=>p.face!==face||p.glosa!==glosa||p.net<0||p.net>face-glosa)||values.reduce((sum,p)=>sum+BigInt(p.net),0n)!==BigInt(face)-BigInt(glosa)){
+    const netSum=values.reduce((sum,p)=>sum+BigInt(p.net),0n);
+    const sharedGlosa=pairs.length>=2&&face!==null&&face!==undefined&&glosa!==null&&glosa!==undefined&&face>=0&&glosa>=0&&face-glosa>0&&values.every(p=>p.face===face&&p.glosa===glosa&&p.net>=0&&p.net<=face-glosa)&&netSum===BigInt(face)-BigInt(glosa);
+    // Rows may each carry their own glosa instead of repeating the document's: then the glosas add up, and the sum must still be exact.
+    const ownGlosa=!sharedGlosa&&pairs.length>=2&&face!==null&&face!==undefined&&face>0&&values.every(p=>p.face===face&&p.glosa!==null&&p.glosa>=0&&p.net>=0&&p.net<=face)&&values.some(p=>p.glosa!==values[0].glosa)&&netSum+values.reduce((sum,p)=>sum+BigInt(p.glosa!),0n)===BigInt(face);
+    if(!sharedGlosa&&!ownGlosa){
       // Nothing explains the gap, but the annual file and the API report the
       // same row: it is published as reported and marked, never recalculated.
       // Installment groups, any negative net in the document and nets above the document stay held.

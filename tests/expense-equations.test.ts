@@ -61,7 +61,12 @@ test('a gap that both sources report and no rule explains is marked as unexplain
   const twoRows=[...pair(1,'40'),...pair(2,'59')],t=review(twoRows);assert.equal(t.documentGaps.get(equationKey(twoRows[0])),100);assert.equal(t.documentGaps.get(equationKey(twoRows[2])),100);assert.equal(independentEquationReview(scope,twoRows).shortfalls.get(equationKey(twoRows[2])),100);assert.equal(t.documentGaps.size,2);
   assert.equal(review([...pair(1,'40'),...pair(2,'59.97')]).permissions.size,0);
   const glosas=(rows:EquationInput[],values:number[])=>{rows.forEach((r,i)=>{const g=values[Math.floor(i/2)];if(r.kind==='annual')r.raw.vlrGlosa=String(g);else r.raw.valorGlosa=g;});return rows;};
-  assert.equal(review(glosas([...pair(1,'30'),...pair(2,'50')],[0,20])).permissions.size,0);
+  const perRow=glosas([...pair(1,'30'),...pair(2,'50')],[0,20]),p=review(perRow);assert.equal(p.permissions.size,4);assert.equal(p.permissions.get(equationKey(perRow[0])),'balanced-document-split');assert.equal(p.permissions.get(equationKey(perRow[2])),'balanced-document-split');assert.equal(p.decisions.length,1);assert.equal(p.decisions[0].annualKeys.length,2);assert.equal(p.documentGaps.size,0);
+  for(const s of [scope,{...scope,months:[1,2]}])assert.deepEqual(bases(review(glosas([...pair(1,'30'),...pair(2,'50')],[0,20]),s)),['balanced-document-split']);
+  for(const nets of [['30','49.99'],['30','50.01']])assert.ok(!bases(review(glosas([...pair(1,nets[0]),...pair(2,nets[1])],[0,20]))).includes('balanced-document-split'),nets[1]);
+  assert.deepEqual(bases(review(glosas([...pair(1,'30'),...pair(2,'50')],[20,20]))),['balanced-document-split']);assert.ok(!bases(review(glosas([...pair(1,'30'),...pair(2,'30')],[20,20]))).includes('balanced-document-split'));
+  assert.equal(review(glosas([...pair(1,'30'),...pair(2,'50'),...pair(3,'-0.01')],[0,20,0.01])).permissions.size,0);
+  const otherFace=glosas([...pair(1,'30'),...pair(2,'50')],[0,20]);otherFace[2].raw.vlrDocumento='101';otherFace[3].raw.valorDocumento=101;assert.ok(!bases(review(otherFace)).includes('balanced-document-split'));
   const ownGlosa=glosas([...pair(1,'30'),...pair(2,'40')],[0,20]),o=review(ownGlosa);assert.deepEqual(bases(o),['unexplained-document-gap']);assert.equal(o.documentGaps.get(equationKey(ownGlosa[0])),1000);assert.equal(o.documentGaps.get(equationKey(ownGlosa[2])),1000);
   const sharedGlosa=glosas([...pair(1,'30'),...pair(2,'40')],[20,20]),s=review(sharedGlosa);assert.equal(s.documentGaps.get(equationKey(sharedGlosa[0])),1000);
   const withInstallment=review([...pair(1,'40'),...pair(2,'70',1)]);assert.equal(withInstallment.permissions.size,0);assert.equal(withInstallment.holds.length,1);

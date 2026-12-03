@@ -49,7 +49,13 @@ export function independentEquationReview(scope:Scope,inputs:EquationInput[]){
     if(blocked.has(group)||pairs.length<1||pairs.length!==annual.length||pairs.length!==api.length)continue;
     const face=annual[0].face,glosa=annual[0].glosa;
     const exactSplit=pairs.length>=2&&face!==null&&glosa!==null&&face>=0&&glosa>=0&&face>glosa&&annual.every(r=>r.face===face&&r.glosa===glosa&&r.net>=0&&BigInt(r.net)<=BigInt(face)-BigInt(glosa))&&annual.reduce((n,r)=>n+BigInt(r.net),0n)===BigInt(face)-BigInt(glosa);
-    if(!exactSplit){
+    let perRowGlosa=false;
+    if(!exactSplit&&pairs.length>=2&&face!==null&&face>0){
+      let paid=0n,refused=0n,valid=true;const distinct=new Set<number>();
+      for(const r of annual){if(r.face!==face||r.glosa===null||r.glosa<0||r.net<0||r.net>face){valid=false;break;}paid+=BigInt(r.net);refused+=BigInt(r.glosa);distinct.add(r.glosa);}
+      perRowGlosa=valid&&distinct.size>1&&paid+refused===BigInt(face);
+    }
+    if(!exactSplit&&!perRowGlosa){
       if(hasInstallment||annual.some(r=>r.net<0))continue;
       const missing=(r:Row)=>{let paid=0n,refused=0n,uniform=true,first:number|null=null,seen=false;for(const other of annual){if(other.face!==r.face)continue;const g=other.glosa??0;if(!seen){first=g;seen=true;}else if(g!==first)uniform=false;paid+=BigInt(other.net);refused+=BigInt(g);}return BigInt(r.face!)-(uniform?BigInt(first??0):refused)-paid;};
       const unexplained=pairs.filter(({a})=>a.face!==null&&a.glosa!==null&&a.face>=0&&a.glosa>=0&&a.net>=0&&BigInt(a.face)-BigInt(a.glosa)-BigInt(a.net)>5n&&missing(a)>5n&&!permissions.has(a.key));
