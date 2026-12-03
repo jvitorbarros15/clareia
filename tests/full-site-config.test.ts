@@ -46,9 +46,9 @@ test('config accepts optional attendanceRuns by year and refuses a bad run, a ba
   assert.throws(()=>parseFullSiteConfig({...base(),attendanceRuns:['a']}),/Configuração inválida: attendanceRuns/);
   assert.throws(()=>parseFullSiteConfig({...base(),attendanceRuns:{'2026':'a'}}),/attendanceRuns\.2026 sem despesas desse ano/);
 });
-test('the checked-in config publishes plenary attendance for 2025 only',async()=>{
+test('the checked-in config publishes plenary attendance for 2023 to 2026',async()=>{
   const config=parseFullSiteConfig(JSON.parse(await fs.readFile('config/full-site.json','utf8')));
-  assert.deepEqual(config.attendanceRuns,{2025:'attendance-2025-20261202b'});
+  assert.deepEqual(config.attendanceRuns,{2023:'attendance-2023-20261202',2024:'attendance-2024-20261202',2025:'attendance-2025-20261202b',2026:'attendance-2026-20261202'});
 });
 test('config accepts an optional senators section and rejects invalid shapes',()=>{
   const without=parseFullSiteConfig(base());
