@@ -256,6 +256,10 @@ export function sitemapXml(siteUrl:string,deputies:Deputy[],senators:Senator[]=[
   const urls=[siteUrl+'/',...FIXED_PAGES.map(([route])=>`${siteUrl}/${route}`),...Object.keys(UFS).sort().map(uf=>siteUrl+statePath(uf)),...[...deputies].sort((a,b)=>a.id-b.id).map(p=>siteUrl+deputyPath(p.id,p.name)),...senatorUrls,...voteUrls];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`  <url><loc>${esc(u)}</loc></url>`).join('\n')}\n</urlset>\n`;
 }
+export function slugsJson(deputies:Deputy[],senators:Senator[]):string{
+  const byId=(entries:[number,string][])=>Object.fromEntries([...entries].sort((a,b)=>a[0]-b[0]).map(([id,slug])=>[String(id),slug]));
+  return JSON.stringify({deputado:byId(deputies.map(p=>[p.id,slugOf(p.name)])),senador:byId(senators.filter((s):s is Senator&{name:string}=>Boolean(s.name&&plain(s.name))).map(s=>[s.senatorId,slugOf(plain(s.name))]))})+'\n';
+}
 export function robotsTxt(o:ResolvedOptions):string{
   if(o.noindex)return 'User-agent: *\nDisallow: /\n';
   return `User-agent: *\nAllow: /\n${o.sitemap?`\nSitemap: ${o.siteUrl}/sitemap.xml\n`:''}`;
@@ -377,5 +381,6 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
   }
   await fs.writeFile(path.join(outDir,'index.html'),renderHome(shell,options.siteUrl));
   await fs.writeFile(path.join(outDir,'robots.txt'),robotsTxt(options));
+  await fs.writeFile(path.join(outDir,'slugs.json'),slugsJson([...deputies,...extras.flatMap(x=>x.deputies)],senators));
   if(options.sitemap)await fs.writeFile(path.join(outDir,'sitemap.xml'),sitemapXml(options.siteUrl,[...deputies,...extras.flatMap(x=>x.deputies)],senators,votes));
 }

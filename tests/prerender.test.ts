@@ -166,6 +166,27 @@ test('prerendering writes every embed and omits them from the sitemap and robots
     for(const file of ['sitemap.xml','robots.txt'])assert.ok(!(await fs.readFile(path.join(dir,file),'utf8')).includes('/embed/'));
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
+test('prerendering writes a deterministic slug map even without a sitemap',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-slugs-'));
+  const extra={deputies:[{...normal,id:7,name:'Zé & Cia'}],period:{...period,year:'2024'}};
+  const senator:Senator={
+    senatorId:5899,year:2025,name:'  João   Silva  ',totalCents:0,records:0,months:[],
+    review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+  };
+  const senators=[senator,{...senator,senatorId:12,name:'Ana Luz'},{...senator,senatorId:42,name:null}];
+  try{
+    const builds=[];
+    for(const sitemap of [false,true]){
+      const out=path.join(dir,String(sitemap));
+      await fs.mkdir(out);
+      await fs.writeFile(path.join(out,'index.html'),shell);
+      await writePrerendered(out,'pub1',[normal],period,resolveOptions({siteUrl:SITE,sitemap}),new Map(),[extra],senators);
+      builds.push(await fs.readFile(path.join(out,'slugs.json')));
+    }
+    assert.equal(builds[0].toString(),'{"deputado":{"7":"ze-cia","100":"maria-da-silva"},"senador":{"12":"ana-luz","5899":"joao-silva"}}\n');
+    assert.deepEqual(builds[1],builds[0]);
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
 test('the home page gets canonical and og tags and keeps its own title',()=>{
   const html=renderHome(shell,SITE);
   assert.ok(html.includes('<title>Clareia — o poder, em números</title>'));
