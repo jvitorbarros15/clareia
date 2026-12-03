@@ -191,6 +191,66 @@ test('a state page links its deputies by name and a deputy page links its state'
   assert.ok(deputy.includes('<a href="/estado/SP">Deputados de São Paulo</a>'));
   assert.ok(!renderDeputy(shell,{...normal,uf:null},period,SITE,null).includes('/estado/'));
 });
+test('a state lists all eight deputies in name order with amounts or review wording',()=>{
+  const people:Deputy[]=[
+    {...normal,id:8,name:'Zélia',cents:800},
+    {...normal,id:7,name:'Fábio',cents:700,heldMonths:[1],hasCells:false},
+    {...normal,id:6,name:'Eva',cents:600,heldMonths:[1]},
+    {...normal,id:5,name:'Davi',cents:500},
+    {...normal,id:4,name:'Caio',cents:400},
+    {...normal,id:3,name:'Bruna',cents:300},
+    {...normal,id:2,name:'Ângela',cents:200},
+    {...normal,id:1,name:'Ana<script>"&\'',cents:100},
+  ];
+  const html=renderState(shell,'SP',people,period,SITE);
+  assert.deepEqual(html.match(/<li><a href="\/deputado\/[^<]+<\/a>: [^<]+<\/li>/g),[
+    '<li><a href="/deputado/1-ana-script">Ana&lt;script&gt;&quot;&amp;&#39;</a>: R$\u00a01,00</li>',
+    '<li><a href="/deputado/2-angela">Ângela</a>: R$\u00a02,00</li>',
+    '<li><a href="/deputado/3-bruna">Bruna</a>: R$\u00a03,00</li>',
+    '<li><a href="/deputado/4-caio">Caio</a>: R$\u00a04,00</li>',
+    '<li><a href="/deputado/5-davi">Davi</a>: R$\u00a05,00</li>',
+    '<li><a href="/deputado/6-eva">Eva</a>: R$\u00a06,00 (total parcial)</li>',
+    '<li><a href="/deputado/7-fabio">Fábio</a>: Em revisão</li>',
+    '<li><a href="/deputado/8-zelia">Zélia</a>: R$\u00a08,00</li>',
+  ]);
+  assert.doesNotMatch(html,/<script>"&'|Principais categorias de despesa/);
+});
+test('a state sums only its listed deputies’ categories and shows the top five in order',()=>{
+  const first={...normal,categories:[
+    {category:'Viagens',cents:500},{category:'Zeladoria',cents:400},{category:'Água',cents:400},
+    {category:'Material<script>"&\'',cents:300},{category:'Correios',cents:200},{category:'Combustível',cents:100},
+  ]};
+  const otherCategories=[{category:'Fora da lista',cents:10000}];
+  const html=renderState(shell,'SP',[
+    first,
+    {...normal,id:101,categories:[{category:'Viagens',cents:50}]},
+    {...normal,id:102,uf:'BA',categories:otherCategories},
+    {...normal,id:103,noExercise:true,categories:otherCategories},
+  ],period,SITE);
+  const categories=/<\/ul><h2>Principais categorias de despesa<\/h2><ul>(.*?)<\/ul>/.exec(html)?.[1];
+  assert.deepEqual(categories?.match(/<li>.*?<\/li>/g),[
+    '<li>Viagens: R$\u00a05,50</li>',
+    '<li>Água: R$\u00a04,00</li>',
+    '<li>Zeladoria: R$\u00a04,00</li>',
+    '<li>Material&lt;script&gt;&quot;&amp;&#39;: R$\u00a03,00</li>',
+    '<li>Correios: R$\u00a02,00</li>',
+  ]);
+  assert.doesNotMatch(html,/<script>"&'/);
+});
+test('an empty state keeps its description and omits both lists',()=>{
+  const html=renderState(shell,'RN',[{...normal,categories:[{category:'Viagens',cents:100}]}],period,SITE);
+  const noscript=/<noscript>(.*?)<\/noscript>/.exec(html)?.[1]??'';
+  assert.match(noscript,/<p>Rio Grande do Norte: nenhum deputado neste recorte\. Indisponível não significa zero\.<\/p>/);
+  assert.doesNotMatch(noscript,/<h2>|<ul>/);
+});
+test('deputiesOf accepts a summary person without categories',()=>{
+  const input={
+    ids:[1],people:[],
+    summary:{people:[{id:1,heldMonths:[]}],coverageId:null,ceiling:null},
+    suppliers:{people:{}},
+  } as unknown as Parameters<typeof deputiesOf>[0];
+  assert.deepEqual(deputiesOf(input)[0].categories,[]);
+});
 test('structured data names the site on the home and the deputy as a Person, escaped',()=>{
   const home=jsonLd(renderHome(shell,SITE));
   assert.deepEqual(home['@graph'].map((n:{'@type':string})=>n['@type']),['WebSite','Organization']);
@@ -332,7 +392,9 @@ test('a build writes deputy, state and home pages and rebuilds byte for byte',()
   const ze=await fs.readFile(path.join(dist,'deputado','2-ze-avila.html'),'utf8');
   assert.equal(meta(ze,'og:image'),`${SITE}/icon-512.png`);
   assert.equal((await fs.readdir(path.join(dist,'estado'))).length,27);
-  assert.ok((await fs.readFile(path.join(dist,'estado','SP.html'),'utf8')).includes('São Paulo: 1 deputado neste recorte.'));
+  const sp=await fs.readFile(path.join(dist,'estado','SP.html'),'utf8');
+  assert.ok(sp.includes('São Paulo: 1 deputado neste recorte.'));
+  assert.ok(sp.includes('<h2>Principais categorias de despesa</h2><ul><li>TEST: R$\u00a01,00</li></ul>'));
   assert.ok((await fs.readFile(path.join(dist,'sitemap.xml'),'utf8')).includes(`${SITE}/deputado/2-ze-avila`));
   assert.ok((await fs.readFile(path.join(dist,'robots.txt'),'utf8')).includes(`Sitemap: ${SITE}/sitemap.xml`));
   for(const file of ['index.html','sobre.html','metodologia.html','api.html','estado/SP.html','deputado/1-ana-souza.html'])assert.equal((await fs.readFile(path.join(dist,file),'utf8')).match(/rel="canonical"/g)?.length,1,file);
