@@ -2671,10 +2671,10 @@ check('a restitution and an unexplained gap show on the record row and in its de
   const returned = await open({ restitutionCents: 123456 });
   assert.ok(returned.row.includes('R$ 1.234,56 devolvidos à Câmara'), 'row shows the returned value');
   assert.ok(returned.detail.includes('R$ 1.234,56 devolvidos à Câmara neste documento'), 'detail shows the returned value');
-  const gap = await open({ financialBasis: 'unexplained-document-gap' });
-  assert.ok(gap.row.includes('Aviso do Clareia: a conta deste documento não fecha'), 'row shows the notice');
-  assert.ok(gap.detail.includes('Aviso do Clareia: o valor líquido deste lançamento é menor que o valor do documento menos a glosa'), 'detail shows the notice');
-  const plain = await open({ restitutionCents: undefined, financialBasis: undefined });
+  const gap = await open({ financialBasis: 'unexplained-document-gap', documentGapCents: 9860 });
+  assert.ok(gap.row.includes('Aviso do Clareia: faltam R$ 98,60 para fechar com o valor do documento'), 'row shows the notice with the amount');
+  assert.ok(gap.detail.includes('Aviso do Clareia: faltam R$ 98,60 para os lançamentos deste documento fecharem com o valor do documento menos a glosa'), 'detail shows the notice with the amount');
+  const plain = await open({ restitutionCents: undefined, financialBasis: undefined, documentGapCents: undefined });
   for (const part of [plain.row, plain.detail]) assert.ok(!part.includes('devolvidos à Câmara') && !part.includes('Aviso do Clareia'), 'an unmarked record shows neither');
 });
 
