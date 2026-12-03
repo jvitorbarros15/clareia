@@ -85,7 +85,7 @@ test('a missing data file keeps the plain 404 and never reaches the 404 page',as
 const longPath=new URL(`/${'é'.repeat(20)}`,'https://clareia.example').pathname;
 const visitPages=new Map([
   ['/','<html>home'],['/404','<html>404 page'],['/deputado/1-a','<html>deputy'],
-  ['/data/x/index.json','<html>data'],['/api/outra','<html>api'],[longPath,'<html>long path'],
+  ['/data/x/index.json','<html>data'],['/api/outra','<html>api'],['/embed/estado/SP','<html>embed'],[longPath,'<html>long path'],
 ]);
 const htmlType='text/html; charset=utf-8';
 const visitAssets={fetch:async(request:Request)=>{
@@ -113,7 +113,7 @@ test('a successful HTML request records one visit with only the selected fields'
   const agent='Example Browser/1.0';
   const source='1234567890'.repeat(5);
   const req=new Request(`https://clareia.example/deputado/1-a?utm_source=${source}&email=a`,{
-    headers:{Referer:'https://l.instagram.com/x?secret=1','User-Agent':agent,'CF-Connecting-IP':'192.0.2.12',Cookie:'session=private'},
+    headers:{Referer:'https://l.instagram.com/x?secret=1','User-Agent':agent,'Accept-Language':'pt-BR','CF-Connecting-IP':'192.0.2.12',Cookie:'session=private'},
   });
   Object.defineProperty(req,'cf',{value:{country:'BR'}});
   const response=await worker.fetch(req,env);
@@ -145,21 +145,42 @@ test('missing, malformed, same-host and IP referrers are recorded as empty',asyn
 
 test('missing country defaults to XX and either bot signal classifies the visit',async()=>{
   const env=visitFixture();
-  const verified=new Request('https://clareia.example/');
+  const verified=new Request('https://clareia.example/',{headers:{'Accept-Language':'pt-BR'}});
   Object.defineProperty(verified,'cf',{value:{country:'US',botManagement:{verifiedBot:true}}});
   await worker.fetch(verified,env);
   const agents=['Googlebot','Crawler','SPIDER','HeadlessChrome'];
   for(const agent of agents){
-    await worker.fetch(new Request('https://clareia.example/',{headers:{'User-Agent':agent}}),env);
+    await worker.fetch(new Request('https://clareia.example/',{headers:{'User-Agent':agent,'Accept-Language':'pt-BR'}}),env);
   }
   assert.deepEqual(env.points.map(point=>[point.blobs[1],point.blobs[4]]),[
     ['US','bot'],...agents.map(()=>['XX','bot']),
   ]);
 });
 
+test('ASN and browser headers classify visits',async()=>{
+  for(const [asn,language,mode,classification] of [
+    [16509,'pt-BR','navigate','bot'],
+    [28573,null,'navigate','bot'],
+    [28573,'  ','navigate','bot'],
+    [28573,'pt-BR','cors','bot'],
+    [28573,'pt-BR','navigate','human'],
+    [28573,'pt-BR',null,'human'],
+  ] as const){
+    const env=visitFixture();
+    const headers=new Headers({'User-Agent':'Example Browser/1.0'});
+    if(language!==null)headers.set('Accept-Language',language);
+    if(mode!==null)headers.set('Sec-Fetch-Mode',mode);
+    const req=new Request('https://clareia.example/',{headers});
+    Object.defineProperty(req,'cf',{value:{country:'BR',asn}});
+    const response=await worker.fetch(req,env);
+    assert.equal(response.status,200);
+    assert.deepEqual(env.points.map(point=>point.blobs[4]),[classification],JSON.stringify([asn,language,mode]));
+  }
+});
+
 test('the path blob stays complete while the percent-encoded index is limited to 96 bytes',async()=>{
   const env=visitFixture();
-  await worker.fetch(new Request(`https://clareia.example${longPath}?ignored=1`),env);
+  await worker.fetch(new Request(`https://clareia.example${longPath}?ignored=1`,{headers:{'Accept-Language':'pt-BR'}}),env);
   assert.deepEqual(env.points,[{blobs:[longPath,'XX','','','human'],indexes:[longPath.slice(0,96)],doubles:[1]}]);
   assert.equal(Buffer.byteLength(env.points[0].indexes[0]),96);
 });
@@ -169,6 +190,7 @@ test('excluded requests never record visits',async()=>{
   for(const [method,path,status,contentType,body] of [
     ['GET','/data/x/index.json',200,htmlType,'<html>data'],
     ['GET','/api/outra',200,htmlType,'<html>api'],
+    ['GET','/embed/estado/SP',200,htmlType,'<html>embed'],
     ['HEAD','/deputado/1-a',200,htmlType,''],
     ['POST','/deputado/1-a',200,htmlType,'<html>deputy'],
     ['GET','/plain.txt',200,'text/plain','plain text'],
