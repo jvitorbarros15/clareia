@@ -79,7 +79,10 @@
     "2026": "ceiling-2026-20261127"
   },
   "attendanceRuns": {
-    "2025": "attendance-2025-20261202b"
+    "2023": "attendance-2023-20261202",
+    "2024": "attendance-2024-20261202",
+    "2025": "attendance-2025-20261202b",
+    "2026": "attendance-2026-20261202"
   },
   "defaultYear": 2025,
   "billsRuns": [
