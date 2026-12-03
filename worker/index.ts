@@ -31,6 +31,8 @@ type Visits={writeDataPoint(point:{blobs:string[];indexes:string[];doubles:numbe
 type Env=PollEnv&{VISITS?:Visits};
 const BOT=/bot|crawl|spider|headless/i;
 const IP_HOST=/^[\d.]+$|^\[/;
+// Cloud and hosting networks: AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode/Akamai, Vultr, Hetzner, OVH, Contabo, Alibaba, Tencent, Huawei Cloud.
+const DATACENTER_ASNS=new Set([16509,14618,15169,396982,8075,31898,14061,63949,20473,24940,16276,51167,45102,132203,45090,136907]);
 function referrerHost(request:Request,url:URL):string{
   try{
     const host=new URL(request.headers.get('referer')??'').hostname;
@@ -40,10 +42,14 @@ function referrerHost(request:Request,url:URL):string{
 export function trackVisit(request:Request,response:Response,env:{VISITS?:Visits}):void{
   try{
     const url=new URL(request.url);
-    if(request.method!=='GET'||response.status!==200||url.pathname.startsWith('/api/')||url.pathname.startsWith('/data/'))return;
+    if(request.method!=='GET'||response.status!==200||url.pathname.startsWith('/api/')||url.pathname.startsWith('/data/')||url.pathname.startsWith('/embed/'))return;
     if(!(response.headers.get('content-type')??'').toLowerCase().startsWith('text/html'))return;
-    const cf=(request as Request&{cf?:{country?:string;botManagement?:{verifiedBot?:boolean}}}).cf;
-    const bot=cf?.botManagement?.verifiedBot===true||BOT.test(request.headers.get('user-agent')??'');
+    const cf=(request as Request&{cf?:{country?:string;asn?:number;botManagement?:{verifiedBot?:boolean}}}).cf;
+    const fetchMode=request.headers.get('sec-fetch-mode');
+    const bot=cf?.botManagement?.verifiedBot===true||BOT.test(request.headers.get('user-agent')??'')
+      ||(typeof cf?.asn==='number'&&DATACENTER_ASNS.has(cf.asn))
+      ||!(request.headers.get('accept-language')??'').trim()
+      ||(fetchMode!==null&&fetchMode!=='navigate');
     const utm=Array.from(url.searchParams.get('utm_source')??'').slice(0,40).join('');
     env.VISITS?.writeDataPoint({
       blobs:[url.pathname,cf?.country||'XX',referrerHost(request,url),utm,bot?'bot':'human'],
