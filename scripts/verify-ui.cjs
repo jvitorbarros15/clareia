@@ -2653,6 +2653,23 @@ check('the record detail shows the possible-duplicate line only for a flagged re
   assert.ok(!(await open(false)).includes('Possível duplicidade'), 'an unflagged record does not');
 });
 
+check('phone: tapping an example question answers it and amounts clear their bars', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(base);
+    await page.waitForSelector('.full-portal');
+    await page.locator('#query').tap();
+    const example = page.locator('#search-examples:not([hidden]) button').first();
+    await example.waitFor();
+    await example.tap();
+    await page.locator('.answer[aria-label="Resultado da investigação"] .answer-row').first().waitFor({ timeout: 5000 });
+    // Measured in one frame: the answer scrolls into view while it is read.
+    const overlaps = await page.locator('.answer-row').evaluateAll(rows => rows.filter(row => { const a = row.querySelector('strong').getBoundingClientRect(), t = row.querySelector('.track').getBoundingClientRect(); return a.bottom > t.top + 1 && a.right > t.left + 1; }).length);
+    assert.equal(overlaps, 0, 'no amount overlaps its bar');
+  } finally { await context.close(); }
+});
+
 check('year switch', async () => {
   const manifest = await (await fetch(`${base}/manifest.json`)).json();
   needCase((manifest.years || []).length > 1, 'only one published year');
