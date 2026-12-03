@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {buildSite} from '../src/build-site.ts';
-import {signReviewItems,writeReview,writeSignReview} from '../src/review-list.ts';
+import {gapReviewItems,signReviewItems,writeGapReview,writeReview,writeSignReview} from '../src/review-list.ts';
 import {resolveOptions} from '../src/prerender.ts';
 import {auditBillsVersion,buildBillsVersion,storeBillsVersion} from '../src/bills-publication.ts';
 import {auditExpenseVersion,buildExpenseVersion} from '../src/expense-publication.ts';
@@ -119,9 +119,9 @@ try{
   for(const [domain,id] of expected)if((await activePublication(db,domain))?.id!==id)throw new Error(`Versão de ${domain} não ficou ativa`);
 const {years:yearResults,...built}=await buildSite(db,out,portraits,siteOptions,{defaultYear:config.defaultYear,years:versions.map(v=>({year:v.year,publicationId:v.expenses.id,ceiling:ceilingOf.get(v.year)!,attendance:attendanceOf.get(v.year),coverageId:v.coverageId})),social,patrimony:patrimonyInput,...amendmentsVersion?{amendments:{publicationId:amendmentsVersion.id}}:{},...senatorsVersion?{senators:{publicationId:senatorsVersion.id}}:{}}),allIds=[...new Set(versions.flatMap(v=>v.expenses.scope.ids))],have=await Promise.all(allIds.map(id=>fs.access(path.join(portraits,`${id}.jpg`)).then(()=>true,()=>false))),noPortrait=have.filter(h=>!h).length;
   const {review,partyReview,names}=yearResults.find(r=>r.year===config.defaultYear)!;
-  await writeReview(built.publicationId,review,names,partyReview);await writeSignReview(built.publicationId,signReviewItems(expenses.records,expenses.people));
+  await writeReview(built.publicationId,review,names,partyReview);await writeSignReview(built.publicationId,signReviewItems(expenses.records,expenses.people));await writeGapReview(built.publicationId,gapReviewItems(expenses.records,expenses.people));
   // A non-default year's lists carry the year in the file name so they never overwrite the default year's.
-  for(const r of yearResults)if(r.year!==config.defaultYear){const v=versions.find(x=>x.year===r.year)!,id=`${built.publicationId}-${r.year}`;await writeReview(id,r.review,r.names,r.partyReview);await writeSignReview(id,signReviewItems(v.expenses.records,v.expenses.people));}
+  for(const r of yearResults)if(r.year!==config.defaultYear){const v=versions.find(x=>x.year===r.year)!,id=`${built.publicationId}-${r.year}`;await writeReview(id,r.review,r.names,r.partyReview);await writeSignReview(id,signReviewItems(v.expenses.records,v.expenses.people));await writeGapReview(id,gapReviewItems(v.expenses.records,v.expenses.people));}
   const headersFile=path.join(out,'_headers');
   if(args.includes('--noindex'))await fs.writeFile(headersFile,addNoindex(await fs.readFile(headersFile,'utf8')));
   assertHeaders(await fs.readFile(headersFile,'utf8'),args.includes('--noindex'));
