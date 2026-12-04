@@ -5,10 +5,11 @@ import type {Person} from './model.ts';
 import {ceilingUse,tenthsOf} from './ceiling-use.ts';
 import {cutoffLine} from './year-view.ts';
 import type {CeilingUse} from './ceiling-use.ts';
-import type {SiteSummary,SupplierSummary} from './site-summary.ts';
+import type {MonthSummary,SiteSummary,SupplierCell,SupplierSummary} from './site-summary.ts';
+import type {SiteAttendancePerson} from './attendance-site.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {apiDocsInner,loadSpec} from './api-docs.ts';
-import {DISCLAIMER} from './share-facts.ts';
+import {ceilingLine,DISCLAIMER} from './share-facts.ts';
 import type {ShareFact} from './share-facts.ts';
 
 const REPO=path.join(import.meta.dirname,'..');
@@ -33,6 +34,13 @@ export function resolveOptions(options:SiteOptions={}):ResolvedOptions{
 
 export const esc=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 const plain=(value:string)=>value.replace(/\s+/g,' ').trim();
+const ACTIVITY_TEXT_MAX=280;
+const clip=(value:string,max=ACTIVITY_TEXT_MAX)=>{
+  const text=plain(value);
+  if(text.length<=max)return text;
+  const chars=[...text];
+  return chars.length<=max?text:`${chars.slice(0,max-1).join('').trimEnd()}…`;
+};
 const norm=(value:string)=>value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 // The same rule as slugOf and deputyPath in real/app.js: the page and the app must agree on the address.
 export const slugOf=(name:string)=>norm(name).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
@@ -47,8 +55,13 @@ export function safeVoteId(id:string):string{
 export const votePath=(id:string)=>`/votacao/${safeVoteId(id)}`;
 export const money=(cents:number)=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}).replace(/^-/,'−');
 
+export type DeputyYear={period:Period;cents:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths?:number[];exercisedMonths?:number;hasCells:boolean;use?:CeilingUse};
+export type DeputyActivityVote={id:string;date:string;description:string;matters:string[];category:string};
+export type DeputyActivityBill={id:number;type:string;number:number;year:number;summary:string};
+export type DeputyContent={years?:DeputyYear[];suppliers?:{cells:SupplierCell[];labels:string[]};months?:readonly Pick<MonthSummary,'month'|'cents'|'held'>[];attendance?:{labels:string[];person:SiteAttendancePerson}|null;votes?:DeputyActivityVote[];keyVoteIds?:ReadonlySet<string>;bills?:DeputyActivityBill[];peers?:Deputy[];peerNames?:ReadonlyMap<number,string>};
+export type SenatorYearTotal={year:number;totalCents:number;records:number};
 export type Deputy={id:number;name:string;uf:string|null;ufNote:string|null;party:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null;sourceUrl:string;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;cents:number;hasCells:boolean;projects:number|null;categories?:{category:string;cents:number}[];use?:CeilingUse;social?:{network:string;url:string}[]};
-export type Senator={senatorId:number;year:number;name:string|null;totalCents:number;records:number;months:SenatorYearRecord['months'];review:SenatorYearRecord['review'];collectedAt?:string|null;photo?:string|null};
+export type Senator={senatorId:number;year:number;name:string|null;totalCents:number;records:number;months:SenatorYearRecord['months'];review:SenatorYearRecord['review'];collectedAt?:string|null;photo?:string|null;byType?:Record<string,number>;byMonth?:Record<string,Record<string,number>>;suppliers?:Record<string,number>;years?:SenatorYearTotal[]};
 export type PartyVote={id:string;date:string;description:string;objects:{billId:number|null;title:string|null;summary?:string|null}[];declared:{yes:number;no:number;other:number};approved:string|boolean|null;matchesDeclared:boolean};
 export type Period={year:string;coverage:number[];minMonths:number;collectedAt?:string|null};
 export const cutoffOf=(period:Period)=>cutoffLine(period.coverage.map(m=>m+1),Number(period.year),period.collectedAt);
@@ -64,7 +77,7 @@ export function deputiesOf(input:{ids:number[];people:Person[];summary:SiteSumma
 
 export const spanOf=(period:Period)=>`${MONTH_ABBR[period.coverage[0]]}–${MONTH_ABBR[period.coverage.at(-1)!]} ${period.year}`;
 // Same words as partialNote and exclusionNote in real/app.js.
-export function exclusionNote(p:Deputy,period:Period):string{
+export function exclusionNote(p:Pick<Deputy,'heldMonths'|'exerciseReviewMonths'|'exercisedMonths'>,period:Period):string{
   if(p.heldMonths.length)return `Total parcial: ${p.heldMonths.length===1?`${MONTHS[p.heldMonths[0]].toLowerCase()} de ${period.year} está em revisão`:`${p.heldMonths.length} meses em revisão`} e fora da soma. Não entra em rankings nem comparações.`;
   if(p.exerciseReviewMonths.length)return `Exercício em revisão: ${p.exerciseReviewMonths.length===1?`${MONTHS[p.exerciseReviewMonths[0]].toLowerCase()} de ${period.year}`:`${p.exerciseReviewMonths.length} meses do recorte`}, as fontes oficiais divergem sobre o mandato. Não entra em rankings nem comparações.`;
   if(p.exercisedMonths<period.minMonths)return `Exerceu o mandato em ${p.exercisedMonths} de ${period.coverage.length} meses do recorte. Rankings e comparações incluem quem exerceu pelo menos ${period.minMonths} meses.`;
@@ -129,13 +142,94 @@ export function renderHome(shell:string,siteUrl:string):string{
   const ld={'@graph':[{'@type':'WebSite',name:'Clareia',url:siteUrl+'/',inLanguage:'pt-BR',description},{'@type':'Organization',name:'Projeto Clareia',url:siteUrl+'/',logo:siteUrl+ICON}]};
   return swap(headTags(shell,{title,description,url:siteUrl+'/',type:'website',image:icon(siteUrl)},ld),NOSCRIPT,noscript);
 }
-export function renderDeputy(shell:string,p:Deputy,period:Period,siteUrl:string,portrait:{url:string;width?:number;height?:number}|null,share:{url:string;alt:string}|null=null):string{
+const CEILING_EXCLUDED_NOTE='Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.';
+function deputyYearRow(y:DeputyYear):string{
+  const label=y.period.coverage.length?spanOf(y.period):y.period.year;
+  const amount=y.noExercise?'Sem exercício confirmado':y.heldMonths.length&&!y.hasCells?'Em revisão':`${money(y.cents)}${y.heldMonths.length?' (total parcial)':''}`;
+  const ceil=!y.noExercise&&!(y.heldMonths.length&&!y.hasCells)?ceilingLine(y.use,null):'';
+  const note=ceil?exclusionNote({heldMonths:y.heldMonths,exerciseReviewMonths:y.exerciseReviewMonths??[],exercisedMonths:y.exercisedMonths??y.period.minMonths},y.period):'';
+  const excludedNote=ceil&&y.use?.status==='ok'&&y.use.excluded.length&&(!note||y.use.excluded.some(e=>e.reason!=='held'))?CEILING_EXCLUDED_NOTE:'';
+  const tail=[ceil,note,excludedNote].filter(Boolean).map(t=>` · ${esc(t)}`).join('');
+  return `<li>${esc(label)}: ${esc(amount)}${tail}</li>`;
+}
+function deputySuppliersHtml(p:Deputy,input?:{cells:SupplierCell[];labels:string[]}):string{
+  if(!input?.cells.length||p.noExercise||(p.heldMonths.length&&!p.hasCells))return '';
+  const held=new Set(p.heldMonths),sums=new Map<number,number>();
+  for(const [month,,idx,cents] of input.cells){
+    if(held.has(month-1))continue;
+    sums.set(idx,(sums.get(idx)??0)+cents);
+  }
+  const top=[...sums].map(([idx,cents])=>[input.labels[idx],cents] as const).filter((e):e is readonly [string,number]=>typeof e[0]==='string').sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).slice(0,5);
+  return top.length?`<h2>Principais fornecedores</h2><ul>${top.map(([name,cents])=>`<li>${esc(name)}: ${esc(money(cents))}</li>`).join('')}</ul>`:'';
+}
+function deputyMonthsHtml(p:Deputy,period:Period,months?:readonly Pick<MonthSummary,'month'|'cents'|'held'>[]):string{
+  if(p.noExercise||!months?.length)return '';
+  const list=[...months].filter(m=>Number.isInteger(m.month)&&m.month>=1&&m.month<=12).sort((a,b)=>a.month-b.month);
+  if(!list.length)return '';
+  const heldSet=new Set(p.heldMonths);
+  let total=0,anyHeld=false,allHeld=true;
+  const rows=list.map(m=>{
+    const isHeld=m.held||heldSet.has(m.month-1);
+    if(isHeld)anyHeld=true;else{allHeld=false;total+=m.cents;}
+    return `<tr><th scope="row">${esc(MONTHS[m.month-1])}</th><td>${isHeld?'Em revisão':esc(money(m.cents))}</td></tr>`;
+  }).join('');
+  const totalText=(anyHeld&&!p.hasCells)||allHeld?'Em revisão':`${money(total)}${anyHeld?' (total parcial)':''}`;
+  return `<h2>Despesas por mês (${esc(period.year)})</h2><table><caption>Despesas mensais em ${esc(period.year)}</caption><thead><tr><th scope="col">Mês</th><th scope="col">Valor</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th scope="row">Total</th><td>${esc(totalText)}</td></tr></tfoot></table>`;
+}
+function deputyAttendanceHtml(period:Period,attendance?:{labels:string[];person:SiteAttendancePerson}|null):string{
+  if(!attendance||!('totals' in attendance.person)||!attendance.person.totals.length)return '';
+  const rows=attendance.person.totals.map(([count,pct],i)=>`<li>${esc(attendance.labels[i]??'')}: ${esc(count.toLocaleString('pt-BR'))} (${esc(pct)})</li>`).join('');
+  return `<h2>Presença no plenário (${esc(period.year)})</h2><ul>${rows}</ul>`;
+}
+function deputyVotesHtml(votes?:DeputyActivityVote[],keyVoteIds?:ReadonlySet<string>):string{
+  if(!votes?.length)return '';
+  const items=votes.slice(0,5).map(v=>{
+    const matter=clip(v.matters.join(', ')),description=clip(v.description);
+    const label=matter||description||clip(v.id);
+    const detail=matter&&description&&description!==matter?`: ${esc(description)}`:'';
+    const head=keyVoteIds?.has(v.id)?`<a href="${esc(votePath(v.id))}">${esc(label)}</a>`:esc(label);
+    return `<li>${head}${detail} — ${esc(clip(voteDate(v.date)))} — ${esc(clip(v.category))}</li>`;
+  }).join('');
+  return `<h2>Votações recentes</h2><ul>${items}</ul>`;
+}
+function deputyBillsHtml(bills?:DeputyActivityBill[]):string{
+  if(!bills?.length)return '';
+  const items=bills.slice(0,5).map(b=>{
+    const url=`https://www.camara.leg.br/propostas-legislativas/${encodeURIComponent(String(b.id))}`;
+    const title=clip(`${b.type} ${b.number}/${b.year}`),summary=clip(b.summary);
+    return `<li><a href="${esc(url)}" rel="noopener noreferrer">${esc(title)}</a>${summary?`: ${esc(summary)}`:''}</li>`;
+  }).join('');
+  return `<h2>Projetos recentes</h2><ul>${items}</ul>`;
+}
+function deputyPeersHtml(p:Deputy,peers?:Deputy[],peerNames?:ReadonlyMap<number,string>):string{
+  if(!p.uf||!UFS[p.uf]||!peers?.length)return '';
+  const same=[...inState(peers,p.uf)].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')||a.id-b.id);
+  const idx=same.findIndex(d=>d.id===p.id);
+  let rotated:Deputy[];
+  if(idx>=0){
+    rotated=[...same.slice(idx+1),...same.slice(0,idx)];
+  }else{
+    const others=same.filter(d=>d.id!==p.id);
+    const start=others.findIndex(d=>d.name.localeCompare(p.name,'pt-BR')>0);
+    rotated=start<0?others:[...others.slice(start),...others.slice(0,start)];
+  }
+  const picked=rotated.slice(0,5);
+  if(!picked.length)return '';
+  return `<h2>Outros deputados de ${esc(UFS[p.uf])}</h2><ul>${picked.map(d=>{const name=peerNames?.get(d.id)||d.name;return `<li><a href="${esc(deputyPath(d.id,name))}">${esc(name)}</a></li>`;}).join('')}</ul>`;
+}
+export function renderDeputy(shell:string,p:Deputy,period:Period,siteUrl:string,portrait:{url:string;width?:number;height?:number}|null,share:{url:string;alt:string}|null=null,content?:DeputyContent):string{
   const description=deputyDescription(p,period),title=`${p.name} — Clareia`,url=siteUrl+deputyPath(p.id,p.name);
   const image:Image=share?{url:share.url,width:SHARE_WIDTH,height:SHARE_HEIGHT,alt:share.alt,large:true}:portrait?{...portrait,alt:`Retrato oficial de ${p.name}, da Câmara dos Deputados`}:icon(siteUrl);
   const official=/^https:\/\//.test(p.sourceUrl);
   const source=official?` <a href="${esc(p.sourceUrl)}" rel="noopener noreferrer">Cadastro na Câmara</a>`:'';
   const state=p.uf&&UFS[p.uf]?`<p><a href="${statePath(p.uf)}">Deputados de ${esc(UFS[p.uf])}</a></p>`:'';
-  const noscript=`<noscript><main id="main"><h1>${esc(p.name)}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.${source}</p>${state}${homeLink}</main></noscript>`;
+  const blocked=p.noExercise||(p.heldMonths.length>0&&!p.hasCells);
+  const yearsHtml=content?.years?.length?`<h2>Despesas por ano</h2><ul>${[...content.years].sort((a,b)=>Number(b.period.year)-Number(a.period.year)).map(deputyYearRow).join('')}</ul>`:'';
+  const topCats=!content||blocked?[]:[...(p.categories??[])].sort((a,b)=>b.cents-a.cents||a.category.localeCompare(b.category,'pt-BR')).slice(0,5);
+  const categoriesHtml=topCats.length?`<h2>Principais categorias de despesa</h2><ul>${topCats.map(c=>`<li>${esc(c.category)}: ${esc(money(c.cents))}</li>`).join('')}</ul>`:'';
+  const sections=[yearsHtml,categoriesHtml,deputySuppliersHtml(p,content?.suppliers),deputyMonthsHtml(p,period,content?.months),deputyAttendanceHtml(period,content?.attendance),deputyVotesHtml(content?.votes,content?.keyVoteIds),deputyBillsHtml(content?.bills)].join('');
+  const peersHtml=deputyPeersHtml(p,content?.peers,content?.peerNames);
+  const noscript=`<noscript><main id="main"><h1>${esc(p.name)}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.${source}</p>${sections}${state}${peersHtml}${homeLink}</main></noscript>`;
   const ld={'@type':'Person',name:p.name,jobTitle:'Deputado(a) federal',url,...portrait?{image:portrait.url}:{},...official||p.social?.length?{sameAs:[...official?[p.sourceUrl]:[],...(p.social??[]).map(l=>l.url)]}:{}};
   return page(shell,{title,description,url,type:'profile',image},noscript,ld);
 }
@@ -205,6 +299,14 @@ export function senatorDescription(s:Senator):string{
   const emptyNote=empty>0?`${empty} ${empty===1?'lançamento sem tipo de despesa fica':'lançamentos sem tipo de despesa ficam'} fora dos totais.`:'';
   return [`${who}.`,spend,emptyNote,'Dados oficiais do Senado Federal (CEAPS).'].filter(Boolean).join(' ');
 }
+const topRecord=(rec?:Record<string,number>)=>Object.entries(rec??{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).slice(0,5);
+function senatorMonthsHtml(year:number,byMonth?:Record<string,Record<string,number>>):string{
+  const list=Object.entries(byMonth??{}).filter(([k])=>/^(?:[1-9]|1[0-2])$/.test(k)).map(([k,cats])=>({month:Number(k),cents:Object.values(cats).reduce((n,v)=>n+v,0)})).sort((a,b)=>a.month-b.month);
+  if(!list.length)return '';
+  const rows=list.map(m=>`<tr><th scope="row">${esc(MONTHS[m.month-1])}</th><td>${esc(money(m.cents))}</td></tr>`).join('');
+  const total=list.reduce((n,m)=>n+m.cents,0);
+  return `<h2>Despesas por mês (${esc(String(year))})</h2><table><caption>Despesas mensais em ${esc(String(year))}</caption><thead><tr><th scope="col">Mês</th><th scope="col">Valor</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th scope="row">Total</th><td>${esc(money(total))}</td></tr></tfoot></table>`;
+}
 export function renderSenator(shell:string,s:Senator,siteUrl:string,portraitSize:{width:number;height:number}|null=null):string{
   if(!s.name||!plain(s.name))throw new Error(`Senador ${s.senatorId} sem nome não recebe página`);
   const name=plain(s.name),description=senatorDescription(s),title=`${name} — Clareia`,url=siteUrl+senatorPath(s.senatorId,name);
@@ -212,7 +314,13 @@ export function renderSenator(shell:string,s:Senator,siteUrl:string,portraitSize
   const image:Image=photoUrl?{url:photoUrl,...portraitSize??{},alt:`Retrato oficial de ${name}, do Senado Federal`}:icon(siteUrl);
   const coverage=s.months.map(m=>m.month-1).filter(m=>m>=0&&m<12);
   const cutoff=s.collectedAt&&coverage.length?`<p class="cutoff">${esc(cutoffOf({year:String(s.year),coverage,minMonths:1,collectedAt:s.collectedAt}))}</p>`:'';
-  const noscript=`<noscript><main id="main"><h1>${esc(name)}</h1><p>${esc(description)}</p>${cutoff}<p>Ative o JavaScript para explorar os dados.</p><p><a href="/?casa=senado">Senadores no Clareia</a></p>${homeLink}</main></noscript>`;
+  const yearsHtml=s.years?.length?`<h2>Despesas por ano</h2><ul>${[...s.years].sort((a,b)=>b.year-a.year).map(y=>`<li>${esc(String(y.year))}: ${esc(money(y.totalCents))} (${esc(y.records.toLocaleString('pt-BR'))} ${y.records===1?'registro':'registros'})</li>`).join('')}</ul>`:'';
+  const topTypes=topRecord(s.byType);
+  const typesHtml=topTypes.length?`<h2>Principais tipos de despesa</h2><ul>${topTypes.map(([k,v])=>`<li>${esc(k)}: ${esc(money(v))}</li>`).join('')}</ul>`:'';
+  const topSuppliers=topRecord(s.suppliers);
+  const suppliersHtml=topSuppliers.length?`<h2>Principais fornecedores</h2><ul>${topSuppliers.map(([k,v])=>`<li>${esc(k)}: ${esc(money(v))}</li>`).join('')}</ul>`:'';
+  const monthsHtml=senatorMonthsHtml(s.year,s.byMonth);
+  const noscript=`<noscript><main id="main"><h1>${esc(name)}</h1><p>${esc(description)}</p>${cutoff}<p>Ative o JavaScript para explorar os dados.</p>${yearsHtml}${typesHtml}${suppliersHtml}${monthsHtml}<p><a href="/?casa=senado">Senadores no Clareia</a></p>${homeLink}</main></noscript>`;
   const ld={'@type':'Person',name,jobTitle:'Senador(a)',url,...photoUrl?{image:photoUrl}:{}};
   return page(shell,{title,description,url,type:'profile',image},noscript,ld);
 }
@@ -355,15 +463,23 @@ async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deput
   for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
 }
 
-export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[]):Promise<void>{
+export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
-  for(const {p,period:own} of [{deputies,period},...extras].flatMap(x=>x.deputies.map(p=>({p,period:x.period})))){
-    const file=path.join(outDir,'data',publicationId,'portraits',`${p.id}.jpg`),bytes=await fs.readFile(file).catch(()=>null);
-    const portrait=bytes?{url:`${options.siteUrl}/data/${publicationId}/portraits/${p.id}.jpg`,...jpegSize(bytes)??{}}:null;
-    // A file named <route>.html is served at <route> with no redirect; a folder index would answer 307 to a trailing slash.
-    const page=path.join(outDir,`${deputyPath(p.id,p.name).slice(1)}.html`);
-    await fs.mkdir(path.dirname(page),{recursive:true});
-    await fs.writeFile(page,renderDeputy(shell,p,own,options.siteUrl,portrait,shares.has(p.id)?{url:`${options.siteUrl}/data/${publicationId}/share/${shares.get(p.id)!.name}.jpg`,alt:shares.get(p.id)!.alt}:null));
+  const keyVoteIds=votes.length?new Set(votes.map(v=>v.id)):undefined;
+  const groups=[{deputies,period},...extras];
+  const canonicalName=new Map<number,string>();
+  for(const {deputies:group} of groups)for(const d of group)if(!canonicalName.has(d.id))canonicalName.set(d.id,d.name);
+  for(const {deputies:group,period:own} of groups){
+    for(const p of group){
+      const file=path.join(outDir,'data',publicationId,'portraits',`${p.id}.jpg`),bytes=await fs.readFile(file).catch(()=>null);
+      const portrait=bytes?{url:`${options.siteUrl}/data/${publicationId}/portraits/${p.id}.jpg`,...jpegSize(bytes)??{}}:null;
+      // A file named <route>.html is served at <route> with no redirect; a folder index would answer 307 to a trailing slash.
+      const page=path.join(outDir,`${deputyPath(p.id,p.name).slice(1)}.html`);
+      await fs.mkdir(path.dirname(page),{recursive:true});
+      const detail=deputyContent?.get(p.id);
+      const resolved=detail?{...keyVoteIds?{keyVoteIds}:{},...detail,peers:detail.peers??group,peerNames:detail.peerNames??canonicalName}:undefined;
+      await fs.writeFile(page,renderDeputy(shell,p,own,options.siteUrl,portrait,shares.has(p.id)?{url:`${options.siteUrl}/data/${publicationId}/share/${shares.get(p.id)!.name}.jpg`,alt:shares.get(p.id)!.alt}:null,resolved));
+    }
   }
   for(const s of senators){
     if(!s.name||!plain(s.name))continue;
