@@ -301,13 +301,13 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   }
   const deputyContent=new Map<number,DeputyContent>();
   for(const {deputies:group,period:own} of [{deputies,period},...extras]){
-    const ownBuilt=built.get(Number(own.year))!,personSummaryById=new Map(ownBuilt.summary.people.map(x=>[x.id,x]));
+    const isDefault=Number(own.year)===sitePlan.defaultYear,ownBuilt=built.get(Number(own.year))!,personSummaryById=new Map(ownBuilt.summary.people.map(x=>[x.id,x]));
     for(const p of group){
       const ownSummary=personSummaryById.get(p.id),att=ownBuilt.attendance,attPerson=att?.people[p.id],activity=activityById.get(p.id);
       deputyContent.set(p.id,{
         years:yearsByDeputy.get(p.id),
         suppliers:{cells:ownBuilt.suppliers.people[p.id]??[],labels:ownBuilt.suppliers.suppliers},
-        months:ownSummary?.months,
+        months:isDefault?ownSummary?.months:undefined,
         attendance:att&&attPerson?{labels:att.labels,person:attPerson}:null,
         votes:activity?.votes,
         bills:activity?.bills,

@@ -714,6 +714,8 @@ test('renderDeputy fills noscript sections with expected amounts, escaped suppli
   const base=renderDeputy(shell,dep,period,SITE,portrait);
   const html=renderDeputy(shell,dep,period,SITE,portrait,null,content);
 
+  assert.ok(!base.includes('Principais categorias de despesa'));
+  assert.equal(base,renderDeputy(shell,{...dep,categories:undefined},period,SITE,portrait));
   assert.equal(headOf(html),headOf(base));
   assert.equal(html.match(/rel="canonical"/g)?.length,1);
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/deputado/100-maria-da-silva">`));
@@ -838,4 +840,56 @@ test('a worst-case deputy page stays under 60 KB',()=>{
   assert.ok(Buffer.byteLength(html,'utf8')<60*1024,`expected < 60 KB, got ${Buffer.byteLength(html,'utf8')} bytes`);
   assert.equal(html.match(/rel="canonical"/g)?.length,1);
   assert.equal(html.match(/<noscript>/g)?.length,1);
+});
+
+test('buildSite writes monthly tables only for default-year deputies, not historical-only pages',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-historical-')),portraits=path.join(dir,'portraits'),db=await openDB(true);
+  await fs.mkdir(portraits);
+  try{
+    const v2024Body={
+      metric:'test.metric',
+      scope:{year:2024,months:[1],ids:[1,3],legislature:57},
+      people:[
+        {id:1,name:'Ana <&"> Souza',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/1',profileFetchedAt:'2024-03-01T00:00:00Z',uf:'SP',party:'PL'},
+        {id:3,name:'Carlos Antigo',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/3',profileFetchedAt:'2024-03-01T00:00:00Z',uf:'SP',party:'PT'},
+      ],
+      records:[{...record(150,1,0),year:2024},{...record(400,3,1),year:2024}],
+      collectedAt:'2024-03-01T00:00:00Z',
+      publishedAt:'2024-03-01T00:00:00Z',
+      pages:[],
+      validation:{stablePasses:2,recordCount:2,totalCents:550,independentTotalCents:'550',duplicatePolicy:'x',limitations:[]},
+    };
+    const v2024:Snapshot={...v2024Body,id:snapshotId(v2024Body)};
+    await publishDomain(db,'despesas',v2024);
+    await recordDomainAudit(db,v2024.id,'passed',{checkedAt:'2024-03-02T00:00:00Z'});
+    const v2025=version();
+    await publishDomain(db,'despesas',v2025);
+    await recordDomainAudit(db,v2025.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
+
+    const dist=path.join(dir,'dist');
+    await buildSite(db,dist,portraits,{siteUrl:SITE,sitemap:true},{
+      defaultYear:2025,
+      years:[
+        {year:2024,publicationId:v2024.id,ceiling:null},
+        {year:2025,publicationId:v2025.id,ceiling:null},
+      ],
+    });
+
+    const ana=await fs.readFile(path.join(dist,'deputado','1-ana-souza.html'),'utf8');
+    assert.ok(ana.includes('<h2>Despesas por ano</h2><ul><li>Jan–Jan 2025: R$\u00a01,00</li><li>Jan–Jan 2024: R$\u00a01,50</li></ul>'));
+    assert.ok(ana.includes('<caption>Despesas mensais em 2025</caption>'));
+    assert.ok(ana.includes('<tr><th scope="row">Janeiro</th><td>R$\u00a01,00</td></tr>'));
+
+    const carlos=await fs.readFile(path.join(dist,'deputado','3-carlos-antigo.html'),'utf8');
+    assert.ok(carlos.includes(`<link rel="canonical" href="${SITE}/deputado/3-carlos-antigo">`));
+    assert.equal(carlos.match(/rel="canonical"/g)?.length,1);
+    assert.equal(carlos.match(/<noscript>/g)?.length,1);
+    assert.ok(carlos.includes('<h2>Despesas por ano</h2><ul><li>Jan–Jan 2024: R$\u00a04,00</li></ul>'));
+    assert.ok(carlos.includes('<h2>Principais categorias de despesa</h2><ul><li>TEST: R$\u00a04,00</li></ul>'));
+    assert.ok(carlos.includes('<h2>Principais fornecedores</h2><ul><li>Nome não exibido pelo Clareia: R$\u00a04,00</li></ul>'));
+    assert.ok(!carlos.includes('<table>')&&!carlos.includes('Despesas por mês')&&!carlos.includes('Despesas mensais'));
+  }finally{
+    await db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  }
 });

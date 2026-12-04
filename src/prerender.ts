@@ -212,7 +212,7 @@ export function renderDeputy(shell:string,p:Deputy,period:Period,siteUrl:string,
   const state=p.uf&&UFS[p.uf]?`<p><a href="${statePath(p.uf)}">Deputados de ${esc(UFS[p.uf])}</a></p>`:'';
   const blocked=p.noExercise||(p.heldMonths.length>0&&!p.hasCells);
   const yearsHtml=content?.years?.length?`<h2>Despesas por ano</h2><ul>${[...content.years].sort((a,b)=>Number(b.period.year)-Number(a.period.year)).map(deputyYearRow).join('')}</ul>`:'';
-  const topCats=blocked?[]:[...(p.categories??[])].sort((a,b)=>b.cents-a.cents||a.category.localeCompare(b.category,'pt-BR')).slice(0,5);
+  const topCats=!content||blocked?[]:[...(p.categories??[])].sort((a,b)=>b.cents-a.cents||a.category.localeCompare(b.category,'pt-BR')).slice(0,5);
   const categoriesHtml=topCats.length?`<h2>Principais categorias de despesa</h2><ul>${topCats.map(c=>`<li>${esc(c.category)}: ${esc(money(c.cents))}</li>`).join('')}</ul>`:'';
   const sections=[yearsHtml,categoriesHtml,deputySuppliersHtml(p,content?.suppliers),deputyMonthsHtml(p,period,content?.months),deputyAttendanceHtml(period,content?.attendance),deputyVotesHtml(content?.votes,content?.keyVoteIds),deputyBillsHtml(content?.bills)].join('');
   const peersHtml=deputyPeersHtml(p,content?.peers);
