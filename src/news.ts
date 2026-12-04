@@ -7,6 +7,8 @@ export const USER_AGENT='Clareia/1.0 (+https://clareia.org)';
 export const WINDOW_HOURS=72;
 export const SUMMARY_MAX=400;
 export const CAROUSEL_MAX=4;
+export const CAROUSEL_MIN_PROBABILITY=0.5;
+export const PAUSE_FILE='agents/fabrica/no-local';
 export const LOW_CONFIDENCE=0.25;
 export const CLUSTER_THRESHOLD=0.4;
 export const CLUSTER_MIN_SHARED=3;
@@ -163,7 +165,19 @@ export function buildClusters(groups:ClassifiedItem[][]):Cluster[]{
 }
 
 export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
-  return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE).sort((a,b)=>b.latest.localeCompare(a.latest)||a.id.localeCompare(b.id)).slice(0,max);
+  return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE&&c.representative.probability>=CAROUSEL_MIN_PROBABILITY).sort((a,b)=>b.latest.localeCompare(a.latest)||a.id.localeCompare(b.id)).slice(0,max);
+}
+
+export async function pauseReason(root:string):Promise<string|null>{
+  const roots=[root];
+  try{
+    const link=/^gitdir:\s*(.+)$/m.exec(await fs.readFile(path.join(root,'.git'),'utf8'))?.[1];
+    if(link)roots.push(path.resolve(root,link.trim(),'..','..','..'));
+  }catch{}
+  for(const r of roots){
+    try{return (await fs.readFile(path.join(r,PAUSE_FILE),'utf8')).trim()||'sem motivo';}catch{}
+  }
+  return null;
 }
 
 export async function classifyAll(items:NewsItem[],groups:NewsItem[][],classify:Classify):Promise<ClassifiedItem[][]>{

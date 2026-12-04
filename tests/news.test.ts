@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {CAROUSEL_MAX,SUMMARY_MAX,USER_AGENT,buildClusters,clusterItems,collectItems,decodeFeed,inWindow,looksPolitical,parseDate,parseFeed,pickCarousel,runCollection,stripHtml,topicOf,tokens,writeRun} from '../src/news.ts';
+import {CAROUSEL_MAX,CAROUSEL_MIN_PROBABILITY,PAUSE_FILE,SUMMARY_MAX,USER_AGENT,buildClusters,clusterItems,collectItems,decodeFeed,inWindow,looksPolitical,parseDate,parseFeed,pauseReason,pickCarousel,runCollection,stripHtml,topicOf,tokens,writeRun} from '../src/news.ts';
 import type {Classify,ClassifiedItem,FetchLike,NewsItem,NewsSource,Topic} from '../src/news.ts';
 
 const NOW=new Date('2026-12-03T20:00:00Z'),hoursAgo=(h:number)=>new Date(NOW.valueOf()-h*3600e3).toUTCString();
@@ -111,6 +111,45 @@ test('out-of-scope clusters and single-outlet clusters never reach the carousel'
   assert.equal(pickCarousel(clusters).length,0);
 });
 
+test('a cluster enters the carousel only if its representative has topic probability of at least 0.5',()=>{
+  const cluster=(n:number,probability:number)=>pair(n,'votacao',n+1).map(i=>({...i,probability}));
+  const clusters=buildClusters(clusterItems([...cluster(0,0.49),...cluster(1,0.5),...cluster(2,0.9)]).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
+  assert.equal(CAROUSEL_MIN_PROBABILITY,0.5);
+  assert.equal(clusters.filter(c=>c.important).length,3);
+  assert.deepEqual(pickCarousel(clusters).map(c=>c.representative.probability).sort(),[0.5,0.9]);
+});
+test('the floor looks at the representative, which is the newest item with the cluster topic',()=>{
+  const [a,b]=pair(0,'votacao',1),low={...a,probability:0.3},high={...b,probability:0.8};
+  const [c]=buildClusters(clusterItems([low,high]).map(g=>g.map(it=>({...it,clusterId:'c0'}))));
+  assert.equal(c.representative.probability,0.3);
+  assert.equal(pickCarousel([c]).length,0);
+});
+test('a run whose kev answers stay under the floor produces an empty carousel',async()=>{
+  const feed=rss(rssItem('Senado adia votação de projeto sobre agências reguladoras','https://g1.test/1',hoursAgo(1))),feed2=rss(rssItem('Senado adia projeto sobre agências reguladoras','https://folha.test/1',hoursAgo(1)));
+  const fetchImpl:FetchLike=async url=>reply(url.includes('g1')?feed:feed2);
+  const low=await runCollection({sources:[source('g1'),source('folha')],fetchImpl,classify:async()=>({topic:'votacao',confidence:0.2,probability:0.45}),now:NOW});
+  assert.equal(low.clusters.filter(c=>c.important).length,1);assert.equal(low.carousel.length,0);
+  const ok=await runCollection({sources:[source('g1'),source('folha')],fetchImpl,classify:async()=>({topic:'votacao',confidence:0.2,probability:0.55}),now:NOW});
+  assert.equal(ok.carousel.length,1);
+});
+
+test('the GPU pause file is found at the repo root and, from a worktree, in the main checkout',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-news-pause-'));
+  try{
+    const main=path.join(dir,'main'),wt=path.join(dir,'wt');
+    await fs.mkdir(path.join(main,'.git','worktrees','wt'),{recursive:true});await fs.mkdir(wt,{recursive:true});
+    await fs.writeFile(path.join(wt,'.git'),'gitdir: '+path.join(main,'.git','worktrees','wt')+'');
+    assert.equal(await pauseReason(main),null);assert.equal(await pauseReason(wt),null);
+    await fs.mkdir(path.join(main,path.dirname(PAUSE_FILE)),{recursive:true});
+    await fs.writeFile(path.join(main,PAUSE_FILE),'paused: João needs the GPU');
+    assert.equal(await pauseReason(main),'paused: João needs the GPU');
+    assert.equal(await pauseReason(wt),'paused: João needs the GPU');
+    await fs.rm(path.join(main,PAUSE_FILE));
+    await fs.mkdir(path.join(wt,path.dirname(PAUSE_FILE)),{recursive:true});await fs.writeFile(path.join(wt,PAUSE_FILE),'');
+    assert.equal(await pauseReason(wt),'sem motivo');
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
 test('political keywords are detected without accents or case',()=>{
   assert.equal(looksPolitical({title:'DEPUTADO é investigado',summary:''}),true);
   assert.equal(looksPolitical({title:'Votação adiada',summary:''}),true);
@@ -127,7 +166,7 @@ test('a full run writes items, carousel and review, never links news to a person
     }).join('')+rssItem('Time vence clássico','https://'+out+'.test/esporte',hoursAgo(1)));
   }
   const fetchImpl:FetchLike=async url=>reply(feeds[url]);
-  const classify:Classify=async state=>/Time vence/.test(state)?{topic:'fora-do-escopo',confidence:0.9,probability:0.9}:{topic:'projeto',confidence:0.1,probability:0.4};
+  const classify:Classify=async state=>/Time vence/.test(state)?{topic:'fora-do-escopo',confidence:0.9,probability:0.9}:{topic:'projeto',confidence:0.1,probability:0.6};
   const result=await runCollection({sources,fetchImpl,classify,now:NOW});
   assert.equal(result.items.length,14);assert.equal(result.carousel.length,4);assert.equal(result.noFeed.length,1);
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-news-'));

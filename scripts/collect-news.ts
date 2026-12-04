@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {OUT_OF_SCOPE,TOPICS,clusterItems,collectItems,runCollection,writeRun} from '../src/news.ts';
+import {fileURLToPath} from 'node:url';
+import {OUT_OF_SCOPE,PAUSE_FILE,TOPICS,clusterItems,collectItems,pauseReason,runCollection,writeRun} from '../src/news.ts';
 import type {Classify,NewsSource,Topic} from '../src/news.ts';
 
 const MODEL='kev:4b-q4_K_M',OLLAMA=(process.env.NEWS_OLLAMA??'http://127.0.0.1:11434').replace(/\/$/,'');
@@ -15,7 +16,7 @@ const CRITERIA:Record<Topic,string>={
   'gastos-emendas':'Public spending by Congress or parliamentarians: parliamentary amendments (emendas), the quota for parliamentary activity, congressional budget, payroll or perks.',
   agenda:'What Congress will do: the agenda, schedule, sessions, hearings and the week ahead in the Chamber or the Senate.',
   parlamentares:'Important general news about deputies and senators acting in their office: speeches, party moves, leadership elections, committee posts, positions on legislation.',
-  'fora-do-escopo':'Everything else: crimes, police operations, investigations, indictments, trials or accusations against any individual (including politicians); sports, entertainment, economy and markets, international news, courts, state or city governments, executive branch decisions without Congress.',
+  'fora-do-escopo':'Everything else. Always this topic: crimes, police operations, investigations, indictments, trials or accusations against any individual (including politicians); decisions, rulings, judgments or sessions of the STF, TSE, STJ or any other court, and appointments to courts, unless the item is about a vote or a bill in the Chamber of Deputies or the Senate; sports, entertainment, economy and markets, international news, courts, state or city governments, executive branch decisions without Congress.',
 };
 
 async function kev(state:string):Promise<{topic:Topic;confidence:number;probability:number}>{
@@ -46,6 +47,10 @@ for(let i=0;i<args.length;i++){
   else throw new Error('Argumento inválido: '+args[i]);
 }
 
+if(!dry){
+  const paused=await pauseReason(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'));
+  if(paused!==null){console.error(`Coleta pausada: ${PAUSE_FILE} existe (${paused}). O Ollama não foi chamado. Apague o arquivo para voltar a rodar.`);process.exit(1);}
+}
 const sources=JSON.parse(await fs.readFile('config/news-sources.json','utf8')) as NewsSource[];
 if(!Array.isArray(sources)||sources.some(s=>!s.id||!s.name||!Array.isArray(s.feeds)))throw new Error('config/news-sources.json inválido');
 const now=new Date();
