@@ -4091,7 +4091,7 @@ check('acompanhar: timeline shows the full history of one person', async () => {
       const files = await Promise.all(years.map(async y => ({ year: y, index: await json(`${D.yearBase(y)}/index.json`), summary: await json(`${D.yearBase(y)}/summary.json`) })));
       const first = files[0], withData = new Set(first.index.scope.ids.filter(i => !(first.index.withoutData ?? []).includes(i)).map(String));
       const candidates = C.byTotal().filter(p => !p.noExercise && withData.has(String(p.officialId)));
-      const hasHeld = p => files.some(f => f.index.scope.ids.map(String).includes(String(p.officialId)) && !(f.index.withoutData ?? []).map(String).includes(String(p.officialId)) && (f.summary.people.find(q => String(q.id) === String(p.officialId))?.heldMonths ?? []).length);
+      const hasHeld = p => files.some(f => f.index.scope.ids.map(String).includes(String(p.officialId)) && (f.summary.people.find(q => String(q.id) === String(p.officialId))?.heldMonths ?? []).length);
       const person = candidates.find(hasHeld) ?? candidates.find(p => p.id !== C.byTotal()[0].id) ?? candidates[0];
       return { years, id: person?.id, official: person && String(person.officialId), held: Boolean(person && hasHeld(person)) };
     });

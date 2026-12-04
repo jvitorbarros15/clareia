@@ -76,6 +76,7 @@
   async function saveVisit() {
     let latest;
     try { latest = await latestYearData(); } catch { return; }
+    if (!state.favorites.size && !read(VISIT_KEY, null)) return;
     const people = {};
     for (const id of state.favorites) {
       const p = C.person(id), entry = p && latest.byId.get(String(p.officialId));
@@ -92,9 +93,9 @@
     visitNews.clear();
     visitDelta.clear();
     const people = storedVisit && typeof storedVisit === 'object' && storedVisit.people && typeof storedVisit.people === 'object' ? storedVisit.people : null;
-    if (!people) return;
+    if (!people) return true;
     let latest;
-    try { latest = await latestYearData(); } catch { return; }
+    try { latest = await latestYearData(); } catch { return false; }
     for (const id of state.favorites) {
       const p = C.person(id), entry = p && latest.byId.get(String(p.officialId));
       if (!entry) continue;
@@ -103,6 +104,7 @@
       if (changes.length) visitNews.set(id, changes);
       if (old) visitDelta.set(id, newSince(old, now));
     }
+    return true;
   }
   function recordVisit() {
     if (visitSaved || C.state.house === 'senado') return;
@@ -468,10 +470,11 @@
       try { [index, summary] = await Promise.all([getJson(`${base}/index.json`), getJson(`${base}/summary.json`)]); } catch { failed.add(year); return; }
       const own = summary.people.find(q => String(q.id) === String(official)), held = own?.heldMonths ?? [];
       const jobs = [];
+      if (same(index.scope.ids)) for (const month of index.scope.months) if (held.includes(month)) items.push({ type: 'gastos', sort: `${year}-${String(month).padStart(2, '0')}-99`, year, month, title: FULL_MONTHS[month - 1], lines: ['Gastos: em revisão'] });
       if (same(index.scope.ids) && !same(index.withoutData)) jobs.push(getJson(`${base}/deputados/${official}/despesas.json`).then(records => {
         for (const month of index.scope.months) {
           const key = `${year}-${String(month).padStart(2, '0')}-99`;
-          if (held.includes(month)) { items.push({ type: 'gastos', sort: key, year, month, title: FULL_MONTHS[month - 1], lines: ['Gastos: em revisão'] }); continue; }
+          if (held.includes(month)) continue;
           const mine = records.filter(r => r.month === month);
           if (!mine.length) continue;
           const top = topCategoryOf(mine.map(r => ({ category: r.category, amount: r.cents })));
@@ -673,7 +676,7 @@
     main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="#presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
     C.scopeChip();
     main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
-    if(state.favorites.size||read(VISIT_KEY,null))initVisitNews().then(()=>{renderPart('acompanhar',following);watchMotion();recordVisit();});
+    if(state.favorites.size||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
     hydrateKeyVote();
     fillFooter();
     document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta na busca':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
@@ -831,7 +834,7 @@
     return ids.map(id => {
       const p = C.person(id), entry = p && byId.get(String(p.officialId));
       if (!p) return '';
-      const hasData = Boolean(entry) && !entry.noExercise;
+      const hasData = Boolean(entry) && !entry.noExercise && !(entry.heldMonths?.length && !entry.records);
       const total = hasData ? entry.cents : null;
       const totalText = hasData ? money(total) : 'sem dados';
       let top = null;
