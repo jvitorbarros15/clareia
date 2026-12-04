@@ -1,6 +1,6 @@
 import {canonical,hash} from './model.ts';
-import {exclusionNote,money,partyText,spanOf} from './prerender.ts';
-import type {Deputy,Period} from './prerender.ts';
+import {exclusionNote,money,partyText,senatorParty,senatorUf,spanOf} from './prerender.ts';
+import type {Deputy,Period,Senator} from './prerender.ts';
 import type {CeilingUse,Standing} from './ceiling-use.ts';
 
 export const TEMPLATE_VERSION=4,JPEG_QUALITY=85;
@@ -9,9 +9,10 @@ export type ShareFormat=keyof typeof FORMATS;
 
 export const DISCLAIMER='Gasto maior não indica irregularidade';
 export const SOURCE='Dados oficiais da Câmara dos Deputados';
+export const SENATOR_SOURCE='Dados oficiais do Senado Federal (CEAPS)';
 
 export type ShareStatus='full'|'partial'|'review'|'few-months'|'no-exercise';
-export type ShareFact={deputyId:number;name:string;context:string;status:ShareStatus;label:string;value:string;ceiling:string;notes:string[];alt:string};
+export type ShareFact={deputyId:number;name:string;context:string;status:ShareStatus;label:string;value:string;ceiling:string;notes:string[];alt:string;source?:string};
 
 const OF_UF:Record<string,string>={BA:'da',PB:'da',AL:'de',GO:'de',MT:'de',MS:'de',MG:'de',PE:'de',RO:'de',RR:'de',SC:'de',SP:'de',SE:'de'};
 const pct=(tenths:number)=>(tenths/10).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
@@ -36,6 +37,17 @@ export function shareFactOf(p:Deputy,period:Period,standing:Standing|null=null,n
   const value=p.noExercise?`Sem exercício confirmado em ${period.year}`:status==='review'?'Em revisão':money(p.cents);
   const ceiling=status==='full'||status==='few-months'?ceilingLine(p.use,standing,note):'';
   return {deputyId:p.id,name:p.name,context,status,label,value,ceiling,notes:exNote?[exNote]:[],alt:`Imagem de compartilhamento de ${p.name}. ${[label,value].filter(Boolean).join(': ')}. ${ceiling?ceiling+'. ':''}${DISCLAIMER}.`};
+}
+
+export function senatorShareFactOf(s:Senator):ShareFact{
+  const name=(s.name??'').replace(/\s+/g,' ').trim();
+  if(!name)throw new Error(`Senador ${s.senatorId} sem nome`);
+  const context=['Senador(a)',senatorParty(s.months),senatorUf(s.months)].filter(Boolean).join(' · ');
+  const label=`Despesas da CEAPS em ${s.year}`;
+  const value=money(s.totalCents);
+  const empty=s.review['empty-type']??0;
+  const emptyNote=empty>0?`${empty} ${empty===1?'lançamento sem tipo de despesa fica':'lançamentos sem tipo de despesa ficam'} fora dos totais.`:'';
+  return {deputyId:s.senatorId,name,context,status:'full',label,value,ceiling:'',notes:emptyNote?[emptyNote]:[],alt:`Imagem de compartilhamento de ${name}. ${label}: ${value}. ${DISCLAIMER}.`,source:SENATOR_SOURCE};
 }
 
 const PARTICLES=new Set(['de','da','do','das','dos','e']);

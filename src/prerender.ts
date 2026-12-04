@@ -190,14 +190,14 @@ export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publi
 }
 
 const SENATOR_PHOTO=/^\/senadores\/portraits\/\d+\.jpg$/;
-const senatorParty=(months:Senator['months']):string|null=>{
+export function senatorParty(months:Senator['months']):string|null{
   const parties=[...new Set(months.map(m=>m.party).filter((p):p is string=>Boolean(p)))];
   return parties.length?parties.join(' / '):null;
-};
-const senatorUf=(months:Senator['months']):string|null=>{
+}
+export function senatorUf(months:Senator['months']):string|null{
   const ufs=[...new Set(months.map(m=>m.uf).filter((u):u is string=>Boolean(u)))];
   return ufs.length?ufs.join(' / '):null;
-};
+}
 export function senatorDescription(s:Senator):string{
   const who=['Senador(a)',senatorParty(s.months),senatorUf(s.months)].filter(Boolean).join(' · ');
   const spend=`Despesas da CEAPS em ${s.year}: ${money(s.totalCents)} (${s.records} ${s.records===1?'registro':'registros'}).`;
@@ -205,11 +205,11 @@ export function senatorDescription(s:Senator):string{
   const emptyNote=empty>0?`${empty} ${empty===1?'lançamento sem tipo de despesa fica':'lançamentos sem tipo de despesa ficam'} fora dos totais.`:'';
   return [`${who}.`,spend,emptyNote,'Dados oficiais do Senado Federal (CEAPS).'].filter(Boolean).join(' ');
 }
-export function renderSenator(shell:string,s:Senator,siteUrl:string,portraitSize:{width:number;height:number}|null=null):string{
+export function renderSenator(shell:string,s:Senator,siteUrl:string,portraitSize:{width:number;height:number}|null=null,share:{url:string;alt:string}|null=null):string{
   if(!s.name||!plain(s.name))throw new Error(`Senador ${s.senatorId} sem nome não recebe página`);
   const name=plain(s.name),description=senatorDescription(s),title=`${name} — Clareia`,url=siteUrl+senatorPath(s.senatorId,name);
   const photoUrl=typeof s.photo==='string'&&SENATOR_PHOTO.test(s.photo)?siteUrl+s.photo:null;
-  const image:Image=photoUrl?{url:photoUrl,...portraitSize??{},alt:`Retrato oficial de ${name}, do Senado Federal`}:icon(siteUrl);
+  const image:Image=share?{url:share.url,width:SHARE_WIDTH,height:SHARE_HEIGHT,alt:share.alt,large:true}:photoUrl?{url:photoUrl,...portraitSize??{},alt:`Retrato oficial de ${name}, do Senado Federal`}:icon(siteUrl);
   const coverage=s.months.map(m=>m.month-1).filter(m=>m>=0&&m<12);
   const cutoff=s.collectedAt&&coverage.length?`<p class="cutoff">${esc(cutoffOf({year:String(s.year),coverage,minMonths:1,collectedAt:s.collectedAt}))}</p>`:'';
   const noscript=`<noscript><main id="main"><h1>${esc(name)}</h1><p>${esc(description)}</p>${cutoff}<p>Ative o JavaScript para explorar os dados.</p><p><a href="/?casa=senado">Senadores no Clareia</a></p>${homeLink}</main></noscript>`;
@@ -355,7 +355,7 @@ async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deput
   for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
 }
 
-export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[]):Promise<void>{
+export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],senatorShares:Map<number,{name:string;alt:string}>=new Map()):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   for(const {p,period:own} of [{deputies,period},...extras].flatMap(x=>x.deputies.map(p=>({p,period:x.period})))){
     const file=path.join(outDir,'data',publicationId,'portraits',`${p.id}.jpg`),bytes=await fs.readFile(file).catch(()=>null);
@@ -370,7 +370,8 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
     const portraitBytes=typeof s.photo==='string'&&SENATOR_PHOTO.test(s.photo)?await fs.readFile(path.join(outDir,s.photo.slice(1))).catch(()=>null):null;
     const file=path.join(outDir,`${senatorPath(s.senatorId,plain(s.name)).slice(1)}.html`);
     await fs.mkdir(path.dirname(file),{recursive:true});
-    await fs.writeFile(file,renderSenator(shell,s,options.siteUrl,portraitBytes?jpegSize(portraitBytes):null));
+    const share=senatorShares.get(s.senatorId);
+    await fs.writeFile(file,renderSenator(shell,s,options.siteUrl,portraitBytes?jpegSize(portraitBytes):null,share?{url:`${options.siteUrl}/senadores/share/${share.name}.jpg`,alt:share.alt}:null));
   }
   for(const uf of Object.keys(UFS)){
     await fs.mkdir(path.join(outDir,'estado'),{recursive:true});

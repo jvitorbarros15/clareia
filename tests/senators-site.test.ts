@@ -12,7 +12,7 @@ import type {Expense,Snapshot} from '../src/model.ts';
 import {scanCpfs} from '../src/cpf-scan.ts';
 import * as ClareiaView from '../src/view.ts';
 import {senatorExercisedMonths,senatorMonthlyCents} from '../src/view.ts';
-import {deputyPath,loadStaticPages,renderSenator,resolveOptions,senatorDescription,senatorPath,sitemapXml,writeStaticPages} from '../src/prerender.ts';
+import {deputyPath,loadStaticPages,renderSenator,resolveOptions,senatorDescription,senatorPath,sitemapXml,writePrerendered,writeStaticPages} from '../src/prerender.ts';
 import type {Deputy,Senator} from '../src/prerender.ts';
 import {storeSenatorsVersion} from '../src/senado-publication.ts';
 import type {SenatorYearRecord,SenatorsVersion} from '../src/senado-publication.ts';
@@ -427,12 +427,21 @@ function bootAppJs(opts:{
     addEventListener(type:string,fn:(ev?:unknown)=>void,options?:{once?:boolean}){const list=winListeners.get(type)??[];list.push({fn,once:options?.once});winListeners.set(type,list);},
   };
   win.window=win;
+  const downloads:{href:string;download:string}[]=[];
   const doc={
     title:opts.title??'Clareia — o poder, em números',
     body:bodyEl,
     get activeElement(){return activeEl;},
     set activeElement(v:MockBox|null){activeEl=v;},
-    createElement(tag?:string){const box=makeBox();if(tag==='div')scopeChip=box;return box;},
+    createElement(tag?:string){
+      const box=makeBox();
+      if(tag==='div')scopeChip=box;
+      if(tag==='a'){
+        const a:MockBox&{href:string;download:string;click:()=>void}=Object.assign(box,{href:'',download:'',click(){downloads.push({href:a.href,download:a.download});}});
+        return a;
+      }
+      return box;
+    },
     querySelector(sel:string){
       if(sel==='#detail')return dialog;
       if(sel==='#scope-chip')return scopeChip;
@@ -484,7 +493,7 @@ function bootAppJs(opts:{
       openRoute:(route:{type:string;id?:string;slug?:string},opts?:{initial?:boolean})=>void;
       closeDialog:()=>Promise<void>;
     },
-    dialog,elements,document:doc,location:loc,replacements,clickHouse,fireDoc,clickAction,
+    dialog,elements,document:doc,location:loc,replacements,downloads,clickHouse,fireDoc,clickAction,
     activeElement:()=>activeEl,
     focusHouse:(house:'camara'|'senado')=>{houseButtons[house]?.focus();},
   };
@@ -1339,4 +1348,93 @@ test('real/app.js drops current-year mandate months after the last expense month
   const html=app.elements['#rank-slot'].innerHTML;
   assert.ok(html.includes('11 meses no recorte'),'counts only months up to the last expense month');
   assert.ok(!html.includes('12 meses no recorte'));
+});
+
+test('renderSenator and writePrerendered point og:image to the senator share image when given and keep the current output without it',async()=>{
+  const senator:Senator={
+    senatorId:5899,year:2025,name:'Vanderlan Cardoso',totalCents:913383,records:2,
+    photo:'/senadores/portraits/5899.jpg',
+    months:[{month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'}],
+    review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+  };
+  const other:Senator={...senator,senatorId:5917,name:'Fernando Dueire',photo:null};
+  const share={url:`${SITE}/senadores/share/5899-abcdef123456.jpg`,alt:'Imagem de compartilhamento de Vanderlan Cardoso.'};
+
+  const withShare=renderSenator(shell,senator,SITE,{width:300,height:400},share);
+  assert.equal(meta(withShare,'og:image'),share.url);
+  assert.equal(meta(withShare,'og:image:width'),'1200');
+  assert.equal(meta(withShare,'og:image:height'),'630');
+  assert.equal(meta(withShare,'og:image:type'),'image/jpeg');
+  assert.equal(meta(withShare,'og:image:alt'),share.alt);
+  assert.equal(meta(withShare,'twitter:card'),'summary_large_image');
+  assert.equal(meta(withShare,'twitter:image'),share.url);
+  assert.equal(meta(withShare,'twitter:image:alt'),share.alt);
+  const ld=JSON.parse(/<script type="application\/ld\+json">([^<]*)<\/script>/.exec(withShare)![1]);
+  assert.equal(ld.image,`${SITE}/senadores/portraits/5899.jpg`);
+
+  const withoutShare=renderSenator(shell,senator,SITE,{width:300,height:400});
+  assert.equal(withoutShare,renderSenator(shell,senator,SITE,{width:300,height:400},null));
+  assert.equal(meta(withoutShare,'og:image'),`${SITE}/senadores/portraits/5899.jpg`);
+  assert.equal(meta(withoutShare,'og:image:width'),'300');
+  assert.equal(meta(withoutShare,'og:image:height'),'400');
+  assert.equal(meta(withoutShare,'og:image:type'),undefined);
+  assert.equal(meta(withoutShare,'twitter:card'),'summary');
+
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-sen-prerender-share-'));
+  try{
+    await fs.writeFile(path.join(dir,'index.html'),shell);
+    const period={year:'2025',coverage:[0],minMonths:1};
+    const shareMap=new Map([[5899,{name:'5899-abcdef123456',alt:share.alt}]]);
+    await writePrerendered(dir,'pub1',[],period,resolveOptions({siteUrl:SITE}),new Map(),[],[senator,other],[],shareMap);
+    const html5899=await fs.readFile(path.join(dir,'senador','5899-vanderlan-cardoso.html'),'utf8');
+    assert.equal(meta(html5899,'og:image'),share.url);
+    assert.equal(meta(html5899,'og:image:width'),'1200');
+    assert.equal(meta(html5899,'og:image:height'),'630');
+    assert.equal(meta(html5899,'twitter:card'),'summary_large_image');
+    const html5917=await fs.readFile(path.join(dir,'senador','5917-fernando-dueire.html'),'utf8');
+    assert.equal(meta(html5917,'og:image'),`${SITE}/icon-512.png`);
+    assert.equal(meta(html5917,'twitter:card'),'summary');
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
+test('senator profile shows "Baixar imagem", fetches nothing until click, downloads the square image and toasts on failure',async()=>{
+  const requests:string[]=[];
+  let shareStatus=200;
+  let shareBody:unknown={5899:'5899-abcdef123456'};
+  const app=bootAppJs({
+    senators:true,
+    fetchImpl:async url=>{
+      requests.push(url);
+      if(url==='/senadores/index.json')return {ok:true,json:async()=>VALID_SENATORS_INDEX};
+      if(url==='/senadores/2025.json')return {ok:true,json:async()=>VALID_SENATORS_YEAR};
+      if(url==='/senadores/share/index.json')return {ok:shareStatus===200,status:shareStatus,json:async()=>shareBody};
+      return {ok:false,status:404,json:async()=>({})};
+    },
+  });
+  app.clareia.openRoute({type:'senador',id:'5899',slug:'vanderlan-cardoso'});
+  await flush();
+  assert.match(app.elements['#detail-body'].innerHTML,/class="outline-button" data-action="senator-share-image" data-senator-id="5899">Baixar imagem<\/button>/);
+  assert.equal(requests.includes('/senadores/share/index.json'),false,'nothing fetched until click');
+
+  const clickDownload=(senatorId:string)=>{
+    const target={tagName:'BUTTON',dataset:{action:'senator-share-image',senatorId},closest(sel:string){return sel.includes('[data-action]')?target:null;}};
+    app.fireDoc('click',{target,preventDefault(){}});
+  };
+  clickDownload('5899');
+  await flush();
+  assert.equal(requests.filter(u=>u==='/senadores/share/index.json').length,1);
+  assert.deepEqual(app.downloads,[{href:'/senadores/share/5899-abcdef123456-square.jpg',download:'clareia-senador-5899.jpg'}]);
+  assert.equal(app.elements['#toast'].textContent,'Imagem para compartilhar preparada.');
+
+  shareStatus=404;
+  clickDownload('5899');
+  await flush();
+  assert.equal(app.downloads.length,1);
+  assert.equal(app.elements['#toast'].textContent,'Imagem indisponível agora.');
+
+  shareStatus=200;shareBody={};
+  clickDownload('5899');
+  await flush();
+  assert.equal(app.downloads.length,1);
+  assert.equal(app.elements['#toast'].textContent,'Imagem indisponível agora.');
 });

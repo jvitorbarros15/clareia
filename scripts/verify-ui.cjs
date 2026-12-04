@@ -255,6 +255,27 @@ check('share images: og:image is a 1200x630 JPEG and "Baixar imagem" downloads t
     assert.deepEqual(jpegBox(await require('node:fs/promises').readFile(await download.path())), { width: 1080, height: 1080 });
   } finally { await page.close(); }
 });
+check('senator share images: og:image is a 1200x630 JPEG and "Baixar imagem" downloads the square one', async () => {
+  const shareRes = await fetch(`${base}/senadores/share/index.json`);
+  if (shareRes.status !== 200) return;
+  const shareIndex = await shareRes.json(), [id] = Object.keys(shareIndex);
+  assert.ok(id, 'senator share index has an entry');
+  const slugs = await (await fetch(`${base}/slugs.json`)).json(), slug = slugs.senador?.[id];
+  assert.equal(typeof slug, 'string', `slug for senator ${id}`);
+  const route = `senador/${id}-${slug}`;
+  const html = await (await fetch(`${base}/${route}`)).text(), meta = key => new RegExp(`<meta (?:name|property)="${key}" content="([^"]*)">`).exec(html)?.[1];
+  assert.equal(meta('twitter:card'), 'summary_large_image'); assert.equal(meta('og:image:width'), '1200'); assert.equal(meta('og:image:height'), '630'); assert.equal(meta('og:image:type'), 'image/jpeg');
+  const res = await fetch(base + new URL(meta('og:image')).pathname), bytes = Buffer.from(await res.arrayBuffer());
+  assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'image/jpeg'); assert.deepEqual(jpegBox(bytes), { width: 1200, height: 630 }); assert.ok(bytes.length < 300 * 1024, `og:image with ${bytes.length} bytes`);
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${base}/${route}`);
+    const button = page.locator('#detail [data-action="senator-share-image"]'); await button.waitFor();
+    const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+    assert.equal(download.suggestedFilename(), `clareia-senador-${id}.jpg`);
+    assert.deepEqual(jpegBox(await require('node:fs/promises').readFile(await download.path())), { width: 1080, height: 1080 });
+  } finally { await page.close(); }
+});
 check('the profile panel links each social network the deputy informed, and shows nothing for one without', async () => {
   const { index } = await published(), p = index.people.find(q => q.social?.length), none = index.people.find(q => !q.social);
   needCase(p && none, 'the published data has deputies with and without social links');
