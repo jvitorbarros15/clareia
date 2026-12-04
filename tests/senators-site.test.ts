@@ -194,6 +194,12 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
     assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso — Clareia</title>'));
     assert.ok(senatorHtml.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
     assert.equal(senatorHtml.match(/rel="canonical"/g)?.length,1);
+    assert.ok(senatorHtml.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a03.750,00 (1 registro)</li></ul>'));
+    assert.ok(senatorHtml.includes('<h2>Principais tipos de despesa</h2><ul><li>Aluguel de imóveis: R$\u00a03.750,00</li></ul>'));
+    assert.ok(senatorHtml.includes('<h2>Principais fornecedores</h2><ul><li>Fornecedor pessoa física: R$\u00a03.750,00</li></ul>'));
+    assert.ok(senatorHtml.includes('<caption>Despesas mensais em 2025</caption>'));
+    assert.ok(senatorHtml.includes('<tr><th scope="row">Janeiro</th><td>R$\u00a03.750,00</td></tr>'));
+    assert.ok(senatorHtml.includes('2 lançamentos sem tipo de despesa ficam fora dos totais.'));
     assert.equal(scanCpfs(senatorHtml,new Set()),0);
     assert.deepEqual(await fs.readdir(path.join(distWith,'senador')),['5899-vanderlan-cardoso.html']);
 
@@ -1339,4 +1345,63 @@ test('real/app.js drops current-year mandate months after the last expense month
   const html=app.elements['#rank-slot'].innerHTML;
   assert.ok(html.includes('11 meses no recorte'),'counts only months up to the last expense month');
   assert.ok(!html.includes('12 meses no recorte'));
+});
+
+test('renderSenator renders yearly totals, top types, escaped suppliers, monthly table and keeps head and empty-type note unchanged',()=>{
+  const base:Senator={
+    senatorId:5899,
+    year:2025,
+    name:'Vanderlan Cardoso',
+    totalCents:913383,
+    records:3,
+    months:[{month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'}],
+    review:{'empty-type':2,'kept-company':0,withheld:0,'possible-duplicate':0},
+    collectedAt:'2026-11-26T12:00:00Z',
+  };
+  const rich:Senator={
+    ...base,
+    years:[{year:2024,totalCents:500000,records:1},{year:2025,totalCents:913383,records:3}],
+    byType:{
+      'Aluguel de imóveis':400000,
+      'Passagens':200000,
+      'Divulgação':150000,
+      'Combustível':100000,
+      'Escritório':50000,
+      'Correios':13383,
+    },
+    suppliers:{
+      '<script>alert(1)</script>':400000,
+      'Fornecedor pessoa física':200000,
+      'Empresa C':150000,
+      'Empresa D':100000,
+      'Empresa E':50000,
+      'Empresa F':13383,
+    },
+    byMonth:{
+      '10':{'Passagens':200000},
+      '1':{'Aluguel de imóveis':400000,'Escritório':50000},
+      '2':{'Divulgação':150000,'Combustível':100000,'Correios':13383},
+    },
+  };
+  const plainHtml=renderSenator(shell,base,SITE);
+  const html=renderSenator(shell,rich,SITE);
+  const headOf=(doc:string)=>/^[\s\S]*?<\/head>/.exec(doc)?.[0]??'';
+
+  assert.equal(headOf(html),headOf(plainHtml));
+  assert.equal(html.match(/rel="canonical"/g)?.length,1);
+  assert.ok(html.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
+  assert.equal(html.match(/<noscript>/g)?.length,1);
+  assert.ok(html.includes('2 lançamentos sem tipo de despesa ficam fora dos totais.'));
+  assert.ok(html.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a09.133,83 (3 registros)</li><li>2024: R$\u00a05.000,00 (1 registro)</li></ul>'));
+  assert.ok(html.includes('<li>Aluguel de imóveis: R$\u00a04.000,00</li>'));
+  assert.ok(html.includes('<li>Escritório: R$\u00a0500,00</li>'));
+  assert.ok(!html.includes('Correios'));
+  assert.ok(!html.includes('<script>alert'));
+  assert.ok(html.includes('<li>&lt;script&gt;alert(1)&lt;/script&gt;: R$\u00a04.000,00</li>'));
+  assert.ok(html.includes('<li>Fornecedor pessoa física: R$\u00a02.000,00</li>'));
+  assert.ok(!html.includes('Empresa F'));
+  assert.ok(html.includes('<table><caption>Despesas mensais em 2025</caption><thead><tr><th scope="col">Mês</th><th scope="col">Valor</th></tr></thead><tbody><tr><th scope="row">Janeiro</th><td>R$\u00a04.500,00</td></tr><tr><th scope="row">Fevereiro</th><td>R$\u00a02.633,83</td></tr><tr><th scope="row">Outubro</th><td>R$\u00a02.000,00</td></tr></tbody><tfoot><tr><th scope="row">Total</th><td>R$\u00a09.133,83</td></tr></tfoot></table>'));
+  assert.ok(html.includes('<a href="/?casa=senado">Senadores no Clareia</a>'));
+  assert.ok(html.includes('<a href="/">Clareia: início</a>'));
+  assert.equal(scanCpfs(html,new Set()),0);
 });

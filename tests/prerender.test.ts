@@ -12,7 +12,7 @@ import {snapshotId} from '../src/model.ts';
 import type {Expense,Snapshot} from '../src/model.ts';
 import {partyFieldsOf} from '../src/site-summary.ts';
 import {FIXED_PAGES,deputiesOf,loadStaticPages,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderEmbedState,renderHome,renderImprensa,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
-import type {Deputy,PartyVote,Period,Senator} from '../src/prerender.ts';
+import type {Deputy,DeputyContent,PartyVote,Period,Senator} from '../src/prerender.ts';
 import {loadSpec} from '../src/api-docs.ts';
 import {DISCLAIMER,FORMATS,shareFactOf} from '../src/share-facts.ts';
 import type {Renderer} from '../src/share-images.ts';
@@ -408,6 +408,11 @@ test('a build writes deputy, state and home pages and rebuilds byte for byte',()
   assert.equal(meta(ana,'og:image:width'),'300');
   assert.equal(meta(ana,'og:image:height'),'400');
   assert.match(ana,/<script defer src="\/view\.js\?v=[0-9a-f]{10}"><\/script>/);
+  assert.ok(ana.includes('<h2>Despesas por ano</h2><ul><li>Jan–Jan 2025: R$\u00a01,00</li></ul>'));
+  assert.ok(ana.includes('<h2>Principais categorias de despesa</h2><ul><li>TEST: R$\u00a01,00</li></ul>'));
+  assert.ok(ana.includes('<h2>Principais fornecedores</h2><ul><li>Nome não exibido pelo Clareia: R$\u00a01,00</li></ul>'));
+  assert.ok(ana.includes('<caption>Despesas mensais em 2025</caption>'));
+  assert.ok(ana.includes('<tr><th scope="row">Janeiro</th><td>R$\u00a01,00</td></tr>'));
   const home=await fs.readFile(path.join(dist,'index.html'),'utf8'),loader=await fs.readFile(path.join(dist,'data.js'),'utf8');
   for(const asset of ['app','portal']){const url=loader.match(new RegExp(`'(/${asset}\\.js\\?v=[0-9a-f]{10})'`))?.[1];assert.ok(url,asset);assert.ok(home.includes(`<link rel="preload" href="${url}" as="script">`),`${asset} preload matches the loaded URL`);}
   const ze=await fs.readFile(path.join(dist,'deputado','2-ze-avila.html'),'utf8');
@@ -631,4 +636,206 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
   }finally{
     await fs.rm(dir,{recursive:true,force:true});
   }
+});
+
+const headOf=(html:string)=>/^[\s\S]*?<\/head>/.exec(html)?.[0]??'';
+
+test('renderDeputy fills noscript sections with expected amounts, escaped suppliers, key-vote links and unchanged head',()=>{
+  const dep:Deputy={
+    ...normal,
+    categories:[
+      {category:'Passagens',cents:50000},
+      {category:'Divulgação',cents:40000},
+      {category:'Combustível',cents:30000},
+      {category:'Escritório',cents:20000},
+      {category:'Telefonia',cents:10000},
+      {category:'Correios',cents:5000},
+    ],
+  };
+  const okUse={status:'ok' as const,counted:[{month:1,uf:'SP',expenseCents:10000,ceilingCents:40000,records:1}],excluded:[],outside:[],expenseCents:10000,ceilingCents:40000,tenths:250};
+  const spPeers:Deputy[]=[
+    {...normal,id:1,name:'Ana'},
+    {...normal,id:2,name:'Bruna'},
+    dep,
+    {...normal,id:3,name:'Pedro'},
+    {...normal,id:4,name:'Rafael'},
+    {...normal,id:5,name:'Sônia'},
+    {...normal,id:6,name:'Zélia'},
+    {...normal,id:7,name:'Baiano',uf:'BA'},
+    {...normal,id:8,name:'Sem Exercício',noExercise:true},
+  ];
+  const content:DeputyContent={
+    years:[
+      {period:{year:'2024',coverage:[0,11],minMonths:6},cents:50000,noExercise:false,heldMonths:[1],hasCells:true},
+      {period,cents:150000,noExercise:false,heldMonths:[],hasCells:true,use:okUse},
+      {period:{year:'2023',coverage:[0,11],minMonths:6},cents:0,noExercise:false,heldMonths:[0],hasCells:false},
+      {period:{year:'2022',coverage:[0,11],minMonths:6},cents:0,noExercise:true,heldMonths:[],hasCells:false},
+    ],
+    suppliers:{
+      labels:['<script>alert(1)</script>','Nome não exibido pelo Clareia','Empresa C','Empresa D','Empresa E','Empresa F'],
+      cells:[
+        [1,0,0,30000,1],
+        [2,1,0,25000,1],
+        [1,0,1,40000,2],
+        [1,0,2,35000,1],
+        [1,0,3,20000,1],
+        [1,0,4,10000,1],
+        [1,0,5,5000,1],
+      ],
+    },
+    months:[
+      {month:2,cents:25000,held:false},
+      {month:1,cents:125000,held:false},
+    ],
+    attendance:{
+      labels:['Presenças','Ausências justificadas'],
+      person:{totals:[[120,'92,31%'],[10,'7,69%']],url:'https://www.camara.leg.br/deputados/100'},
+    },
+    votes:[
+      {id:'2481234-5',date:'2025-11-20',description:'Substitutivo',matters:['PL 10/2025'],category:'Sim'},
+      {id:'9999999-1',date:'2025-11-19',description:'Requerimento <urgência>',matters:[],category:'Não'},
+      {id:'v3',date:'2025-11-18',description:'Voto 3',matters:['PL 3/2025'],category:'Sim'},
+      {id:'v4',date:'2025-11-17',description:'Voto 4',matters:['PL 4/2025'],category:'Sim'},
+      {id:'v5',date:'2025-11-16',description:'Voto 5',matters:['PL 5/2025'],category:'Sim'},
+      {id:'v6',date:'2025-11-15',description:'Voto 6',matters:['PL 6/2025'],category:'Sim'},
+    ],
+    keyVoteIds:new Set(['2481234-5']),
+    bills:[
+      {id:1001,type:'PL',number:10,year:2025,summary:'Altera lei <1>'},
+      {id:1002,type:'PLP',number:2,year:2025,summary:'Projeto 2'},
+      {id:1003,type:'PEC',number:3,year:2025,summary:'Projeto 3'},
+      {id:1004,type:'PL',number:4,year:2025,summary:'Projeto 4'},
+      {id:1005,type:'PL',number:5,year:2025,summary:'Projeto 5'},
+      {id:1006,type:'PL',number:6,year:2025,summary:'Projeto 6'},
+    ],
+    peers:spPeers,
+  };
+  const portrait={url:`${SITE}/data/pub1/portraits/100.jpg`,width:300,height:400};
+  const base=renderDeputy(shell,dep,period,SITE,portrait);
+  const html=renderDeputy(shell,dep,period,SITE,portrait,null,content);
+
+  assert.equal(headOf(html),headOf(base));
+  assert.equal(html.match(/rel="canonical"/g)?.length,1);
+  assert.ok(html.includes(`<link rel="canonical" href="${SITE}/deputado/100-maria-da-silva">`));
+  assert.equal(html.match(/<noscript>/g)?.length,1);
+
+  assert.ok(html.includes('<li>Jan–Dez 2025: R$\u00a01.500,00 · 25,0% do teto da cota de SP</li>'));
+  assert.ok(html.includes('<li>Jan–Dez 2024: R$\u00a0500,00 (total parcial)</li>'));
+  assert.ok(html.includes('<li>Jan–Dez 2023: Em revisão</li>'));
+  assert.ok(html.includes('<li>Jan–Dez 2022: Sem exercício confirmado</li>'));
+
+  assert.ok(html.includes('<li>Passagens: R$\u00a0500,00</li>'));
+  assert.ok(html.includes('<li>Telefonia: R$\u00a0100,00</li>'));
+  assert.ok(!html.includes('Correios'));
+
+  assert.ok(!html.includes('<script>alert'));
+  assert.ok(html.includes('<li>&lt;script&gt;alert(1)&lt;/script&gt;: R$\u00a0550,00</li>'));
+  assert.ok(html.includes('<li>Nome não exibido pelo Clareia: R$\u00a0400,00</li>'));
+  assert.ok(!html.includes('Empresa F'));
+
+  assert.ok(html.includes('<table><caption>Despesas mensais em 2025</caption><thead><tr><th scope="col">Mês</th><th scope="col">Valor</th></tr></thead>'));
+  assert.ok(html.includes('<tr><th scope="row">Janeiro</th><td>R$\u00a01.250,00</td></tr><tr><th scope="row">Fevereiro</th><td>R$\u00a0250,00</td></tr>'));
+  assert.ok(html.includes('<tfoot><tr><th scope="row">Total</th><td>R$\u00a01.500,00</td></tr></tfoot>'));
+
+  assert.ok(html.includes('<h2>Presença no plenário (2025)</h2><ul><li>Presenças: 120 (92,31%)</li><li>Ausências justificadas: 10 (7,69%)</li></ul>'));
+
+  assert.ok(html.includes('<li><a href="/votacao/2481234-5">PL 10/2025</a> — 20/11/2025 — Sim</li>'));
+  assert.ok(html.includes('<li>Requerimento &lt;urgência&gt; — 19/11/2025 — Não</li>'));
+  assert.ok(!html.includes('/votacao/9999999-1'));
+  assert.ok(!html.includes('PL 6/2025'));
+
+  assert.ok(html.includes('<li><a href="https://www.camara.leg.br/propostas-legislativas/1001" rel="noopener noreferrer">PL 10/2025</a>: Altera lei &lt;1&gt;</li>'));
+  assert.ok(!html.includes('propostas-legislativas/1006'));
+
+  assert.ok(html.includes('<a href="/estado/SP">Deputados de São Paulo</a>'));
+  const peersSection=/<h2>Outros deputados de São Paulo<\/h2><ul>(.*?)<\/ul>/.exec(html)?.[1]??'';
+  assert.deepEqual(peersSection.match(/<a href="[^"]+">[^<]+<\/a>/g),[
+    '<a href="/deputado/3-pedro">Pedro</a>',
+    '<a href="/deputado/4-rafael">Rafael</a>',
+    '<a href="/deputado/5-sonia">Sônia</a>',
+    '<a href="/deputado/6-zelia">Zélia</a>',
+    '<a href="/deputado/1-ana">Ana</a>',
+  ]);
+  assert.ok(!peersSection.includes('Maria da Silva')&&!peersSection.includes('Baiano')&&!peersSection.includes('Sem Exercício'));
+});
+
+test('renderDeputy marks held months as Em revisão, excludes them from sums and omits unavailable attendance',()=>{
+  const partial:Deputy={...normal,cents:30000,heldMonths:[1],hasCells:true};
+  const partialHtml=renderDeputy(shell,partial,period,SITE,null,null,{
+    years:[{period,cents:30000,noExercise:false,heldMonths:[1],hasCells:true}],
+    suppliers:{labels:['Fornecedor A'],cells:[[1,0,0,10000,1],[2,0,0,99999,1],[3,0,0,20000,1]]},
+    months:[{month:1,cents:10000,held:false},{month:2,cents:99999,held:true},{month:3,cents:20000,held:false}],
+    attendance:{labels:['Presenças'],person:{noData:true,url:'https://www.camara.leg.br/deputados/100'}},
+  });
+  assert.ok(partialHtml.includes('<tr><th scope="row">Fevereiro</th><td>Em revisão</td></tr>'));
+  assert.ok(partialHtml.includes('<tfoot><tr><th scope="row">Total</th><td>R$\u00a0300,00 (total parcial)</td></tr></tfoot>'));
+  assert.ok(partialHtml.includes('<li>Fornecedor A: R$\u00a0300,00</li>'));
+  assert.ok(!partialHtml.includes('999,99')&&!partialHtml.includes('1.299,99'));
+  assert.ok(!partialHtml.includes('Presença no plenário'));
+
+  const heldOnly:Deputy={...normal,cents:0,heldMonths:[0],hasCells:false};
+  const heldHtml=renderDeputy(shell,heldOnly,period,SITE,null,null,{
+    years:[{period,cents:0,noExercise:false,heldMonths:[0],hasCells:false}],
+    months:[{month:1,cents:5000,held:true}],
+    attendance:{labels:['Presenças'],person:{held:true}},
+  });
+  assert.ok(heldHtml.includes('<li>Jan–Dez 2025: Em revisão</li>'));
+  assert.ok(heldHtml.includes('<tr><th scope="row">Janeiro</th><td>Em revisão</td></tr>'));
+  assert.ok(heldHtml.includes('<tfoot><tr><th scope="row">Total</th><td>Em revisão</td></tr></tfoot>'));
+  assert.ok(!heldHtml.includes('50,00')&&!heldHtml.includes('0,00'));
+  assert.ok(!heldHtml.includes('Presença no plenário'));
+});
+
+test('same-state deputy peer links are deterministic, between 1 and 5, and never link to self',()=>{
+  const make=(id:number,name:string):Deputy=>({...normal,id,name});
+  const duo=[make(1,'Ana'),make(2,'Bruno')];
+  const duoHtml=renderDeputy(shell,duo[0],period,SITE,null,null,{peers:duo});
+  const duoLinks=(/<h2>Outros deputados de São Paulo<\/h2><ul>(.*?)<\/ul>/.exec(duoHtml)?.[1]??'').match(/<a href="[^"]+">/g)??[];
+  assert.equal(duoLinks.length,1);
+  assert.ok(duoLinks[0].includes('/deputado/2-bruno'));
+
+  const aloneHtml=renderDeputy(shell,duo[0],period,SITE,null,null,{peers:[duo[0]]});
+  assert.ok(!aloneHtml.includes('Outros deputados'));
+
+  const many=[make(1,'Zélia'),make(2,'Ângela'),make(3,'Carlos'),make(4,'Bruna'),make(5,'Davi'),make(6,'Eva'),make(7,'Fábio')];
+  const first=renderDeputy(shell,many[0],period,SITE,null,null,{peers:many});
+  const reversed=renderDeputy(shell,many[0],period,SITE,null,null,{peers:[...many].reverse()});
+  assert.equal(first,reversed);
+  const manyLinks=(/<h2>Outros deputados de São Paulo<\/h2><ul>(.*?)<\/ul>/.exec(first)?.[1]??'').match(/href="([^"]+)"/g)??[];
+  assert.equal(manyLinks.length,5);
+  assert.deepEqual(manyLinks,[
+    'href="/deputado/2-angela"',
+    'href="/deputado/4-bruna"',
+    'href="/deputado/3-carlos"',
+    'href="/deputado/5-davi"',
+    'href="/deputado/6-eva"',
+  ]);
+  assert.ok(!manyLinks.some(l=>l.includes('/deputado/1-')));
+});
+
+test('a worst-case deputy page stays under 60 KB',()=>{
+  const dep:Deputy={
+    ...normal,
+    categories:Array.from({length:20},(_,i)=>({category:`Categoria detalhada de despesa parlamentar ${i+1}`,cents:(20-i)*10000})),
+  };
+  const labels=Array.from({length:30},(_,i)=>`Empresa Fornecedora Nacional de Serviços Parlamentares ${i+1} LTDA`);
+  const cells=Array.from({length:120},(_,i):[number,number,number,number,number]=>[(i%12)+1,i%10,i%30,(i+1)*1234,2]);
+  const peers=Array.from({length:20},(_,i)=>({...normal,id:200+i,name:`Deputado Estadual Representante ${i+1}`}));
+  const okUse={status:'ok' as const,counted:[{month:1,uf:'SP',expenseCents:400000,ceilingCents:500000,records:12}],excluded:[],outside:[],expenseCents:400000,ceilingCents:500000,tenths:800};
+  const html=renderDeputy(shell,dep,period,SITE,{url:`${SITE}/data/pub1/portraits/100.jpg`,width:300,height:400},null,{
+    years:[2026,2025,2024,2023].map(y=>({period:{year:String(y),coverage:[0,1,2,3,4,5,6,7,8,9,10,11],minMonths:6},cents:45000000,noExercise:false,heldMonths:[],hasCells:true,use:okUse})),
+    suppliers:{labels,cells},
+    months:Array.from({length:12},(_,i)=>({month:i+1,cents:(i+1)*350000,held:false})),
+    attendance:{
+      labels:['Sessões deliberativas','Presenças em plenário','Ausências justificadas','Ausências não justificadas','Dias com sessão','Dias presentes'],
+      person:{totals:[[100,'100,00%'],[95,'95,00%'],[3,'3,00%'],[2,'2,00%'],[90,'100,00%'],[85,'94,44%']],url:'https://www.camara.leg.br/deputados/100'},
+    },
+    votes:Array.from({length:10},(_,i)=>({id:`2481234-${i+1}`,date:`2025-11-${String(20-i).padStart(2,'0')}`,description:`Descrição longa da votação nominal número ${i+1} em plenário`,matters:[`PL ${100+i}/2025`],category:'Sim'})),
+    keyVoteIds:new Set(['2481234-1','2481234-2']),
+    bills:Array.from({length:10},(_,i)=>({id:2500000+i,type:'PL',number:1000+i,year:2025,summary:'Altera dispositivos da legislação vigente para dispor sobre transparência, fiscalização e acesso público às informações legislativas em todo o território nacional.'.repeat(2)})),
+    peers:[dep,...peers],
+  });
+  assert.ok(Buffer.byteLength(html,'utf8')<60*1024,`expected < 60 KB, got ${Buffer.byteLength(html,'utf8')} bytes`);
+  assert.equal(html.match(/rel="canonical"/g)?.length,1);
+  assert.equal(html.match(/<noscript>/g)?.length,1);
 });
