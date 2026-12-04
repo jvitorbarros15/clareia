@@ -23,6 +23,7 @@ type PublishedManifest={
 const REPO=path.join(import.meta.dirname,'..');
 const NEWSLETTER_DIR=path.join(REPO,'content','newsletter');
 const SNAPSHOT_FILE=path.join(NEWSLETTER_DIR,'snapshot.json');
+const GENERATED_IMAGES=['banner.jpg','votacao.jpg'] as const;
 
 function todayIso():string{
   const parts=new Intl.DateTimeFormat('en-CA',{
@@ -84,7 +85,7 @@ async function fetchText(url:string,optional=false):Promise<string|null>{
   return await res.text();
 }
 
-async function fetchPublishedSnapshot(base:string):Promise<Snapshot>{
+async function fetchPublishedSnapshot(base:string,requireVotesIndex=false):Promise<Snapshot>{
   const manifest=await fetchJson<PublishedManifest>(`${base}/manifest.json`);
   if(!manifest||typeof manifest.base!=='string'||!Array.isArray(manifest.years)||!manifest.years.length){
     throw new Error(`Manifesto inválido em ${base}/manifest.json`);
@@ -104,7 +105,11 @@ async function fetchPublishedSnapshot(base:string):Promise<Snapshot>{
     years.push({year:entry.year,summary,attendanceText});
   }
 
-  const votesIndex=await fetchJson<PublishedVotesIndex>(`${base}/${manifestBase}/votacoes/index.json`,true);
+  const votesUrl=`${base}/${manifestBase}/votacoes/index.json`;
+  const votesIndex=await fetchJson<PublishedVotesIndex>(votesUrl,!requireVotesIndex);
+  if(requireVotesIndex&&!votesIndex){
+    throw new Error(`Índice de votações ausente em ${votesUrl}`);
+  }
   return buildSnapshot({years,votesIndex});
 }
 
@@ -203,16 +208,24 @@ async function renderImages(input:{
       }finally{
         await voteContext.close();
       }
+    }else{
+      await fs.rm(path.join(outDir,'votacao.jpg'),{force:true});
     }
   }finally{
     await browser.close();
   }
 }
 
+async function removeGeneratedImages(outDir:string):Promise<void>{
+  for(const file of GENERATED_IMAGES){
+    await fs.rm(path.join(outDir,file),{force:true});
+  }
+}
+
 async function main():Promise<void>{
   const {base,date}=parseArgs(process.argv.slice(2));
-  const next=await fetchPublishedSnapshot(base);
   const prev=await readPreviousSnapshot(SNAPSHOT_FILE);
+  const next=await fetchPublishedSnapshot(base,(prev?.votes.length??0)>0);
   const diff=diffSnapshots(prev,next);
 
   const md=renderPostMarkdown(diff,next,{date});
@@ -225,6 +238,8 @@ async function main():Promise<void>{
 
   if(diff.changed){
     await renderImages({base,outDir,diff,next,date});
+  }else{
+    await removeGeneratedImages(outDir);
   }
 
   // Save the snapshot only after posts and images succeed, so any failure keeps last week's baseline intact.

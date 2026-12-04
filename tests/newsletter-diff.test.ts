@@ -27,7 +27,7 @@ const VOTE_NEW:VoteSnapshot={
   id:'2588459-42',
   date:'2026-04-08',
   title:'PEC 66/2023',
-  description:'Proposta de emenda constitucional sobre precatórios.',
+  description:'Altera a Lei 14.133/2021 sobre precatórios.',
   declared:{yes:350,no:100,other:12},
   approved:true,
 };
@@ -213,25 +213,27 @@ test('renderPostMarkdown and renderPostHtml render factual Portuguese with linke
     assert.ok(text.includes(money(10_000_000)));
     assert.ok(text.includes(money(12_500_000)));
     assert.ok(text.includes('350 Sim, 100 Não, 12 outros'));
+    assert.ok(text.includes('Altera a Lei 14.133/2021 sobre precatórios.'));
     assert.equal(scanCpfs(text,new Set()),0);
     assert.doesNotMatch(text,/absurdo|escândalo|gastou demais|melhor|pior|vergonha|fornecedor/i);
   }
 
-  // Every reported figure in the markdown body sits inside a https://clareia.org/... link.
-  const mdBody=md.split('\n').slice(1).join('\n');
-  const mdWithoutLinks=mdBody.replace(/\[[^\]]+\]\(https:\/\/clareia\.org\/[^)]+\)/g,'');
+  assert.ok(md.includes('[12/04/2026](https://clareia.org/)'));
+  assert.ok(html.includes('<a href="https://clareia.org/">12/04/2026</a>'));
+
+  // Every visible number (including headline date and vote descriptions) sits inside a https://clareia.org/... link.
+  const mdWithoutLinks=md.replace(/\[(?:\\.|[^\]])+\]\(https:\/\/clareia\.org\/[^)]*\)/g,'');
   assert.doesNotMatch(mdWithoutLinks,/R\$|\d/);
 
-  // Every <li> number in HTML sits inside an <a href="https://clareia.org/..."> element.
-  const listItems=[...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(m=>m[1]);
-  assert.ok(listItems.length>=4);
-  for(const item of listItems){
-    const outsideLinks=item.replace(/<a href="https:\/\/clareia\.org\/[^"]*">[\s\S]*?<\/a>/g,'');
-    assert.doesNotMatch(outsideLinks,/R\$|\d/);
-  }
+  const article=html.match(/<article>([\s\S]*?)<\/article>/)?.[1]??'';
+  assert.ok(article.length>0);
+  const htmlOutsideLinks=article
+    .replace(/<a href="https:\/\/clareia\.org\/[^"]*">[\s\S]*?<\/a>/g,'')
+    .replace(/<[^>]+>/g,'');
+  assert.doesNotMatch(htmlOutsideLinks,/R\$|\d/);
 });
 
-test('renderPostHtml escapes HTML in vote titles and descriptions',()=>{
+test('renderPostHtml and renderPostMarkdown escape HTML in vote titles and descriptions',()=>{
   const evilVote:VoteSnapshot={
     id:'2588459-99',
     date:'2026-04-10',
@@ -246,12 +248,15 @@ test('renderPostHtml escapes HTML in vote titles and descriptions',()=>{
   };
   const diff=diffSnapshots(BASE_SNAPSHOT,next);
   const html=renderPostHtml(diff,next,{date:'2026-04-12'});
+  const md=renderPostMarkdown(diff,next,{date:'2026-04-12'});
 
-  assert.ok(!html.includes('<script>'));
-  assert.ok(!html.includes('<img '));
-  assert.ok(html.includes('PL &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;1&#39;'));
-  assert.ok(html.includes('Ementa com &lt;img src=x onerror=alert(1)&gt; &amp; &quot;aspas&quot;.'));
-  assert.ok(html.includes('Rejeitado (250 Sim, 120 Não)'));
+  for(const text of [html,md]){
+    assert.ok(!text.includes('<script>'));
+    assert.ok(!text.includes('<img '));
+    assert.ok(text.includes('PL &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;1&#39;'));
+    assert.ok(text.includes('Ementa com &lt;img src=x onerror=alert(1)&gt; &amp; &quot;aspas&quot;.'));
+    assert.ok(text.includes('Rejeitado (250 Sim, 120 Não)'));
+  }
 });
 
 test('renderers refuse output containing a CPF',()=>{
@@ -287,6 +292,15 @@ test('renderers state there was no update when nothing changed',()=>{
     assert.ok(!text.includes('Novos meses de despesas'));
     assert.ok(!text.includes('Novas votações por partido'));
   }
+
+  assert.ok(md.includes('[12/04/2026](https://clareia.org/)'));
+  assert.ok(html.includes('<a href="https://clareia.org/">12/04/2026</a>'));
+  assert.doesNotMatch(md.replace(/\[(?:\\.|[^\]])+\]\(https:\/\/clareia\.org\/[^)]*\)/g,''),/R\$|\d/);
+  const article=html.match(/<article>([\s\S]*?)<\/article>/)?.[1]??'';
+  assert.doesNotMatch(
+    article.replace(/<a href="https:\/\/clareia\.org\/[^"]*">[\s\S]*?<\/a>/g,'').replace(/<[^>]+>/g,''),
+    /R\$|\d/,
+  );
 });
 
 test('renderBannerHtml embeds icon.svg as data URL, escapes headline and has no deputy portrait',()=>{

@@ -101,8 +101,14 @@ function voteHeadingAndDetail(vote:VoteSnapshot):{heading:string;detail:string|n
   return {heading:title||desc||vote.id,detail:null};
 }
 
+function voteLinkLabel(vote:VoteSnapshot):string{
+  const {heading,detail}=voteHeadingAndDetail(vote);
+  const summary=`${heading} — ${formatDate(vote.date)} · ${formatVoteResult(vote)}`;
+  return detail?`${summary} — ${detail}`:summary;
+}
+
 function mdLinkLabel(value:string):string{
-  return plain(value).replace(/\[/g,'\\[').replace(/\]/g,'\\]');
+  return esc(plain(value)).replace(/[\\[\]]/g,c=>'\\'+c);
 }
 
 function siteOrigin(siteUrl?:string):string{
@@ -181,11 +187,14 @@ export function pickFeaturedVote(diff:SnapshotDiff,next:Snapshot):VoteSnapshot|n
   return null;
 }
 
-export function newsletterHeadline(diff:SnapshotDiff,date:string):string{
-  const dateText=formatDate(date);
+function headlinePrefix(diff:SnapshotDiff):string{
   return diff.changed
-    ?`Atualização semanal do Clareia — ${dateText}`
-    :`Atualização semanal do Clareia — sem novidades em ${dateText}`;
+    ?'Atualização semanal do Clareia — '
+    :'Atualização semanal do Clareia — sem novidades em ';
+}
+
+export function newsletterHeadline(diff:SnapshotDiff,date:string):string{
+  return `${headlinePrefix(diff)}${formatDate(date)}`;
 }
 
 export function newsletterSubhead(diff:SnapshotDiff):string{
@@ -211,12 +220,13 @@ function groupMonthsByYear(entries:readonly {year:number;month:number}[]):[numbe
 
 export function renderPostMarkdown(diff:SnapshotDiff,next:Snapshot,options:RenderOptions):string{
   const origin=siteOrigin(options.siteUrl);
-  const title=newsletterHeadline(diff,options.date);
+  const dateText=formatDate(options.date);
+  const heading=`# ${headlinePrefix(diff)}[${mdLinkLabel(dateText)}](${origin}/)`;
   const yearUrl=(year:number)=>`${origin}/?ano=${year}`;
 
   if(!diff.changed){
     const out=[
-      `# ${title}`,
+      heading,
       '',
       `Não houve atualização nos dados publicados pelo [Clareia](${origin}/) desde a semana anterior.`,
       '',
@@ -230,7 +240,7 @@ export function renderPostMarkdown(diff:SnapshotDiff,next:Snapshot,options:Rende
   }
 
   const sections:string[]=[
-    `# ${title}`,
+    heading,
     '',
     `Resumo das atualizações publicadas no [Clareia](${origin}/) com base nos dados oficiais da Câmara dos Deputados.`,
   ];
@@ -259,11 +269,7 @@ export function renderPostMarkdown(diff:SnapshotDiff,next:Snapshot,options:Rende
   if(diff.newVotes.length){
     const lines=diff.newVotes.map(vote=>{
       const url=`${origin}${votePath(vote.id)}`;
-      const {heading,detail}=voteHeadingAndDetail(vote);
-      const label=`${heading} — ${formatDate(vote.date)} · ${formatVoteResult(vote)}`;
-      return detail
-        ?`- [${mdLinkLabel(label)}](${url}) — ${detail}`
-        :`- [${mdLinkLabel(label)}](${url})`;
+      return `- [${mdLinkLabel(voteLinkLabel(vote))}](${url})`;
     });
     sections.push('','## Novas votações por partido','',lines.join('\n'),'',`Todas as votações publicadas: [clareia.org/votacoes](${origin}/votacoes).`);
   }
@@ -291,19 +297,21 @@ export function renderPostMarkdown(diff:SnapshotDiff,next:Snapshot,options:Rende
 export function renderPostHtml(diff:SnapshotDiff,next:Snapshot,options:RenderOptions):string{
   const origin=siteOrigin(options.siteUrl);
   const title=newsletterHeadline(diff,options.date);
+  const dateText=formatDate(options.date);
+  const heading=`<h1>${esc(headlinePrefix(diff))}<a href="${esc(origin+'/')}">${esc(dateText)}</a></h1>`;
   const yearUrl=(year:number)=>`${origin}/?ano=${year}`;
 
   const bodyParts:string[]=[];
   if(!diff.changed){
     bodyParts.push(
-      `<h1>${esc(title)}</h1>`,
+      heading,
       `<p>Não houve atualização nos dados publicados pelo <a href="${esc(origin+'/')}">Clareia</a> desde a semana anterior.</p>`,
       `<p>Os dados oficiais publicados seguem disponíveis em <a href="${esc(origin+'/')}">clareia.org</a>.</p>`,
       '<p>Projeto Clareia</p>',
     );
   }else{
     bodyParts.push(
-      `<h1>${esc(title)}</h1>`,
+      heading,
       `<p>Resumo das atualizações publicadas no <a href="${esc(origin+'/')}">Clareia</a> com base nos dados oficiais da Câmara dos Deputados.</p>`,
     );
 
@@ -331,11 +339,7 @@ export function renderPostHtml(diff:SnapshotDiff,next:Snapshot,options:RenderOpt
     if(diff.newVotes.length){
       const items=diff.newVotes.map(vote=>{
         const url=`${origin}${votePath(vote.id)}`;
-        const {heading,detail}=voteHeadingAndDetail(vote);
-        const label=`${heading} — ${formatDate(vote.date)} · ${formatVoteResult(vote)}`;
-        return detail
-          ?`<li><a href="${esc(url)}">${esc(label)}</a> — ${esc(detail)}</li>`
-          :`<li><a href="${esc(url)}">${esc(label)}</a></li>`;
+        return `<li><a href="${esc(url)}">${esc(voteLinkLabel(vote))}</a></li>`;
       });
       bodyParts.push(
         '<h2>Novas votações por partido</h2>',
