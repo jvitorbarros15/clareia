@@ -4,11 +4,12 @@ import {spawn} from 'node:child_process';
 import {smokeSite} from '../src/site-smoke.ts';
 import {publishVersion} from '../src/deploy-version.ts';
 import {createApp} from '../src/app.ts';
+import {checkShareImages} from '../src/share-check.ts';
 
 const WRANGLER='wrangler',OUT='build/site',TEST_WORKER='clareia';
 const args=process.argv.slice(2),value=(name:string)=>{const i=args.indexOf(name);return i<0?'':args[i+1]??'';};
-if(args.includes('--help')){console.log(`npm run deploy:test -- --portraits PASTA [--data-root data] [--ceiling-root data] [--config config/full-site.json] [--skip-verify-ui] [--share-images] [--index] [--known ARQUIVO] [--url URL] [--secrets-file ARQUIVO] [--allow-missing-portraits (não vale com --yes)] [--dry-run | --yes]\nMonta o site completo em ${OUT}, procura CPF, confere os valores no navegador e só então publica com o ${WRANGLER} da lockfile. Qualquer etapa que falhar interrompe a cadeia. Sem --yes nada é publicado; --dry-run roda o wrangler sem publicar (não combina com --yes). Com --yes, o passo 4 sobe uma versão sem colocá-la no ar, o passo 5 confere o site na URL de prévia dessa versão e só então a versão é promovida a 100%; se a conferência falhar, nada muda no ar e o script diz qual versão ficou sem promover. --url só define o --site-url do build. --known repassa ao scan:cpf um arquivo local de CPFs conhecidos. verify:ui roda por padrão depois de verify:browser; --skip-verify-ui pula essa suíte.`);process.exit(0);}
-for(let i=0;i<args.length;i++){if(['--yes','--dry-run','--skip-verify-ui','--allow-missing-portraits','--share-images','--index'].includes(args[i]))continue;if(['--portraits','--data-root','--ceiling-root','--config','--known','--url','--secrets-file'].includes(args[i])&&args[i+1]){i++;continue;}throw new Error('Argumento inválido');}
+if(args.includes('--help')){console.log(`npm run deploy:test -- --portraits PASTA [--data-root data] [--ceiling-root data] [--config config/full-site.json] [--skip-verify-ui] [--share-images] [--no-share-images] [--index] [--known ARQUIVO] [--url URL] [--secrets-file ARQUIVO] [--allow-missing-portraits (não vale com --yes)] [--dry-run | --yes]\nMonta o site completo em ${OUT}, procura CPF, confere os valores no navegador e só então publica com o ${WRANGLER} da lockfile. Qualquer etapa que falhar interrompe a cadeia. Sem --yes nada é publicado; --dry-run roda o wrangler sem publicar (não combina com --yes). Com --yes, o passo 4 sobe uma versão sem colocá-la no ar, o passo 5 confere o site na URL de prévia dessa versão e só então a versão é promovida a 100%; se a conferência falhar, nada muda no ar e o script diz qual versão ficou sem promover. --url só define o --site-url do build. --known repassa ao scan:cpf um arquivo local de CPFs conhecidos. Imagens de compartilhamento ficam ligadas por padrão (--no-share-images desativa). verify:ui roda por padrão depois de verify:browser; --skip-verify-ui pula essa suíte.`);process.exit(0);}
+for(let i=0;i<args.length;i++){if(['--yes','--dry-run','--skip-verify-ui','--allow-missing-portraits','--share-images','--no-share-images','--index'].includes(args[i]))continue;if(['--portraits','--data-root','--ceiling-root','--config','--known','--url','--secrets-file'].includes(args[i])&&args[i+1]){i++;continue;}throw new Error('Argumento inválido');}
 const portraits=value('--portraits');if(!portraits)throw new Error('Informe --portraits');
 if(args.includes('--yes')&&args.includes('--dry-run'))throw new Error('--yes e --dry-run não podem ser usados juntos');
 if(args.includes('--yes')&&args.includes('--allow-missing-portraits'))throw new Error('--allow-missing-portraits não pode ser usado com --yes');
@@ -27,7 +28,19 @@ const run=(label:string,command:string,commandArgs:string[],env:Record<string,st
 const WRANGLER_ENV=pick([...BASE_ENV,'XDG_CONFIG_HOME','CLOUDFLARE_API_TOKEN','CLOUDFLARE_ACCOUNT_ID']);
 const wranglerBin=path.resolve('node_modules','wrangler','bin','wrangler.js');
 const node=process.execPath,tsx=(script:string,...rest:string[])=>['--import','tsx','--max-old-space-size=8192',script,...rest];
-await run('1/5 build do site completo',node,tsx('scripts/build-full-site.ts','--out',OUT,'--portraits',portraits,...args.includes('--index')?['--sitemap']:['--noindex'],...value('--url')?['--site-url',value('--url')]:[],...passthrough,...args.includes('--allow-missing-portraits')?['--allow-missing-portraits']:[],...args.includes('--share-images')?['--share-images']:[]));
+const shareImages=!args.includes('--no-share-images');
+async function dirSize(dir:string):Promise<number>{
+  let total=0;
+  for(const entry of await fs.readdir(dir,{withFileTypes:true})){
+    const full=path.join(dir,entry.name);
+    total+=entry.isDirectory()?await dirSize(full):(await fs.stat(full)).size;
+  }
+  return total;
+}
+const buildStarted=Date.now();
+await run('1/5 build do site completo',node,tsx('scripts/build-full-site.ts','--out',OUT,'--portraits',portraits,...args.includes('--index')?['--sitemap']:['--noindex'],...value('--url')?['--site-url',value('--url')]:[],...passthrough,...args.includes('--allow-missing-portraits')?['--allow-missing-portraits']:[],...shareImages?['--share-images']:[]));
+console.log(`Build em ${((Date.now()-buildStarted)/1000).toFixed(1)} s · ${(await dirSize(OUT)/(1024*1024)).toFixed(1)} MB em ${OUT}`);
+if(shareImages)await checkShareImages(OUT);
 const wranglerName=JSON.parse((await fs.readFile('wrangler.jsonc','utf8')).replace(/^\s*\/\/.*$/gm,'')).name;
 if(/^\s*X-Robots-Tag:.*noindex/mi.test(await fs.readFile(path.join(OUT,'_headers'),'utf8'))&&wranglerName!==TEST_WORKER)throw new Error(`Build com noindex só pode ir para o Worker de teste "${TEST_WORKER}", não "${wranglerName}"`);
 await run('2/5 busca de CPF',node,tsx('scripts/scan-cpf.ts',OUT,...value('--known')?['--known',value('--known')]:[]));

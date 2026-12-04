@@ -1377,7 +1377,7 @@
       `<section class="detail-section"><h3>Despesas por mês</h3>${byMonthHtml}</section>` +
       `<section class="detail-section"><h3>Principais fornecedores</h3>${suppliersHtml}</section>` +
       `<section class="detail-section"><h3>Exercício do mandato por mês</h3>${exerciseHtml}</section>` +
-      `<div class="action-row profile-actions"><div class="profile-actions-secondary"><button type="button" class="outline-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}" data-senator-year="${escape(s.year)}">${icon('share')}<span>Compartilhar</span></button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div></div>` +
+      `<div class="action-row profile-actions"><div class="profile-actions-secondary"><button type="button" class="outline-button" data-action="copy-senator-link" data-senator-id="${s.senatorId}" data-senator-year="${escape(s.year)}">${icon('share')}<span>Compartilhar</span></button><button type="button" class="outline-button" data-action="senator-share-image" data-senator-id="${s.senatorId}">Baixar imagem</button><button type="button" class="outline-button" data-action="methodology">Fontes e metodologia</button></div></div>` +
       `<div class="fixture-note">Dados oficiais do Senado Federal (CEAPS), versão ${escape((yearData?.publicationId || '').slice(0, 12))}. Verificações automáticas não são auditoria do gasto.</div>`;
     showDialog('Perfil do senador', html, true, route);
   }
@@ -1844,6 +1844,17 @@
       toast('Imagem para compartilhar preparada.');
     } catch { toast('Imagem indisponível agora.'); }
   }
+  async function downloadSenatorShareImage(senatorId) {
+    try {
+      if (!senatorId) throw new Error('No id');
+      const res = await fetch('/senadores/share/index.json');
+      if (!res.ok) throw new Error('No index');
+      const names = await res.json(), name = isPlainObj(names) ? names[senatorId] : null;
+      if (typeof name !== 'string' || !/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('No image');
+      const a = document.createElement('a'); a.href = `/senadores/share/${name}-square.jpg`; a.download = `clareia-senador-${senatorId}.jpg`; a.click();
+      toast('Imagem para compartilhar preparada.');
+    } catch { toast('Imagem indisponível agora.'); }
+  }
   async function copyProfileLink(id, button) {
     const p = person(id), link = new URL(location.origin + withYear(deputyPath(p))), url = (link.searchParams.set('v', publicationId()), link.href);
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${p.name} — Clareia`, text: `Despesas e atividade de ${p.name} na Câmara, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
@@ -1946,6 +1957,7 @@
     else if (action === 'copy-link') copyProfileLink(id, target);
     else if (action === 'copy-pix') copyPixKey(target);
     else if (action === 'share-image') downloadShareImage(id);
+    else if (action === 'senator-share-image') downloadSenatorShareImage(target.dataset.senatorId);
     else if (action === 'reset') { document.dispatchEvent(new CustomEvent('clareia:reset')); state.uf = 'Brasil'; state.category = 'Todas'; state.metric = 'total'; state.tab = 'gastos'; state.query = ''; state.answer = null; $('#query').value = ''; $('#answer-slot').innerHTML = ''; refresh(); $('#query').focus({ preventScroll: true }); closeSuggestions(); toast(`Filtros limpos: Brasil, todas as categorias, valor total.`); }
     else if (action === 'download') exportCSV(id, target.hasAttribute('data-month') ? Number(target.dataset.month) : undefined);
   });

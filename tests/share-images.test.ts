@@ -3,16 +3,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {deputyDescription,renderDeputy} from '../src/prerender.ts';
-import type {Deputy,Period} from '../src/prerender.ts';
+import {deputyDescription,renderDeputy,senatorDescription} from '../src/prerender.ts';
+import type {Deputy,Period,Senator} from '../src/prerender.ts';
 import {ceilingUse,ufStandings} from '../src/ceiling-use.ts';
 import type {CeilingUse} from '../src/ceiling-use.ts';
 import {PORTAL_2026_NOTE} from '../src/cota-ceiling-2026-portal.ts';
 import {buildSiteCeiling} from '../src/ceiling-site.ts';
-import {ceilingLine,DISCLAIMER,FORMATS,SOURCE,monogram,monogramColors,nameSize,shareFactOf,shareHash,shareName,valueSize} from '../src/share-facts.ts';
-import {generateShareImages,loadShareAssets,openRenderer,shareBody,shareDocument} from '../src/share-images.ts';
+import {ceilingLine,DISCLAIMER,FORMATS,SENATOR_SOURCE,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,valueSize} from '../src/share-facts.ts';
+import {generateSenatorShareImages,generateShareImages,loadShareAssets,openRenderer,shareBody,shareDocument} from '../src/share-images.ts';
 import {jpegSize} from '../src/prerender.ts';
 import type {Renderer} from '../src/share-images.ts';
+import {scanCpfs} from '../src/cpf-scan.ts';
+import {openDB} from '../src/store.ts';
+import {publishDomain,recordDomainAudit} from '../src/publications.ts';
+import {buildSite} from '../src/build-site.ts';
+import {canonical,hash,snapshotId} from '../src/model.ts';
+import type {Expense,Snapshot} from '../src/model.ts';
+import {storeSenatorsVersion} from '../src/senado-publication.ts';
+import type {SenatorYearRecord,SenatorsVersion} from '../src/senado-publication.ts';
+import {checkShareImages} from '../src/share-check.ts';
 import {mixedCeiling2026,reportFor} from './fixtures/cota-ceiling.ts';
 
 const PAGE=path.join(import.meta.dirname,'..','real');
@@ -252,4 +261,148 @@ test('2026 mixed ceiling appends the note in the share text while 2025 has no no
     assert.ok(seen2025.length>0&&seen2025.every(c=>!c.includes(PORTAL_2026_NOTE)));
     assert.ok(!r25.names.get(202)!.alt.includes(PORTAL_2026_NOTE));
   }finally{await fs.rm(tmp,{recursive:true,force:true});}
+});
+
+const senator:Senator={
+  senatorId:5899,
+  year:2025,
+  name:'Vanderlan Cardoso',
+  totalCents:913383,
+  records:2,
+  months:[
+    {month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'},
+    {month:7,exercise:'partial',uf:'GO',party:'MDB',codigoMandato:'538',participation:'Titular'},
+  ],
+  review:{'empty-type':1,'kept-company':0,withheld:0,'possible-duplicate':0},
+};
+
+test('senator share fact matches senatorDescription, uses the Senado source, keeps deputy facts unchanged and has no CPF',()=>{
+  assert.equal('source' in shareFactOf(normal,period),false);
+  const f=senatorShareFactOf(senator);
+  assert.equal(f.deputyId,5899);
+  assert.equal(f.name,'Vanderlan Cardoso');
+  assert.equal(f.context,'Senador(a) · PSD / MDB · GO');
+  assert.equal(f.label,'Despesas da CEAPS em 2025');
+  assert.equal(f.value,'R$\u00a09.133,83');
+  assert.equal(f.ceiling,'');
+  assert.deepEqual(f.notes,['1 lançamento sem tipo de despesa fica fora dos totais.']);
+  assert.equal(f.source,SENATOR_SOURCE);
+  assert.ok(senatorDescription(senator).includes(`${f.context}.`));
+  assert.ok(senatorDescription(senator).includes(`${f.label}: ${f.value}`));
+  assert.ok(senatorDescription(senator).includes(f.notes[0]));
+
+  assert.deepEqual(senatorShareFactOf({...senator,review:{...senator.review,'empty-type':0}}).notes,[]);
+  assert.deepEqual(senatorShareFactOf({...senator,review:{...senator.review,'empty-type':2}}).notes,['2 lançamentos sem tipo de despesa ficam fora dos totais.']);
+
+  const html=shareBody(f,'wide',assets,null);
+  assert.ok(html.includes(SENATOR_SOURCE));
+  assert.ok(html.includes(DISCLAIMER));
+  assert.ok(!html.includes(SOURCE));
+  assert.ok(html.includes('class="mono"')&&html.includes('>VC<'));
+  assert.equal(scanCpfs(shareDocument(f,'wide',assets,null),new Set()),0);
+  assert.equal(scanCpfs(shareDocument(f,'square',assets,jpeg),new Set()),0);
+});
+
+test('senator share images write under senadores/share, reuse their cache, use monogram without portrait and skip unnamed senators',async()=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'share-sen-'));
+  try{
+    const portraits=path.join(tmp,'portraits');await fs.mkdir(portraits);
+    await fs.writeFile(path.join(portraits,'5899.jpg'),jpeg);
+    const other:Senator={...senator,senatorId:5917,name:'Fernando Dueire',totalCents:10000,months:[{month:1,exercise:'full',uf:'PE',party:'MDB',codigoMandato:'526',participation:'1º Suplente'}],review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0}};
+    const unnamed:Senator={...other,senatorId:9999,name:null};
+    const seen:{id:number;format:string;hasPortrait:boolean}[]=[];
+    const fake:Renderer={
+      async render(job){
+        seen.push({id:job.fact.deputyId,format:job.format,hasPortrait:job.portrait!==null});
+        const {width,height}=FORMATS[job.format];
+        return png(width,height);
+      },
+      async close(){},
+    };
+    const run=(list:Senator[])=>generateSenatorShareImages({outDir:path.join(tmp,'out'),senators:list,portraitsDir:portraits,pageDir:PAGE,cacheDir:path.join(tmp,'cache'),renderer:fake});
+
+    const a=await run([senator,other,unnamed]);
+    assert.equal(a.rendered,4);assert.equal(a.reused,0);
+    assert.equal(seen.filter(s=>s.id===5899).every(s=>s.hasPortrait),true);
+    assert.equal(seen.filter(s=>s.id===5917).every(s=>!s.hasPortrait),true);
+    assert.equal(seen.some(s=>s.id===9999),false);
+
+    const index=JSON.parse(await fs.readFile(path.join(tmp,'out','senadores','share','index.json'),'utf8')) as Record<string,string>;
+    assert.deepEqual(Object.keys(index),['5899','5917']);
+    for(const id of ['5899','5917']){
+      assert.deepEqual(jpegSize(await fs.readFile(path.join(tmp,'out','senadores','share',`${index[id]}.jpg`))),{width:1200,height:630});
+      assert.deepEqual(jpegSize(await fs.readFile(path.join(tmp,'out','senadores','share',`${index[id]}-square.jpg`))),{width:1080,height:1080});
+    }
+
+    seen.length=0;
+    const b=await run([senator,other,unnamed]);
+    assert.deepEqual(seen,[]);assert.equal(b.reused,4);
+
+    const c=await run([senator,{...other,totalCents:20000},unnamed]);
+    assert.equal(c.rendered,2);assert.equal(c.reused,2);
+    assert.equal((await fs.readdir(path.join(tmp,'cache'))).length,4);
+  }finally{await fs.rm(tmp,{recursive:true,force:true});}
+});
+
+test('buildSite keeps deputy and senator share caches separate and never reads a deputy portrait for a senator',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'share-both-')),portraits=path.join(dir,'portraits'),db=await openDB(true);
+  await fs.mkdir(portraits);
+  const validJpeg=Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x0b,0x08,0x01,0x90,0x01,0x2c,0x01,0x01,0x11,0x00,0xff,0xd9]);
+  await fs.writeFile(path.join(portraits,'1.jpg'),validJpeg);
+  await fs.writeFile(path.join(portraits,'sen-5899.jpg'),validJpeg);
+  try{
+    const rec:Expense={id:'r1-0',personId:1,year:2025,month:1,category:'TEST',supplier:'EMPRESA TESTE LTDA',supplierKey:'k',supplierVerified:false,documentId:'1',documentNumber:'1',date:null,receipt:null,cents:100,documentCents:100,disallowedCents:0,source:{url:'https://dadosabertos.camara.leg.br/api/v2/x',sha256:'s',row:0,fetchedAt:'2025-03-01T00:00:00Z'}};
+    const depBody={metric:'test.metric',scope:{year:2025,months:[1],ids:[1],legislature:57},people:[{id:1,name:'Ana Souza',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/1',profileFetchedAt:'2025-03-01T00:00:00Z',uf:'SP',party:'PL'}],records:[rec],collectedAt:'2025-03-01T00:00:00Z',publishedAt:'2025-03-01T00:00:00Z',pages:[],validation:{stablePasses:2,recordCount:1,totalCents:100,independentTotalCents:'100',duplicatePolicy:'x',limitations:[]}};
+    const dep:Snapshot={...depBody,id:snapshotId(depBody)};
+    await publishDomain(db,'despesas',dep);
+    await recordDomainAudit(db,dep.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
+
+    const senRows:SenatorYearRecord[]=[
+      {
+        senatorId:1,year:2025,name:'Senador Mesmo Id',totalCents:50000,unassignedCents:0,records:1,ceiling:[],
+        byType:{Passagens:50000},byMonth:{'1':{Passagens:50000}},suppliers:{'EMPRESA LTDA':50000},
+        months:[{month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'500',participation:'Titular'}],
+        review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+      },
+      {
+        senatorId:5899,year:2025,name:'Vanderlan Cardoso',totalCents:375000,unassignedCents:0,records:1,ceiling:[],
+        byType:{'Aluguel de imóveis':375000},byMonth:{'1':{'Aluguel de imóveis':375000}},suppliers:{'Fornecedor pessoa física':375000},
+        months:[{month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'}],
+        review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+      },
+    ];
+    const senBody={schema:'clareia.senators-version.v1' as const,metric:'senado.ceaps.v1' as const,scope:{years:[2025],senators:2,records:2},rows:senRows};
+    const senVer:SenatorsVersion={...senBody,id:hash(canonical(senBody)),sources:[{year:2025,parsedSha256:hash('p'),evidenceSha256:hash('e'),checkedAt:'2026-11-26T12:00:00.000Z'}],collectedAt:'2026-11-26T12:00:00.000Z',publishedAt:'2026-11-26T13:00:00.000Z'};
+    await storeSenatorsVersion(db,senVer);
+    await recordDomainAudit(db,senVer.id,'passed',{checkedAt:'2026-11-26T12:00:00.000Z'});
+
+    const jobs:{id:number;source:string|undefined;hasPortrait:boolean}[]=[];
+    const renderer:Renderer={
+      async render(job){
+        jobs.push({id:job.fact.deputyId,source:job.fact.source,hasPortrait:job.portrait!==null});
+        const {width,height}=FORMATS[job.format];
+        return png(width,height);
+      },
+      async close(){},
+    };
+    const dist=path.join(dir,'dist');
+    const plan={defaultYear:2025,years:[{year:2025,publicationId:dep.id,ceiling:null}],senators:{publicationId:senVer.id}};
+    await buildSite(db,dist,portraits,{siteUrl:'https://example.test',shareImages:true,approvedNames:[]},plan,renderer);
+
+    assert.equal(jobs.length,6);
+    assert.deepEqual(jobs.filter(j=>j.source===undefined&&j.id===1).map(j=>j.hasPortrait),[true,true],'deputy 1 uses its portrait');
+    assert.deepEqual(jobs.filter(j=>j.source===SENATOR_SOURCE&&j.id===1).map(j=>j.hasPortrait),[false,false],'senator 1 never reads deputy 1 portrait');
+    assert.deepEqual(jobs.filter(j=>j.source===SENATOR_SOURCE&&j.id===5899).map(j=>j.hasPortrait),[true,true],'senator 5899 uses its senator portrait');
+
+    assert.equal((await fs.readdir(dist+'.share-cache')).length,2,'deputy cache keeps its 2 JPEGs');
+    assert.equal((await fs.readdir(dist+'.share-cache-senadores')).length,4,'senator cache keeps its 4 JPEGs');
+    await checkShareImages(dist);
+
+    jobs.length=0;
+    await buildSite(db,dist,portraits,{siteUrl:'https://example.test',shareImages:true,approvedNames:[]},plan,renderer);
+    assert.deepEqual(jobs,[],'second build reuses both caches');
+  }finally{
+    await db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  }
 });

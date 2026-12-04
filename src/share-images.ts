@@ -2,9 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {hash} from './model.ts';
 import {esc,jpegSize} from './prerender.ts';
-import type {Deputy,Period} from './prerender.ts';
+import type {Deputy,Period,Senator} from './prerender.ts';
 import {ufStandings} from './ceiling-use.ts';
-import {DISCLAIMER,FORMATS,JPEG_QUALITY,SOURCE,monogram,monogramColors,nameSize,shareFactOf,shareHash,shareName,valueSize} from './share-facts.ts';
+import {DISCLAIMER,FORMATS,JPEG_QUALITY,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,valueSize} from './share-facts.ts';
 import type {ShareFact,ShareFormat} from './share-facts.ts';
 
 export type ShareAssets={css:string;logo:string;sha:string};
@@ -79,7 +79,7 @@ export function shareBody(fact:ShareFact,format:ShareFormat,assets:Pick<ShareAss
     +`<div class="body"><div class="who"><h1 class="name ${nameSize(fact.name,format)}">${esc(fact.name)}</h1><p class="context">${esc(fact.context)}</p></div>`
     +`<div class="photo">${picture}</div>`
     +`<div class="fact">${fact.label?`<p class="label">${esc(fact.label)}</p>`:''}<p class="value ${valueSize(fact.value)}">${esc(fact.value)}</p>${fact.ceiling?`<p class="ceil${fact.ceiling.length>100?' long':''}">${esc(fact.ceiling)}</p>`:''}${fact.notes.map(n=>`<p class="notes">${esc(n)}</p>`).join('')}</div></div>`
-    +`<div class="foot"><span>${esc(SOURCE)}</span><b>${esc(DISCLAIMER)}</b></div></div>`;
+    +`<div class="foot"><span>${esc(fact.source??SOURCE)}</span><b>${esc(DISCLAIMER)}</b></div></div>`;
 }
 
 export function shareDocument(fact:ShareFact,format:ShareFormat,assets:ShareAssets,portrait:Portrait):string{
@@ -137,13 +137,12 @@ export async function openRenderer(assets:ShareAssets,concurrency=4):Promise<Ren
 export type ShareResult={names:Map<number,{name:string;alt:string}>;facts:Map<number,ShareFact>;rendered:number;reused:number;ms:number};
 const exists=(file:string)=>fs.access(file).then(()=>true,()=>false);
 
-export async function generateShareImages(o:{outDir:string;publicationId:string;deputies:Deputy[];period:Period;portraitsDir:string;pageDir:string;cacheDir:string;ceilingNote?:string;renderer?:Renderer}):Promise<ShareResult>{
-  const started=Date.now(),assets=await loadShareAssets(o.pageDir),dir=path.join(o.outDir,'data',o.publicationId,'share');
-  await fs.mkdir(dir,{recursive:true});await fs.mkdir(o.cacheDir,{recursive:true});
-  const standings=ufStandings(o.deputies.map(p=>({id:p.id,name:p.name,use:p.use,comparable:p.comparable})));
-  const plan=await Promise.all(o.deputies.map(async p=>{
-    const portrait=await fs.readFile(path.join(o.portraitsDir,`${p.id}.jpg`)).catch(()=>null),fact=shareFactOf(p,o.period,standings.get(p.id)??null,o.ceilingNote),h=shareHash(fact,portrait,assets.sha);
-    return {id:p.id,fact,portrait,hash:h};
+async function renderShareSet(o:{dir:string;items:{id:number;fact:ShareFact}[];portraitsDir:string;pageDir:string;cacheDir:string;renderer?:Renderer}):Promise<ShareResult>{
+  const started=Date.now(),assets=await loadShareAssets(o.pageDir);
+  await fs.mkdir(o.dir,{recursive:true});await fs.mkdir(o.cacheDir,{recursive:true});
+  const plan=await Promise.all(o.items.map(async ({id,fact})=>{
+    const portrait=await fs.readFile(path.join(o.portraitsDir,`${id}.jpg`)).catch(()=>null),h=shareHash(fact,portrait,assets.sha);
+    return {id,fact,portrait,hash:h};
   }));
   const keep=new Set<string>(),todo:{item:typeof plan[number];format:ShareFormat}[]=[];
   for(const item of plan)for(const format of Object.keys(FORMATS) as ShareFormat[]){
@@ -167,12 +166,22 @@ export async function generateShareImages(o:{outDir:string;publicationId:string;
   }
   const names=new Map<number,{name:string;alt:string}>();
   for(const item of plan){
-    for(const format of Object.keys(FORMATS) as ShareFormat[])await fs.copyFile(path.join(o.cacheDir,`${item.hash}${FORMATS[format].suffix}.jpg`),path.join(dir,shareName(item.id,item.hash,format)));
+    for(const format of Object.keys(FORMATS) as ShareFormat[])await fs.copyFile(path.join(o.cacheDir,`${item.hash}${FORMATS[format].suffix}.jpg`),path.join(o.dir,shareName(item.id,item.hash,format)));
     names.set(item.id,{name:`${item.id}-${item.hash.slice(0,12)}`,alt:item.fact.alt});
   }
   for(const f of await fs.readdir(o.cacheDir))if(f.endsWith('.jpg')&&!keep.has(f))await fs.rm(path.join(o.cacheDir,f));
   const served=new Set([...names.values()].flatMap(n=>[`${n.name}.jpg`,`${n.name}-square.jpg`,'index.json']));
-  for(const f of await fs.readdir(dir))if(!served.has(f))await fs.rm(path.join(dir,f));
-  await fs.writeFile(path.join(dir,'index.json'),JSON.stringify(Object.fromEntries([...names].sort((a,b)=>a[0]-b[0]).map(([id,n])=>[id,n.name]))));
+  for(const f of await fs.readdir(o.dir))if(!served.has(f))await fs.rm(path.join(o.dir,f));
+  await fs.writeFile(path.join(o.dir,'index.json'),JSON.stringify(Object.fromEntries([...names].sort((a,b)=>a[0]-b[0]).map(([id,n])=>[id,n.name]))));
   return {names,facts:new Map(plan.map(({id,fact})=>[id,fact])),rendered:todo.length,reused:plan.length*2-todo.length,ms:Date.now()-started};
+}
+
+export async function generateShareImages(o:{outDir:string;publicationId:string;deputies:Deputy[];period:Period;portraitsDir:string;pageDir:string;cacheDir:string;ceilingNote?:string;renderer?:Renderer}):Promise<ShareResult>{
+  const standings=ufStandings(o.deputies.map(p=>({id:p.id,name:p.name,use:p.use,comparable:p.comparable})));
+  return renderShareSet({dir:path.join(o.outDir,'data',o.publicationId,'share'),items:o.deputies.map(p=>({id:p.id,fact:shareFactOf(p,o.period,standings.get(p.id)??null,o.ceilingNote)})),portraitsDir:o.portraitsDir,pageDir:o.pageDir,cacheDir:o.cacheDir,renderer:o.renderer});
+}
+
+export async function generateSenatorShareImages(o:{outDir:string;senators:Senator[];portraitsDir:string;pageDir:string;cacheDir:string;renderer?:Renderer}):Promise<ShareResult>{
+  const items=o.senators.filter((s):s is Senator&{name:string}=>Boolean(s.name&&s.name.replace(/\s+/g,' ').trim())).map(s=>({id:s.senatorId,fact:senatorShareFactOf(s)}));
+  return renderShareSet({dir:path.join(o.outDir,'senadores','share'),items,portraitsDir:o.portraitsDir,pageDir:o.pageDir,cacheDir:o.cacheDir,renderer:o.renderer});
 }

@@ -24,7 +24,7 @@ import {readSenatorRows,writeSenatorsSite} from './senado-publication.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {isJpegBytes} from './senado-profiles.ts';
 import {writePortraitVariants} from './portrait-variants.ts';
-import {generateShareImages} from './share-images.ts';
+import {generateSenatorShareImages,generateShareImages} from './share-images.ts';
 import type {Renderer} from './share-images.ts';
 import {assertVotesMatchVersion,readBallots,readVotes} from './votes-publication.ts';
 import {buildPartyVotes,selectKeyVotes} from './party-votes.ts';
@@ -357,11 +357,15 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     }
     for(const s of prerenderSenators)s.years=(senatorYearsById.get(s.senatorId)??[]).sort((a,b)=>b.year-a.year);
   }
+  const senatorShare=siteOptions.shareImages&&prerenderSenators.length
+    ?await generateSenatorShareImages({outDir,senators:prerenderSenators,portraitsDir:path.join(outDir,'senadores','portraits'),pageDir:PAGE,cacheDir:finalDir+'.share-cache-senadores',renderer:shareRenderer})
+    :null;
+  if(senatorShare)console.error(`Imagens de compartilhamento (senadores): ${senatorShare.rendered} geradas, ${senatorShare.reused} reaproveitadas, ${(senatorShare.ms/1000).toFixed(1)} s`);
   await fs.writeFile(path.join(outDir,'manifest.json'),JSON.stringify({base:`data/${publicationId}`,domains,defaultYear:sitePlan.defaultYear,years:manifestYears,...sitePlan.senators?{senators:true}:{}}));
   // Static pages first: both read the bare index.html, and the prerender overwrites it with the home page.
   await writeStaticPages(outDir,siteOptions);
   await writeImprensaPage(outDir,publicationId,deputies,share?.facts,period,siteOptions);
-  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent);
+  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names);
   const files=await listFiles(outDir),sizes=await Promise.all(files.map(async f=>(await fs.stat(f)).size));
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));

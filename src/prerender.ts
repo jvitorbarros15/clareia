@@ -284,14 +284,14 @@ export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publi
 }
 
 const SENATOR_PHOTO=/^\/senadores\/portraits\/\d+\.jpg$/;
-const senatorParty=(months:Senator['months']):string|null=>{
+export function senatorParty(months:Senator['months']):string|null{
   const parties=[...new Set(months.map(m=>m.party).filter((p):p is string=>Boolean(p)))];
   return parties.length?parties.join(' / '):null;
-};
-const senatorUf=(months:Senator['months']):string|null=>{
+}
+export function senatorUf(months:Senator['months']):string|null{
   const ufs=[...new Set(months.map(m=>m.uf).filter((u):u is string=>Boolean(u)))];
   return ufs.length?ufs.join(' / '):null;
-};
+}
 export function senatorDescription(s:Senator):string{
   const who=['Senador(a)',senatorParty(s.months),senatorUf(s.months)].filter(Boolean).join(' · ');
   const spend=`Despesas da CEAPS em ${s.year}: ${money(s.totalCents)} (${s.records} ${s.records===1?'registro':'registros'}).`;
@@ -307,11 +307,11 @@ function senatorMonthsHtml(year:number,byMonth?:Record<string,Record<string,numb
   const total=list.reduce((n,m)=>n+m.cents,0);
   return `<h2>Despesas por mês (${esc(String(year))})</h2><table><caption>Despesas mensais em ${esc(String(year))}</caption><thead><tr><th scope="col">Mês</th><th scope="col">Valor</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th scope="row">Total</th><td>${esc(money(total))}</td></tr></tfoot></table>`;
 }
-export function renderSenator(shell:string,s:Senator,siteUrl:string,portraitSize:{width:number;height:number}|null=null):string{
+export function renderSenator(shell:string,s:Senator,siteUrl:string,portraitSize:{width:number;height:number}|null=null,share:{url:string;alt:string}|null=null):string{
   if(!s.name||!plain(s.name))throw new Error(`Senador ${s.senatorId} sem nome não recebe página`);
   const name=plain(s.name),description=senatorDescription(s),title=`${name} — Clareia`,url=siteUrl+senatorPath(s.senatorId,name);
   const photoUrl=typeof s.photo==='string'&&SENATOR_PHOTO.test(s.photo)?siteUrl+s.photo:null;
-  const image:Image=photoUrl?{url:photoUrl,...portraitSize??{},alt:`Retrato oficial de ${name}, do Senado Federal`}:icon(siteUrl);
+  const image:Image=share?{url:share.url,width:SHARE_WIDTH,height:SHARE_HEIGHT,alt:share.alt,large:true}:photoUrl?{url:photoUrl,...portraitSize??{},alt:`Retrato oficial de ${name}, do Senado Federal`}:icon(siteUrl);
   const coverage=s.months.map(m=>m.month-1).filter(m=>m>=0&&m<12);
   const cutoff=s.collectedAt&&coverage.length?`<p class="cutoff">${esc(cutoffOf({year:String(s.year),coverage,minMonths:1,collectedAt:s.collectedAt}))}</p>`:'';
   const yearsHtml=s.years?.length?`<h2>Despesas por ano</h2><ul>${[...s.years].sort((a,b)=>b.year-a.year).map(y=>`<li>${esc(String(y.year))}: ${esc(money(y.totalCents))} (${esc(y.records.toLocaleString('pt-BR'))} ${y.records===1?'registro':'registros'})</li>`).join('')}</ul>`:'';
@@ -463,7 +463,7 @@ async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deput
   for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
 }
 
-export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>):Promise<void>{
+export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>,senatorShares:Map<number,{name:string;alt:string}>=new Map()):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   const keyVoteIds=votes.length?new Set(votes.map(v=>v.id)):undefined;
   const groups=[{deputies,period},...extras];
@@ -486,7 +486,8 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
     const portraitBytes=typeof s.photo==='string'&&SENATOR_PHOTO.test(s.photo)?await fs.readFile(path.join(outDir,s.photo.slice(1))).catch(()=>null):null;
     const file=path.join(outDir,`${senatorPath(s.senatorId,plain(s.name)).slice(1)}.html`);
     await fs.mkdir(path.dirname(file),{recursive:true});
-    await fs.writeFile(file,renderSenator(shell,s,options.siteUrl,portraitBytes?jpegSize(portraitBytes):null));
+    const share=senatorShares.get(s.senatorId);
+    await fs.writeFile(file,renderSenator(shell,s,options.siteUrl,portraitBytes?jpegSize(portraitBytes):null,share?{url:`${options.siteUrl}/senadores/share/${share.name}.jpg`,alt:share.alt}:null));
   }
   for(const uf of Object.keys(UFS)){
     await fs.mkdir(path.join(outDir,'estado'),{recursive:true});
