@@ -20,7 +20,7 @@ const CRITERIA:Record<Topic,string>={
 };
 
 async function kev(state:string):Promise<{topic:Topic;confidence:number;probability:number}>{
-  const res=await fetch(`${OLLAMA}/v1/systemone`,{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(60e3),body:JSON.stringify({model:MODEL,state,questions:{topic:{type:'choice',instructions:'Classify this Brazilian news item (title and feed summary) by the topic it is about. News about crimes, investigations or accusations against individuals is always fora-do-escopo.',criteria:CRITERIA}}})});
+  const res=await fetch(`${OLLAMA}/v1/systemone`,{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(60e3),body:JSON.stringify({model:MODEL,keep_alive:'2m',state,questions:{topic:{type:'choice',instructions:'Classify this Brazilian news item (title and feed summary) by the topic it is about. News about crimes, investigations or accusations against individuals is always fora-do-escopo.',criteria:CRITERIA}}})});
   if(!res.ok)throw new Error(`Ollama respondeu ${res.status}: ${(await res.text()).slice(0,200)}`);
   const body=await res.json() as {answers?:Record<string,Answer>}&Record<string,unknown>;
   type Answer={choice?:string;confidence?:number;probabilities?:Record<string,number>};
