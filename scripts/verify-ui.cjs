@@ -3970,6 +3970,168 @@ check('attendance: a year without presenca.json has no Presença section and no 
   await page.close();
 });
 
+check('acompanhar: empty state suggests by name for the selected UF (not top spender), and return visit shows novo badge and brief stats', async () => {
+  const page = await at(1440);
+  try {
+    const info = await page.evaluate(async () => {
+      const C = window.Clareia, D = window.ClareiaData;
+      const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
+      const latest = D.years.length ? Math.max(...D.years.map(y => Number(y.year))) : Number(D.year);
+      const summary = await (await fetch(`${D.yearBase(latest)}/summary.json`)).json();
+      const entryOf = new Map(summary.people.map(p => [String(p.id), p]));
+      const top = C.byTotal().find(p => { const e = entryOf.get(String(p.officialId)); return e && !e.noExercise && e.categories?.length; });
+      const entry = entryOf.get(String(top.officialId));
+      const active = C.all().filter(p => !p.noExercise);
+      const otherUf = [...new Set(active.map(p => p.uf).filter(uf => uf && uf !== top.uf))].sort()[0] || null;
+      const brExpected = [...active].sort(byName).slice(0, 3).map(p => p.id);
+      const ufExpected = otherUf ? active.filter(p => p.uf === otherUf).sort(byName).slice(0, 3).map(p => p.id) : [];
+      const noExerciseId = C.all().find(p => p.noExercise && entryOf.get(String(p.officialId))?.noExercise)?.id ?? null;
+      const topCat = [...entry.categories].sort((a, b) => b.cents - a.cents || C.label(a.category).localeCompare(C.label(b.category), 'pt-BR'))[0];
+      return {
+        latest, topId: top.id, topName: top.name, topMoney: C.money(entry.cents), topCatLabel: C.label(topCat.category),
+        topComparable: entry.comparable === true && summary.people.some(p => p.comparable === true), otherUf, brExpected, ufExpected, noExerciseId,
+        otherId: C.byTotal().find(p => p.id !== top.id).id,
+      };
+    });
+    needCase(Boolean(info.otherUf && info.ufExpected.length), 'the published data has a UF distinct from the top spender');
+    const emptyCopy = await text(page.locator('#saved-list .saved-empty'));
+    assert.ok(emptyCopy.includes('do Brasil'), `initial empty state mentions Brasil: ${emptyCopy}`);
+    assert.doesNotMatch(emptyCopy, /ranking|mais gastou|mais buscados/i, 'empty state copy avoids ranking terms');
+    assert.ok((await text(page.locator('#acompanhar .saved-panel'))).includes('Sem cadastro. Nenhum e-mail ou alerta externo é enviado.'));
+    const brIds = await page.locator('#saved-list .saved-empty [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow));
+    assert.deepEqual(brIds, info.brExpected, 'initial suggestions are first 3 by name');
+
+    await page.locator(`[data-p-uf="${info.otherUf}"]`).click();
+    await page.locator('[data-p=apply-state]').click();
+    const ufCopy = await text(page.locator('#saved-list .saved-empty'));
+    assert.ok(ufCopy.includes(info.otherUf), `filtered empty state mentions ${info.otherUf}: ${ufCopy}`);
+    assert.doesNotMatch(ufCopy, /ranking|mais gastou|mais buscados/i, 'filtered empty state copy avoids ranking terms');
+    const ufIds = await page.locator('#saved-list .saved-empty [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow));
+    assert.deepEqual(ufIds, info.ufExpected, `suggestions follow ${info.otherUf} sorted by name`);
+    assert.ok(!ufIds.includes(info.topId), 'empty state does not offer the top spender when another UF is selected');
+
+    await page.locator('#scope-chip [data-action=reset]').click();
+    await page.locator('#compare-a').selectOption(info.topId);
+    await page.locator('#compare-b').selectOption(info.otherId);
+    await page.locator(`#comparacao [data-p-follow="${info.topId}"]`).click();
+    assert.equal(await page.locator('#acompanhar .follow-new').count(), 0, 'newly followed deputy has no novo badge');
+    assert.equal(await page.locator('#acompanhar .follow-news').count(), 0, 'no news list right after following');
+    await page.waitForFunction(({ id, latest }) => {
+      const entry = JSON.parse(localStorage.getItem('clareia-last-visit'))?.people?.[id];
+      return entry && entry.year === latest && Array.isArray(entry.months);
+    }, { id: info.topId, latest: info.latest });
+
+    await page.locator('#acompanhar [data-p=brief]').click();
+    await page.waitForSelector('#detail[open] .brief-person');
+    const briefText = await text(page.locator('#detail .brief-person'));
+    assert.ok(briefText.includes(clean(info.topMoney)), `brief shows exact current-year total: ${briefText}`);
+    assert.ok(briefText.includes(`Total em ${info.latest}`), `brief heading names the latest year: ${briefText}`);
+    if (info.topComparable) assert.match(briefText, /(?:acima|abaixo) da média|Na média/, `brief compares with average: ${briefText}`);
+    if (info.topCatLabel) assert.ok(briefText.includes(info.topCatLabel), `brief shows top category ${info.topCatLabel}: ${briefText}`);
+    assert.ok(await page.locator('#detail .brief-person [data-p-event]').count() >= 1, 'brief keeps event buttons');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#detail').open);
+
+    await page.evaluate(id => {
+      const visit = JSON.parse(localStorage.getItem('clareia-last-visit'));
+      visit.people[id].months = [];
+      localStorage.setItem('clareia-last-visit', JSON.stringify(visit));
+    }, info.topId);
+    await page.reload();
+    await page.waitForSelector('#saved-list .follow-new');
+    assert.equal(await page.locator('#saved-list .follow-new').count(), 1, 'return visit shows novo badge');
+    assert.match(await page.locator('#saved-list .follow-new').textContent(), /novo/i);
+    const newsText = await text(page.locator('#acompanhar .follow-news'));
+    assert.ok(newsText.includes('Novidades desde sua última visita'), `news list heading: ${newsText}`);
+    assert.ok(newsText.includes(info.topName) && newsText.includes('novo mês publicado'), `news list names deputy and change: ${newsText}`);
+    await page.waitForFunction(id => {
+      const entry = JSON.parse(localStorage.getItem('clareia-last-visit'))?.people?.[id];
+      return Array.isArray(entry?.months) && entry.months.length > 0;
+    }, info.topId);
+
+    await page.reload();
+    await page.waitForSelector('.full-portal');
+    await page.waitForLoadState('networkidle');
+    assert.equal(await page.locator('#acompanhar .follow-new').count(), 0, 'no novo badge on next visit without changes');
+    assert.equal(await page.locator('#acompanhar .follow-news').count(), 0, 'no news list when nothing changed');
+
+    await page.locator(`#saved-list [data-p-follow="${info.topId}"]`).click();
+    const afterUnfollow = await page.evaluate(() => JSON.parse(localStorage.getItem('clareia-last-visit')));
+    assert.equal(Object.hasOwn(afterUnfollow.people, info.topId), false, 'unfollow removes person from snapshot');
+
+    if (info.noExerciseId) {
+      await page.evaluate(id => {
+        localStorage.setItem('clareia-favorites', JSON.stringify([id]));
+      }, info.noExerciseId);
+      await page.reload();
+      await page.waitForSelector('.full-portal');
+      await page.locator('#acompanhar [data-p=brief]').click();
+      await page.waitForSelector('#detail[open] .brief-person');
+      const noExText = await text(page.locator('#detail .brief-person'));
+      assert.match(noExText, /sem dados/i, `noExercise deputy shows sem dados: ${noExText}`);
+      assert.doesNotMatch(noExText, /R\$|%/, `noExercise deputy shows no money or percentage: ${noExText}`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('#detail').open);
+    }
+
+    await page.locator('.footer [data-p=reset-saved]').click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('clareia-last-visit')), null, 'footer reset removes clareia-last-visit');
+    assert.deepEqual(page.errors, []);
+  } finally { await page.close(); }
+});
+
+check('acompanhar: timeline shows the full history of one person', async () => {
+  const page = await at(1440);
+  try {
+    const info = await page.evaluate(async () => {
+      const C = window.Clareia, D = window.ClareiaData;
+      const years = D.years.map(y => Number(y.year)).sort((a, b) => a - b);
+      if (years.length < 2) return { years };
+      const json = async url => (await fetch(url)).json();
+      const files = await Promise.all(years.map(async y => ({ year: y, index: await json(`${D.yearBase(y)}/index.json`), summary: await json(`${D.yearBase(y)}/summary.json`) })));
+      const first = files[0], withData = new Set(first.index.scope.ids.filter(i => !(first.index.withoutData ?? []).includes(i)).map(String));
+      const candidates = C.byTotal().filter(p => !p.noExercise && withData.has(String(p.officialId)));
+      const hasHeld = p => files.some(f => f.index.scope.ids.map(String).includes(String(p.officialId)) && (f.summary.people.find(q => String(q.id) === String(p.officialId))?.heldMonths ?? []).length);
+      const person = candidates.find(hasHeld) ?? candidates.find(p => p.id !== C.byTotal()[0].id) ?? candidates[0];
+      return { years, id: person?.id, official: person && String(person.officialId), held: Boolean(person && hasHeld(person)) };
+    });
+    needCase(info.years.length >= 2 && info.id, 'at least 2 published years and a person with data in the earliest one');
+    const urls = [];
+    page.on('request', request => urls.push(request.url()));
+    await page.locator('#timeline-person').selectOption(info.id);
+    await page.waitForSelector('#timeline-list .timeline-year');
+    for (let i = 0; i < 100 && await page.locator('[data-p=timeline-more]').count(); i++) await page.locator('[data-p=timeline-more]').click();
+    const heads = (await page.locator('#timeline-list .timeline-year').allTextContents()).map(Number);
+    assert.deepEqual(heads, [...heads].sort((a, b) => b - a), 'year headings are newest first');
+    assert.ok(heads.includes(info.years[0]), `earliest published year ${info.years[0]} is listed: ${heads}`);
+    assert.ok(Math.max(...heads) <= info.years.at(-1), 'no year after the latest published');
+    const scoped = urls.filter(url => /\/deputados\/\d+\/despesas\.json|\/atividade\/\d+\.json/.test(url));
+    assert.ok(scoped.length > 0, 'the timeline fetched person files');
+    for (const url of scoped) assert.ok(new RegExp(`/(?:deputados|atividade)/${info.official}(?:/|\\.json)`).test(url), `only the selected person is fetched: ${url}`);
+
+    const types = async () => new Set(await page.locator('#timeline-list .timeline-item').evaluateAll(els => els.map(el => el.dataset.type)));
+    const before = await types();
+    for (const type of ['votos', 'projetos', 'presenca']) await page.locator(`[data-p=timeline-type][data-type=${type}]`).click();
+    assert.deepEqual([...await types()], ['gastos'], 'the Gastos filter hides the other types');
+    for (const type of ['votos', 'projetos', 'presenca']) await page.locator(`[data-p=timeline-type][data-type=${type}]`).click();
+    for (let i = 0; i < 100 && await page.locator('[data-p=timeline-more]').count(); i++) await page.locator('[data-p=timeline-more]').click();
+    assert.deepEqual([...await types()].sort(), [...before].sort(), 'toggling back restores the other types');
+    assert.deepEqual(page.errors, []);
+
+    const votes = page.locator('#timeline-list .timeline-item[data-type=votos]');
+    needCase(await votes.count() > 0, 'the selected person has votes in the timeline');
+    const voteText = await text(votes.first());
+    assert.match(voteText, /Voto:/);
+    assert.match(voteText, /Aprovado|Rejeitado|resultado não publicado/);
+
+    needCase(info.held, 'the data has a held month for a person with records');
+    const held = page.locator('#timeline-list .timeline-item[data-type=gastos]', { hasText: 'em revisão' });
+    assert.ok(await held.count() > 0, 'a held month reads em revisão');
+    assert.doesNotMatch(await text(held.first()), /R\$/, 'a held month shows no amount');
+    assert.deepEqual(page.errors, []);
+  } finally { await page.close(); }
+});
+
 (async () => {
   browser = await chromium.launch({ headless: true });
   let failed = 0, ran = 0, skipped = 0;

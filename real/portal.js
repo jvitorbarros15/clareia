@@ -1,5 +1,48 @@
 (() => {
   'use strict';
+  const SNAPSHOT_CHANGES = {
+    months: 'novo mês publicado',
+    votes: 'novo voto',
+    bills: 'novo projeto',
+    attendance: 'presença atualizada',
+  };
+  function diffSnapshot(old, now) {
+    if (!old || typeof old !== 'object' || !now || typeof now !== 'object') return [];
+    if (old.year !== now.year) return [];
+    const changes = [];
+    const monthsChanged = Array.isArray(old.months) && Array.isArray(now.months)
+      ? now.months.some(m => !old.months.includes(m))
+      : (() => {
+        const a = Array.isArray(old.months) ? old.months.length : typeof old.months === 'number' ? old.months : null;
+        const b = Array.isArray(now.months) ? now.months.length : typeof now.months === 'number' ? now.months : null;
+        return a !== null && b !== null && b > a;
+      })();
+    if (monthsChanged) changes.push('months');
+    if (typeof now.votes === 'number' && (old.votes === null ? now.votes > 0 : typeof old.votes === 'number' && now.votes > old.votes)) {
+      changes.push('votes');
+    }
+    if (typeof now.bills === 'number' && (old.bills === null ? now.bills > 0 : typeof old.bills === 'number' && now.bills > old.bills)) {
+      changes.push('bills');
+    }
+    if (typeof now.attendance === 'string' && now.attendance.length > 0 && old.attendance !== now.attendance) {
+      changes.push('attendance');
+    }
+    return changes;
+  }
+  function newSince(old, now) {
+    const none = { months: [], votes: 0, bills: 0, attendance: false };
+    if (!old || typeof old !== 'object' || !now || typeof now !== 'object' || old.year !== now.year) return none;
+    const oldMonths = Array.isArray(old.months) ? old.months : [];
+    const gain = (a, b) => typeof b !== 'number' ? 0 : Math.max(0, b - (typeof a === 'number' ? a : 0));
+    return {
+      months: Array.isArray(now.months) ? now.months.filter(m => !oldMonths.includes(m)) : [],
+      votes: gain(old.votes, now.votes),
+      bills: gain(old.bills, now.bills),
+      attendance: typeof now.attendance === 'string' && now.attendance.length > 0 && old.attendance !== now.attendance,
+    };
+  }
+  globalThis.ClareiaFollow = { diffSnapshot, newSince, SNAPSHOT_CHANGES };
+  if (typeof window === 'undefined' || !window.Clareia) return;
   const C = window.Clareia;
   const { compact, money, number, escape: esc, icon } = C;
   const $ = s => document.querySelector(s);
@@ -14,9 +57,63 @@
   const PALETTE = ['#1d7a6e','#c2731a','#3b5bdb','#8a4f7d','#5d6470','#7a9a2e','#b5443c','#2f8fb0','#a8741a','#6a4fb3','#9a9a9a','#d4a72c'];
   const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
   const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { C.toast('O navegador não permitiu salvar. A seleção continua disponível nesta visita.'); } };
-  const ROSTER_STEP=12,MAP_STEP=10;
+  const VISIT_KEY = 'clareia-last-visit';
+  let storedVisit = null, visitSaved = false;
+  const visitNews = new Map(), visitDelta = new Map();
+  const D = window.ClareiaData;
+  const publishedYears = D.years ?? [];
+  const latestYear = publishedYears.length ? Math.max(...publishedYears.map(y => Number(y.year))) : Number(D.year);
+  const getJson = url => fetch(url).then(r => { if (!r.ok) throw new Error(); return r.json(); });
+  let latestPromise = null;
+  const latestYearData = () => latestPromise ??= Promise.all([getJson(`${D.yearBase(latestYear)}/index.json`), getJson(`${D.yearBase(latestYear)}/summary.json`)])
+    .then(([index, summary]) => ({ year: latestYear, index, summary, byId: new Map(summary.people.map(p => [String(p.id), p])) }))
+    .catch(error => { latestPromise = null; throw error; });
+  function snapshotFrom(entry, index, year) {
+    const votes = entry.votes ? Object.values(entry.votes).reduce((n, v) => n + v, 0) : null;
+    const bills = entry.bills ? entry.bills.proposed + entry.bills.coauthored : null;
+    return { year, months: [...index.scope.months], votes, bills, attendance: index.attendance ?? null };
+  }
+  async function saveVisit() {
+    let latest;
+    try { latest = await latestYearData(); } catch { return; }
+    if (!state.favorites.size && !read(VISIT_KEY, null)) return;
+    const people = {};
+    for (const id of state.favorites) {
+      const p = C.person(id), entry = p && latest.byId.get(String(p.officialId));
+      if (entry) people[id] = snapshotFrom(entry, latest.index, latest.year);
+    }
+    save(VISIT_KEY, { at: new Date().toISOString(), people });
+  }
+  function forgetVisit(id) {
+    const stored = read(VISIT_KEY, null);
+    if (stored?.people && Object.hasOwn(stored.people, id)) { delete stored.people[id]; save(VISIT_KEY, stored); }
+  }
+  async function initVisitNews() {
+    storedVisit = read(VISIT_KEY, null);
+    visitNews.clear();
+    visitDelta.clear();
+    const people = storedVisit && typeof storedVisit === 'object' && storedVisit.people && typeof storedVisit.people === 'object' ? storedVisit.people : null;
+    if (!people) return true;
+    let latest;
+    try { latest = await latestYearData(); } catch { return false; }
+    for (const id of state.favorites) {
+      const p = C.person(id), entry = p && latest.byId.get(String(p.officialId));
+      if (!entry) continue;
+      const now = snapshotFrom(entry, latest.index, latest.year), old = people[id] ?? null;
+      const changes = diffSnapshot(old, now);
+      if (changes.length) visitNews.set(id, changes);
+      if (old) visitDelta.set(id, newSince(old, now));
+    }
+    return true;
+  }
+  function recordVisit() {
+    if (visitSaved || C.state.house === 'senado') return;
+    visitSaved = true;
+    if (state.favorites.size || storedVisit) saveVisit();
+  }
+  const ROSTER_STEP=12,MAP_STEP=10,TIMELINE_STEP=30;
   const state = {
-    highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
+    highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, timelineTypes: new Set(['gastos','votos','projetos','presenca']), timelineLimit: TIMELINE_STEP, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
     favorites: new Set((Array.isArray(read('clareia-favorites', [])) ? read('clareia-favorites', []) : []).filter(id => C.person(id))),
     motion: !reduced.matches,
     compareMode: 'percent'
@@ -361,12 +458,115 @@
     ...(window.ClareiaData.billsApproved&&window.ClareiaData.votesApproved?[]:[{date:'PRÓXIMA ETAPA',title:'Projetos e votações',text:'Ainda não coletados. Entram quando forem conferidos com a fonte oficial.',action:'profile',value:id}])
   ]; }
 
-  function timeline() {return events(state.timeline).map((e,i)=>`<button class="timeline-event p-reveal" data-p-event="${e.action}" data-value="${e.value}"><span class="timeline-dot"></span><time>${e.date}</time><div><h3>${e.title}</h3><p>${e.text}</p></div>${ext()}</button>`).join('');}
+  const timelineYears = () => { const list = publishedYears.map(y => Number(y.year)).filter(y => y <= latestYear).sort((a, b) => a - b); return list.length ? list : [latestYear]; };
+  const timelinePromises = new Map(), timelineData = new Map();
+  const dayText = value => value ? value.slice(8, 10) + '/' + value.slice(5, 7) + '/' + value.slice(0, 4) : '';
+  async function buildTimeline(id) {
+    const official = C.person(id).officialId, years = timelineYears(), items = [], failed = new Set();
+    const same = list => (list ?? []).map(String).includes(String(official));
+    await Promise.all(years.map(async year => {
+      const base = D.yearBase(year);
+      let index, summary;
+      try { [index, summary] = await Promise.all([getJson(`${base}/index.json`), getJson(`${base}/summary.json`)]); } catch { failed.add(year); return; }
+      const own = summary.people.find(q => String(q.id) === String(official)), held = own?.heldMonths ?? [];
+      const jobs = [];
+      if (same(index.scope.ids)) for (const month of index.scope.months) if (held.includes(month)) items.push({ type: 'gastos', sort: `${year}-${String(month).padStart(2, '0')}-99`, year, month, title: FULL_MONTHS[month - 1], lines: ['Gastos: em revisão'] });
+      if (same(index.scope.ids) && !same(index.withoutData)) jobs.push(getJson(`${base}/deputados/${official}/despesas.json`).then(records => {
+        for (const month of index.scope.months) {
+          const key = `${year}-${String(month).padStart(2, '0')}-99`;
+          if (held.includes(month)) continue;
+          const mine = records.filter(r => r.month === month);
+          if (!mine.length) continue;
+          const top = topCategoryOf(mine.map(r => ({ category: r.category, amount: r.cents })));
+          items.push({ type: 'gastos', sort: key, year, month, title: FULL_MONTHS[month - 1], lines: [`Gastos: ${money(mine.reduce((n, r) => n + r.cents, 0))}`, `Maior categoria: ${lab(top.cat)}`] });
+        }
+      }));
+      if (index.attendance) jobs.push(getJson(`${base}/presenca.json`).then(data => {
+        const row = data.people?.[official];
+        if (!row) return;
+        const t = row.totals, days = n => `${number(n)} ${n === 1 ? 'dia' : 'dias'}`;
+        const text = row.held ? 'em revisão' : row.noData ? 'sem dado da Câmara' : `${days(t[3][0])} presente, ${number(t[4][0])} ${t[4][0] === 1 ? 'ausência justificada' : 'ausências justificadas'}, ${number(t[5][0])} ${t[5][0] === 1 ? 'ausência não justificada' : 'ausências não justificadas'}, de ${days(t[2][0])} com sessão`;
+        items.push({ type: 'presenca', sort: `${year}-00-01`, year, title: 'Presença no plenário', lines: [text, 'A Câmara publica a presença só por ano.'] });
+      }));
+      for (const result of await Promise.allSettled(jobs)) if (result.status === 'rejected') failed.add(year);
+    }));
+    let activityFailed = false;
+    if (D.billsApproved || D.votesApproved) {
+      try {
+        const [data, votesIndex] = await Promise.all([activityData(official), D.votesApproved ? C.loadVotesIndex().catch(() => null) : null]);
+        const results = new Map((votesIndex?.votes ?? []).map(v => [v.id, v])), first = years[0];
+        const inRange = year => Number(year) >= first && Number(year) <= latestYear;
+        if (D.votesApproved) [...(data.votes ?? [])].filter(v => inRange(String(v.date).slice(0, 4))).sort((a, b) => b.date.localeCompare(a.date)).forEach((v, rank) => {
+          const found = results.get(v.id), approved = found?.approved === '1' || found?.approved === 1 || found?.approved === true;
+          items.push({ type: 'votos', sort: v.date.slice(0, 10), year: Number(v.date.slice(0, 4)), rank, title: `${dayText(v.date)} · ${v.matters?.length ? v.matters.join(', ') : v.description}`, lines: [`Voto: ${v.category}`, found ? `${approved ? 'Aprovado' : 'Rejeitado'} ${Number(found.declared?.yes ?? 0)} a ${Number(found.declared?.no ?? 0)}` : 'resultado não publicado'] });
+        });
+        if (D.billsApproved) [...(data.bills ?? [])].filter(b => inRange(b.year)).sort((a, b) => b.year - a.year).forEach((b, rank) => {
+          items.push({ type: 'projetos', sort: `${b.year}-00-00`, year: Number(b.year), rank, title: `${b.type} ${b.number}/${b.year}`, lines: [b.summary, ...(b.situationAt ? [`situação em ${dayText(b.situationAt)}`] : [])] });
+        });
+      } catch { activityFailed = true; }
+    }
+    items.forEach((item, seq) => { item.seq = seq; });
+    items.sort((a, b) => a.sort < b.sort ? 1 : a.sort > b.sort ? -1 : a.seq - b.seq);
+    return { items, failed: [...failed].sort(), activityFailed };
+  }
+  const loadTimeline = id => {
+    if (!timelinePromises.has(id)) timelinePromises.set(id, buildTimeline(id).then(data => { timelineData.set(id, data); return data; }));
+    return timelinePromises.get(id);
+  };
+  function timeline() {
+    const data = timelineData.get(state.timeline);
+    if (!data) return '<p class="p-small" role="status">Carregando…</p>';
+    const delta = state.favorites.has(state.timeline) ? visitDelta.get(state.timeline) : null;
+    const isNew = item => Boolean(delta) && (item.type === 'gastos' ? item.year === latestYear && delta.months.includes(item.month) : item.type === 'votos' ? item.rank < delta.votes : item.type === 'projetos' ? item.rank < delta.bills : item.year === latestYear && delta.attendance);
+    const rows = data.items.filter(item => state.timelineTypes.has(item.type)), shown = rows.slice(0, state.timelineLimit);
+    let html = '', year = null;
+    for (const item of shown) {
+      if (item.year !== year) { year = item.year; html += `<h4 class="timeline-year">${esc(year)}</h4>`; }
+      html += `<div class="timeline-item" data-type="${item.type}"><b>${esc(item.title)}${isNew(item) ? ' <span class="follow-new">novo</span>' : ''}</b>${item.lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>`;
+    }
+    const notes = [...data.failed.map(y => `Ano ${y}: indisponível.`), ...(data.activityFailed ? ['Votações e projetos: indisponível.'] : [])];
+    return `${html || '<p class="p-small">Nenhum item publicado para este filtro.</p>'}${rows.length > shown.length ? `<button type="button" class="outline-button timeline-more" data-p="timeline-more">Mostrar mais ${Math.min(TIMELINE_STEP, rows.length - shown.length)}</button>` : ''}${notes.map(n => `<p class="p-small">${esc(n)}</p>`).join('')}`;
+  }
+  function renderTimeline() { const box = $('#timeline-list'); if (box) box.innerHTML = timeline(); }
+  let timelineRun = 0;
+  async function hydrateTimeline() {
+    const run = ++timelineRun;
+    if (!timelineData.has(state.timeline)) await loadTimeline(state.timeline);
+    if (run === timelineRun) renderTimeline();
+  }
+  function watchTimeline() {
+    const box = $('#timeline-list');
+    if (!box || timelineData.has(state.timeline)) return;
+    if (!('IntersectionObserver' in window) || location.hash === '#acompanhar') { hydrateTimeline(); return; }
+    const watch = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { watch.disconnect(); hydrateTimeline(); } }, { rootMargin: '400px 0px' });
+    watch.observe(box);
+  }
+  function followNewsList() {
+    const items = [...state.favorites].map(id => [C.person(id), visitNews.get(id)]).filter(([p, changes]) => p && changes?.length);
+    if (!items.length) return '';
+    return `<div class="follow-news" aria-live="polite"><h4>Novidades desde sua última visita</h4><ul>${items.map(([p, changes]) => `<li><strong>${esc(p.name)}</strong>: ${changes.map(c => SNAPSHOT_CHANGES[c]).join(', ')}</li>`).join('')}</ul></div>`;
+  }
+  function followSuggestions() {
+    const uf = C.state.uf;
+    return C.all().filter(p => !p.noExercise && (uf === 'Brasil' || p.uf === uf)).sort(byName).slice(0, 3);
+  }
   function savedList() {
-    return state.favorites.size?`<div class="saved-people">${[...state.favorites].map(id=>{const p=C.person(id);return `<div>${C.avatar(p)}<button data-action="profile" data-id="${id}"><b>${esc(p.name)}</b><small>${esc([p.uf,p.ufNote].filter(Boolean).join(" · "))} · abrir perfil</small></button>${followButton(id)}</div>`;}).join('')}</div>`:`<div class="saved-empty"><span class="saved-orbit" aria-hidden="true">+</span><h3>Comece por uma pessoa.</h3><p>Salve um perfil e volte para explorar sua atividade.</p><button class="p-primary" data-p-follow="${C.byTotal()[0].id}">Acompanhar ${esc(C.byTotal()[0].name)} +</button></div>`;
+    if (state.favorites.size) {
+      return `<div class="saved-people">${[...state.favorites].map(id => {
+        const p = C.person(id);
+        const hasNews = Boolean(visitNews.get(id)?.length);
+        return `<div>${C.avatar(p)}<button data-action="profile" data-id="${id}"><b>${esc(p.name)}${hasNews ? ' <span class="follow-new">novo</span>' : ''}</b><small>${esc([p.uf, p.ufNote].filter(Boolean).join(' · '))} · abrir perfil</small></button>${followButton(id)}</div>`;
+      }).join('')}</div>`;
+    }
+    const uf = C.state.uf;
+    const where = uf === 'Brasil' ? 'do Brasil' : `de ${esc(uf)} (${esc(UF[uf]?.[0] ?? uf)})`;
+    const suggestions = followSuggestions();
+    return `<div class="saved-empty"><span class="saved-orbit" aria-hidden="true">+</span><h3>Comece por uma pessoa.</h3><p>Salve um perfil e volte para explorar sua atividade.${suggestions.length ? ` Sugestões de deputados ${where}:` : ''}</p>${suggestions.length ? `<div class="saved-suggestions">${suggestions.map(p => `<button type="button" class="outline-button" data-p-follow="${esc(p.id)}">Acompanhar ${esc(p.name)} +</button>`).join('')}</div>` : ''}</div>`;
   }
   function following() {
-    return `${intro('08','A política continua','Acompanhe o que muda.','Construa sua própria lista de acompanhamento. Os favoritos ficam salvos apenas neste navegador.')}<div class="following-grid"><div class="timeline-panel"><div class="timeline-heading"><h3>Linha do tempo do mandato</h3><label class="sr-only" for="timeline-person">Pessoa da linha do tempo</label><select id="timeline-person">${peopleOptions(state.timeline,false)}</select>${personFilter('timeline-person')}</div><div class="timeline">${timeline()}</div><p class="p-small">Linha do tempo desta versão publicada.</p></div><aside class="saved-panel"><div class="saved-heading"><h3>Meu acompanhamento</h3><span>${state.favorites.size}</span></div><div id="saved-list">${savedList()}</div><button class="outline-button weekly-button" data-p="brief" ${!state.favorites.size?'disabled':''}>Abrir resumo dos acompanhados ${icon('arrow')}</button><p class="p-small">Sem cadastro. Nenhum e-mail ou alerta externo é enviado.</p></aside></div>`;
+    queueMicrotask(watchTimeline);
+    const span = timelineYears(), filters = [['gastos', 'Gastos'], ['votos', 'Votações'], ['projetos', 'Projetos'], ['presenca', 'Presença']];
+    return `${intro('08','A política continua','Acompanhe o que muda.','Construa sua própria lista de acompanhamento. Os favoritos ficam salvos apenas neste navegador.')}<div class="following-grid"><div class="timeline-panel"><div class="timeline-heading"><h3>Linha do tempo do mandato</h3><label class="sr-only" for="timeline-person">Pessoa da linha do tempo</label><select id="timeline-person">${peopleOptions(state.timeline,false)}</select>${personFilter('timeline-person')}</div><div class="timeline-filter" role="group" aria-label="Tipo de item">${filters.map(([type, text]) => `<button type="button" data-p="timeline-type" data-type="${type}" aria-pressed="${state.timelineTypes.has(type)}">${text}</button>`).join('')}</div><div class="timeline" id="timeline-list" aria-live="polite">${timeline()}</div><p class="p-small">Histórico publicado de ${span[0]} a ${span.at(-1)}, do mais recente ao mais antigo.</p></div><aside class="saved-panel"><div class="saved-heading"><h3>Meu acompanhamento</h3><span>${state.favorites.size}</span></div>${followNewsList()}<div id="saved-list">${savedList()}</div><button class="outline-button weekly-button" data-p="brief" ${!state.favorites.size?'disabled':''}>Abrir resumo dos acompanhados ${icon('arrow')}</button><p class="p-small">Sem cadastro. Nenhum e-mail ou alerta externo é enviado.</p></aside></div>`;
   }
   function closing() {
     return `<div class="closing-top">${label('09','A sua próxima pergunta')}<h2>Curiosidade é <br>um bom começo.</h2><p>Você não precisa conhecer o vocabulário do Congresso. <br>Comece com uma pergunta. Termine nos registros.</p><div class="closing-questions">${['Quem mais gastou por mês?',`Compare ${C.byTotal()[0].name.split(' ')[0]} e ${C.byTotal()[1].name.split(' ')[0]}`,'Quem gastou menos?'].map(q=>`<button data-question="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div></div><div class="trust-row"><div><span>01</span><h3>Fonte à vista</h3><p>Cada número tem um caminho até os registros.</p></div><div><span>02</span><h3>Contexto primeiro</h3><p>Período, cobertura e definição acompanham a comparação.</p></div><div><span>03</span><h3>Limites explícitos</h3><p>Ausência de dados nunca vira zero ou uma resposta inventada.</p></div></div><button class="p-link" data-action="methodology">Conheça a metodologia ${ext()}</button>`;
@@ -476,6 +676,7 @@
     main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="#presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
     C.scopeChip();
     main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
+    if(state.favorites.size||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
     hydrateKeyVote();
     fillFooter();
     document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta na busca':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
@@ -603,7 +804,55 @@
     const ppl=scopePeople();
     C.showDialog('Como chegamos nisso?',`<p class="records-note">${scopeText()} · contagem dos deputados desta versão</p><table class="data-table"><thead><tr><th>Deputado(a)</th><th>ID Câmara</th></tr></thead><tbody>${ppl.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.officialId)}</td></tr>`).join('')}</tbody><tfoot><tr><th>Total</th><td>${ppl.length}</td></tr></tfoot></table><p class="fixture-note">Não há avaliação de qualidade do mandato.</p>`);
   }
-  function brief() {C.showDialog('Seu resumo de acompanhamento',`<p class="records-note">Seleção local · ${C.span()}. Nenhuma notificação foi enviada.</p>${[...state.favorites].map(id=>`<section class="brief-person"><h3>${esc(C.person(id).name)}</h3>${events(id).slice(0,2).map(e=>`<button data-p-event="${e.action}" data-value="${e.value}"><small>${e.date}</small><b>${e.title}</b><span>${e.text} ↗︎</span></button>`).join('')}</section>`).join('')||'<p>Acompanhe uma pessoa para montar seu resumo.</p>'}`);}
+  function topCategoryOf(cells) {
+    const byCat = new Map();
+    for (const r of cells) byCat.set(r.category, (byCat.get(r.category) || 0) + r.amount);
+    let best = null;
+    for (const [cat, amount] of byCat) {
+      if (!best || amount > best.amount || (amount === best.amount && lab(cat).localeCompare(lab(best.cat), 'pt-BR') < 0)) {
+        best = { cat, amount };
+      }
+    }
+    return best;
+  }
+  function brief() {
+    const ids = [...state.favorites];
+    C.showDialog('Seu resumo de acompanhamento', `<p class="records-note">Seleção local. Nenhuma notificação foi enviada.</p><div id="brief-body">${ids.length ? '<p class="records-note" role="status">Carregando…</p>' : '<p>Acompanhe uma pessoa para montar seu resumo.</p>'}</div>`);
+    if (!ids.length) return;
+    latestYearData().then(latest => {
+      const box = $('#brief-body');
+      if (box?.isConnected) box.innerHTML = briefBody(ids, latest);
+    }, () => {
+      const box = $('#brief-body');
+      if (box?.isConnected) box.innerHTML = '<p class="records-note" role="alert">Resumo indisponível no momento. Nenhum número foi estimado.</p>';
+    });
+  }
+  function briefBody(ids, { year, index, summary, byId }) {
+    const comparablePeople = summary.people.filter(q => q.comparable === true);
+    const mean = comparablePeople.length ? comparablePeople.reduce((n, q) => n + q.cents, 0) / comparablePeople.length : null;
+    const partial = index.scope.months.length < 12 ? `, ${ClareiaView.partialLabel(index.scope.months, year)}` : '';
+    return ids.map(id => {
+      const p = C.person(id), entry = p && byId.get(String(p.officialId));
+      if (!p) return '';
+      const hasData = Boolean(entry) && !entry.noExercise && !(entry.heldMonths?.length && !entry.records);
+      const total = hasData ? entry.cents : null;
+      const totalText = hasData ? money(total) : 'sem dados';
+      let top = null;
+      if (hasData) for (const c of entry.categories ?? []) if (!top || c.cents > top.cents || (c.cents === top.cents && lab(c.category).localeCompare(lab(top.category), 'pt-BR') < 0)) top = c;
+      const topText = top ? `${esc(lab(top.category))} (${compact(top.cents)})` : 'sem dados';
+      let comparisonRow = '';
+      if (hasData && entry.comparable === true && mean !== null) {
+        const cmp = C.compareValues(total, mean);
+        const labelText = cmp.equal || (cmp.percent !== null && Math.round(cmp.percent * 10) === 0)
+          ? `Na média (${compact(mean)})`
+          : cmp.percent !== null
+            ? `${number(cmp.percent)}% ${cmp.more ? 'acima' : 'abaixo'} da média (${compact(mean)})`
+            : `${compact(cmp.diff)} ${cmp.more ? 'acima' : 'abaixo'} da média (${compact(mean)})`;
+        comparisonRow = `<dt>Em relação à média</dt><dd>${labelText}</dd>`;
+      }
+      return `<section class="brief-person"><h3>${esc(p.name)}</h3><dl class="brief-stats"><dt>Total em ${esc(year)}${esc(partial)}</dt><dd>${totalText}</dd>${comparisonRow}<dt>Maior categoria</dt><dd>${topText}</dd></dl>${events(id).slice(0,2).map(e=>`<button data-p-event="${e.action}" data-value="${e.value}"><small>${e.date}</small><b>${e.title}</b><span>${e.text} ↗︎</span></button>`).join('')}</section>`;
+    }).join('');
+  }
   function assistant() {C.showDialog('Sua investigação começa aqui',`<div class="assistant-intro"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><h3>Qual número você quer entender?</h3><p>Escolha uma pergunta ou escreva a sua. A busca consulta os registros oficiais desta versão, sem IA conectada.</p></div><form id="assistant-form"><label class="sr-only" for="assistant-query">Sua pergunta</label><textarea id="assistant-query" placeholder="Ex.: quem mais gastou por mês?" maxlength="300" required></textarea><button class="p-primary" type="submit">Investigar ${icon('arrow')}</button></form><div class="assistant-examples">${['Quem mais gastou por mês?','Quem mais gastou com passagens?','Quem gastou menos?'].map(q=>`<button data-p-ask="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div><p class="p-small">Cobertura: ${C.all().length} deputados, despesas de ${C.span()}.</p>`);setTimeout(()=>$('#assistant-query')?.focus(),30);}
   function runAsk(q) {C.closeDialog().then(()=>{C.ask(q);$('#answer-slot').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'center'});});}
   C.portalActive=()=>state.month!==COVER||state.highlightCategory!==null||state.othersOpen||state.mapUF!==null||state.mapMetric!=='total'||state.from!==1||state.to!==COVERAGE.length;
@@ -631,7 +880,7 @@
     if(b.dataset.pSupplier){expenseEvidence(b.dataset.category,b.dataset.pSupplier);return;}
     if(b.dataset.pDrill){supplierDetail(b.dataset.pDrill);return;}
     if(b.dataset.pAddCompare){state.a=b.dataset.pAddCompare;if(state.b===state.a)state.b=C.byTotal().find(p=>p.id!==state.a).id;renderPart('comparacao',comparison);if(editorial){C.toast(`${C.person(state.a).name.split(' ')[0]} entrou na comparação, ao lado de ${C.person(state.b).name.split(' ')[0]}.`);const h=$('#comparacao h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true});}}$('#comparacao').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'start'});return;}
-    if(b.dataset.pFollow){const id=b.dataset.pFollow;state.favorites.has(id)?state.favorites.delete(id):state.favorites.add(id);save('clareia-favorites',[...state.favorites]);const section=b.closest('.p-section');updateSaved();(section?.querySelector(`[data-p-follow="${id}"]`)||section?.querySelector('[data-p-follow]'))?.focus({preventScroll:true});C.toast(state.favorites.has(id)?'Perfil salvo neste navegador.':'Perfil removido do acompanhamento.');return;}
+    if(b.dataset.pFollow){const id=b.dataset.pFollow;state.favorites.has(id)?state.favorites.delete(id):state.favorites.add(id);visitNews.delete(id);visitDelta.delete(id);save('clareia-favorites',[...state.favorites]);if(state.favorites.has(id))saveVisit();else forgetVisit(id);const section=b.closest('.p-section');updateSaved();(section?.querySelector(`[data-p-follow="${id}"]`)||section?.querySelector('[data-p-follow]'))?.focus({preventScroll:true});C.toast(state.favorites.has(id)?'Perfil salvo neste navegador.':'Perfil removido do acompanhamento.');return;}
     if(b.dataset.pUf){state.mapUF=b.dataset.pUf;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch(`[data-p-uf="${state.mapUF}"]`);return;}
     if(b.dataset.pCategory){expenseEvidence(b.dataset.pCategory);return;}
     if(b.dataset.pMonth){state.month=+b.dataset.pMonth;renderPart('despesas',spending);focusMatch(`[data-p-month="${state.month}"]`);return;}
@@ -669,11 +918,13 @@
       case 'ask-comparison':runAsk(`Compare ${C.person(state.a).name} e ${C.person(state.b).name} em ${C.state.year}${C.state.metric==='mensal'?' por mês':''}${C.state.category!=='Todas'?' com '+lab(C.state.category):''}`);break;
       case 'clear-projects':state.topic='Todos';state.stage='Todos';state.projectQuery='';renderPart('projetos',projectSection);watchMotion();break;
       case 'clear-directory':state.rosterQuery='';state.rosterUF='Todos';state.rosterParty='Todos';renderPart('pessoas',directory);$('#roster-query')?.focus();break;
+      case 'timeline-type':{const type=b.dataset.type;if(state.timelineTypes.has(type))state.timelineTypes.delete(type);else state.timelineTypes.add(type);state.timelineLimit=TIMELINE_STEP;document.querySelectorAll('[data-p=timeline-type]').forEach(x=>x.setAttribute('aria-pressed',state.timelineTypes.has(x.dataset.type)));renderTimeline();break;}
+      case 'timeline-more':state.timelineLimit+=TIMELINE_STEP;renderTimeline();focusMatch('[data-p=timeline-more]');break;
       case 'brief':brief();break;
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
       case 'top':window.scrollTo({top:0,behavior:state.motion?'smooth':'instant'});break;
       case 'coverage':C.showDialog('Cobertura desta versão',`<div class="text-content"><h3>O que esta versão cobre.</h3><p>${C.all().length} deputados, ${C.span()}, despesas da cota parlamentar com dados oficiais da Câmara. Emendas individuais com ligação revisada de autoria (Portal da Transparência/CGU) ficam no perfil do deputado e na aba Emendas.</p><p>${window.ClareiaData.billsApproved||window.ClareiaData.votesApproved?`${[window.ClareiaData.billsApproved?'':'Projetos',window.ClareiaData.votesApproved?'':'Votações',window.ClareiaData.patrimonyVersion?'Resultados eleitorais':'Eleições e patrimônio'].filter(Boolean).join(', ')} ainda não foram coletados nesta versão.`:window.ClareiaData.patrimonyVersion?'Projetos, votações nominais e resultados eleitorais ainda não foram coletados.':'Projetos, votações, eleições e patrimônio ainda não foram coletados.'}</p>${window.ClareiaData.patrimonyVersion?'<p>Patrimônio declarado nas candidaturas, com dados oficiais do TSE, fica no perfil do deputado.</p>':''}<p>A busca usa regras locais, sem IA conectada. Favoritos ficam só neste navegador.</p></div>`);break;
-      case 'reset-saved':state.favorites.clear();save('clareia-favorites',[]);updateAll();updateFollowCount();C.toast('Favoritos locais apagados.');break;
+      case 'reset-saved':state.favorites.clear();visitNews.clear();visitDelta.clear();storedVisit=null;save('clareia-favorites',[]);try{localStorage.removeItem(VISIT_KEY);}catch{}updateAll();updateFollowCount();C.toast('Favoritos locais apagados.');break;
     }
   });
   document.addEventListener('click',e=>{
@@ -730,9 +981,9 @@
     
     if(id==='map-select'){state.mapUF=val||null;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch('#map-select');}
     if(id==='activity-bills'||id==='activity-votes'){state.activity=val;activityShown=null;for(const list of Object.values(listState)){list.limit=LIST_STEP;list.query='';}document.querySelectorAll('#activity-bills,#activity-votes').forEach(select=>{select.value=val;});document.querySelectorAll('#bills-list,#votes-list').forEach(el=>el.setAttribute('aria-busy','true'));hydrateActivity();return;}
-    if(id==='compare-a'||id==='compare-b'){const k=id==='compare-a'?'a':'b',other=k==='a'?'b':'a';if(state[other]===val)state[other]=state[k];state[k]=val;renderPart('comparacao',comparison);focusMatch('#'+id);if(editorial&&id==='compare-a'){state.voter=val;state.timeline=val;renderPart('votacoes',voteSection);renderPart('acompanhar',following);watchMotion();focusMatch('#compare-a');}}
+    if(id==='compare-a'||id==='compare-b'){const k=id==='compare-a'?'a':'b',other=k==='a'?'b':'a';if(state[other]===val)state[other]=state[k];state[k]=val;renderPart('comparacao',comparison);focusMatch('#'+id);if(editorial&&id==='compare-a'){state.voter=val;state.timeline=val;state.timelineLimit=TIMELINE_STEP;renderPart('votacoes',voteSection);renderPart('acompanhar',following);watchMotion();focusMatch('#compare-a');}}
     if(id==='patrimony-person'){state.patrimonyDeputy=val;renderPatrimonyResult();return;}
-    if(id==='timeline-person'){state.timeline=val;renderPart('acompanhar',following);watchMotion();focusMatch('#timeline-person');}
+    if(id==='timeline-person'){state.timeline=val;state.timelineLimit=TIMELINE_STEP;renderPart('acompanhar',following);watchMotion();focusMatch('#timeline-person');hydrateTimeline();}
     if(id==='roster-uf'||id==='roster-party'){state[id==='roster-uf'?'rosterUF':'rosterParty']=val;renderPart('directory-grid',directoryCards);}
   });
   document.addEventListener('submit',e=>{if(e.target.id==='assistant-form'){e.preventDefault();const q=$('#assistant-query').value.trim();if(q)runAsk(q);}});
