@@ -34,6 +34,13 @@ export function resolveOptions(options:SiteOptions={}):ResolvedOptions{
 
 export const esc=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 const plain=(value:string)=>value.replace(/\s+/g,' ').trim();
+const ACTIVITY_TEXT_MAX=280;
+const clip=(value:string,max=ACTIVITY_TEXT_MAX)=>{
+  const text=plain(value);
+  if(text.length<=max)return text;
+  const chars=[...text];
+  return chars.length<=max?text:`${chars.slice(0,max-1).join('').trimEnd()}…`;
+};
 const norm=(value:string)=>value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 // The same rule as slugOf and deputyPath in real/app.js: the page and the app must agree on the address.
 export const slugOf=(name:string)=>norm(name).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
@@ -177,9 +184,9 @@ function deputyAttendanceHtml(period:Period,attendance?:{labels:string[];person:
 function deputyVotesHtml(votes?:DeputyActivityVote[],keyVoteIds?:ReadonlySet<string>):string{
   if(!votes?.length)return '';
   const items=votes.slice(0,5).map(v=>{
-    const label=plain(v.matters.join(', ')||v.description)||v.id;
+    const label=clip(v.matters.join(', '))||clip(v.description)||clip(v.id);
     const head=keyVoteIds?.has(v.id)?`<a href="${esc(votePath(v.id))}">${esc(label)}</a>`:esc(label);
-    return `<li>${head} — ${esc(voteDate(v.date))} — ${esc(v.category)}</li>`;
+    return `<li>${head} — ${esc(clip(voteDate(v.date)))} — ${esc(clip(v.category))}</li>`;
   }).join('');
   return `<h2>Votações recentes</h2><ul>${items}</ul>`;
 }
@@ -187,7 +194,7 @@ function deputyBillsHtml(bills?:DeputyActivityBill[]):string{
   if(!bills?.length)return '';
   const items=bills.slice(0,5).map(b=>{
     const url=`https://www.camara.leg.br/propostas-legislativas/${encodeURIComponent(String(b.id))}`;
-    const title=`${b.type} ${b.number}/${b.year}`,summary=plain(b.summary);
+    const title=clip(`${b.type} ${b.number}/${b.year}`),summary=clip(b.summary);
     return `<li><a href="${esc(url)}" rel="noopener noreferrer">${esc(title)}</a>${summary?`: ${esc(summary)}`:''}</li>`;
   }).join('');
   return `<h2>Projetos recentes</h2><ul>${items}</ul>`;
@@ -262,7 +269,7 @@ export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publi
     <h1>${name}</h1>
     <p>Total: ${esc(total)}</p>
     <p>Percentual do teto: ${esc(percent)}</p>
-    ${uses.some(use=>use?.excluded.length)?`<p>${CEILING_EXCLUDED_NOTE}</p>`:''}
+    ${uses.some(use=>use?.excluded.length)?'<p>Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</p>':''}
     <p>Período: ${esc(spanOf(period))} · ${esc(cutoffOf(period))}</p>
     <p>Versão dos dados: ${esc(publicationId)}</p>
     <p>Dados oficiais da Câmara dos Deputados. Indisponível não significa zero. Gastar abaixo do teto, por si só, não indica regularidade nem irregularidade.
@@ -457,15 +464,21 @@ async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deput
 export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   const keyVoteIds=votes.length?new Set(votes.map(v=>v.id)):undefined;
-  for(const {p,period:own} of [{deputies,period},...extras].flatMap(x=>x.deputies.map(p=>({p,period:x.period})))){
-    const file=path.join(outDir,'data',publicationId,'portraits',`${p.id}.jpg`),bytes=await fs.readFile(file).catch(()=>null);
-    const portrait=bytes?{url:`${options.siteUrl}/data/${publicationId}/portraits/${p.id}.jpg`,...jpegSize(bytes)??{}}:null;
-    // A file named <route>.html is served at <route> with no redirect; a folder index would answer 307 to a trailing slash.
-    const page=path.join(outDir,`${deputyPath(p.id,p.name).slice(1)}.html`);
-    await fs.mkdir(path.dirname(page),{recursive:true});
-    const detail=deputyContent?.get(p.id);
-    const resolved=detail?{peers:deputies,...keyVoteIds?{keyVoteIds}:{},...detail}:undefined;
-    await fs.writeFile(page,renderDeputy(shell,p,own,options.siteUrl,portrait,shares.has(p.id)?{url:`${options.siteUrl}/data/${publicationId}/share/${shares.get(p.id)!.name}.jpg`,alt:shares.get(p.id)!.alt}:null,resolved));
+  const groups=[{deputies,period},...extras];
+  const canonicalName=new Map<number,string>();
+  for(const {deputies:group} of groups)for(const d of group)if(!canonicalName.has(d.id))canonicalName.set(d.id,d.name);
+  for(const {deputies:group,period:own} of groups){
+    for(const p of group){
+      const file=path.join(outDir,'data',publicationId,'portraits',`${p.id}.jpg`),bytes=await fs.readFile(file).catch(()=>null);
+      const portrait=bytes?{url:`${options.siteUrl}/data/${publicationId}/portraits/${p.id}.jpg`,...jpegSize(bytes)??{}}:null;
+      // A file named <route>.html is served at <route> with no redirect; a folder index would answer 307 to a trailing slash.
+      const page=path.join(outDir,`${deputyPath(p.id,p.name).slice(1)}.html`);
+      await fs.mkdir(path.dirname(page),{recursive:true});
+      const detail=deputyContent?.get(p.id);
+      const peers=detail?(detail.peers??group).map(d=>{const name=canonicalName.get(d.id);return name&&name!==d.name?{...d,name}:d;}):undefined;
+      const resolved=detail?{...keyVoteIds?{keyVoteIds}:{},...detail,peers}:undefined;
+      await fs.writeFile(page,renderDeputy(shell,p,own,options.siteUrl,portrait,shares.has(p.id)?{url:`${options.siteUrl}/data/${publicationId}/share/${shares.get(p.id)!.name}.jpg`,alt:shares.get(p.id)!.alt}:null,resolved));
+    }
   }
   for(const s of senators){
     if(!s.name||!plain(s.name))continue;

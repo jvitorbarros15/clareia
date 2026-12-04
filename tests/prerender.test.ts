@@ -836,6 +836,8 @@ test('a worst-case deputy page stays under 60 KB',()=>{
   const cells=Array.from({length:120},(_,i):[number,number,number,number,number]=>[(i%12)+1,i%10,i%30,(i+1)*1234,2]);
   const peers=Array.from({length:20},(_,i)=>({...normal,id:200+i,name:`Deputado Estadual Representante ${i+1}`}));
   const okUse={status:'ok' as const,counted:[{month:1,uf:'SP',expenseCents:400000,ceilingCents:500000,records:12}],excluded:[],outside:[],expenseCents:400000,ceilingCents:500000,tenths:800};
+  const longEscaped='"<>&\'Altera dispositivos '.repeat(600);
+  const longQuotes='"'.repeat(13000);
   const html=renderDeputy(shell,dep,period,SITE,{url:`${SITE}/data/pub1/portraits/100.jpg`,width:300,height:400},null,{
     years:[2026,2025,2024,2023].map(y=>({period:{year:String(y),coverage:[0,1,2,3,4,5,6,7,8,9,10,11],minMonths:6},cents:45000000,noExercise:false,heldMonths:[],hasCells:true,use:okUse})),
     suppliers:{labels,cells},
@@ -844,12 +846,14 @@ test('a worst-case deputy page stays under 60 KB',()=>{
       labels:['Sessões deliberativas','Presenças em plenário','Ausências justificadas','Ausências não justificadas','Dias com sessão','Dias presentes'],
       person:{totals:[[100,'100,00%'],[95,'95,00%'],[3,'3,00%'],[2,'2,00%'],[90,'100,00%'],[85,'94,44%']],url:'https://www.camara.leg.br/deputados/100'},
     },
-    votes:Array.from({length:10},(_,i)=>({id:`2481234-${i+1}`,date:`2025-11-${String(20-i).padStart(2,'0')}`,description:`Descrição longa da votação nominal número ${i+1} em plenário`,matters:[`PL ${100+i}/2025`],category:'Sim'})),
+    votes:Array.from({length:10},(_,i)=>({id:`2481234-${i+1}`,date:`2025-11-${String(20-i).padStart(2,'0')}`,description:`Descrição longa da votação ${i+1} ${longEscaped}`,matters:i%2===0?[`PL ${100+i}/2025 ${longEscaped}`]:[],category:'Sim'})),
     keyVoteIds:new Set(['2481234-1','2481234-2']),
-    bills:Array.from({length:10},(_,i)=>({id:2500000+i,type:'PL',number:1000+i,year:2025,summary:'Altera dispositivos da legislação vigente para dispor sobre transparência, fiscalização e acesso público às informações legislativas em todo o território nacional.'.repeat(2)})),
+    bills:Array.from({length:10},(_,i)=>({id:2500000+i,type:'PL',number:1000+i,year:2025,summary:i===0?longQuotes:longEscaped})),
     peers:[dep,...peers],
   });
   assert.ok(Buffer.byteLength(html,'utf8')<60*1024,`expected < 60 KB, got ${Buffer.byteLength(html,'utf8')} bytes`);
+  assert.ok(html.includes(`${'&quot;'.repeat(279)}…`));
+  assert.ok(!html.includes('<>&'));
   assert.equal(html.match(/rel="canonical"/g)?.length,1);
   assert.equal(html.match(/<noscript>/g)?.length,1);
 });
@@ -991,6 +995,98 @@ test('buildSite hands off published attendance, bills and key/non-key votes to p
     assert.ok(!ze.includes('Presença no plenário'));
     assert.ok(!ze.includes('Votações recentes'));
     assert.ok(!ze.includes('Projetos recentes'));
+  }finally{
+    await db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('historical-only deputies pick peers from their own published-year roster and link to canonical paths',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-historical-peers-')),portraits=path.join(dir,'portraits'),db=await openDB(true);
+  await fs.mkdir(portraits);
+  try{
+    const v2024Body={
+      metric:'test.metric',
+      scope:{year:2024,months:[1],ids:[1,3,4,5,6],legislature:57},
+      people:[
+        {id:1,name:'Ana Antiga',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/1',profileFetchedAt:'2024-03-01T00:00:00Z',uf:'SP',party:'PL'},
+        {id:3,name:'Carlos Antigo',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/3',profileFetchedAt:'2024-03-01T00:00:00Z',uf:'SP',party:'PT'},
+        {id:4,name:'Daniel Antigo',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/4',profileFetchedAt:'2024-03-01T00:00:00Z',uf:'SP',party:'MDB'},
+        {id:5,name:'Eva Antiga',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/5',profileFetchedAt:'2024-03-01T00:00:00Z',uf:'RJ',party:'PSD'},
+        {id:6,name:'Fábio Antigo',photo:null,sourceUrl:'https://www.camara.leg.br/deputados/6',profileFetchedAt:'2024-03-01T00:00:00Z',uf:'RJ',party:'PSB'},
+      ],
+      records:[
+        {...record(150,1,0),year:2024},
+        {...record(400,3,1),year:2024},
+        {...record(300,4,2),year:2024},
+        {...record(200,5,3),year:2024},
+        {...record(100,6,4),year:2024},
+      ],
+      collectedAt:'2024-03-01T00:00:00Z',
+      publishedAt:'2024-03-01T00:00:00Z',
+      pages:[],
+      validation:{stablePasses:2,recordCount:5,totalCents:1150,independentTotalCents:'1150',duplicatePolicy:'x',limitations:[]},
+    };
+    const v2024:Snapshot={...v2024Body,id:snapshotId(v2024Body)};
+    await publishDomain(db,'despesas',v2024);
+    await recordDomainAudit(db,v2024.id,'passed',{checkedAt:'2024-03-02T00:00:00Z'});
+    const v2025=version();
+    await publishDomain(db,'despesas',v2025);
+    await recordDomainAudit(db,v2025.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
+
+    const dist=path.join(dir,'dist');
+    await buildSite(db,dist,portraits,{siteUrl:SITE,sitemap:true},{
+      defaultYear:2025,
+      years:[
+        {year:2024,publicationId:v2024.id,ceiling:null},
+        {year:2025,publicationId:v2025.id,ceiling:null},
+      ],
+    });
+
+    const peerLinks=(html:string,stateName:string)=>{
+      const section=new RegExp(`<h2>Outros deputados de ${stateName}</h2><ul>(.*?)</ul>`).exec(html)?.[1]??'';
+      return section.match(/<a href="[^"]+">[^<]+<\/a>/g)??[];
+    };
+
+    const ana=await fs.readFile(path.join(dist,'deputado','1-ana-souza.html'),'utf8');
+    assert.ok(!ana.includes('Outros deputados'));
+
+    const carlos=await fs.readFile(path.join(dist,'deputado','3-carlos-antigo.html'),'utf8');
+    assert.deepEqual(peerLinks(carlos,'São Paulo'),[
+      '<a href="/deputado/4-daniel-antigo">Daniel Antigo</a>',
+      '<a href="/deputado/1-ana-souza">Ana &lt;&amp;&quot;&gt; Souza</a>',
+    ]);
+    assert.ok(!carlos.includes('/deputado/1-ana-antiga'));
+
+    const daniel=await fs.readFile(path.join(dist,'deputado','4-daniel-antigo.html'),'utf8');
+    assert.deepEqual(peerLinks(daniel,'São Paulo'),[
+      '<a href="/deputado/1-ana-souza">Ana &lt;&amp;&quot;&gt; Souza</a>',
+      '<a href="/deputado/3-carlos-antigo">Carlos Antigo</a>',
+    ]);
+
+    const eva=await fs.readFile(path.join(dist,'deputado','5-eva-antiga.html'),'utf8');
+    assert.deepEqual(peerLinks(eva,'Rio de Janeiro'),[
+      '<a href="/deputado/6-fabio-antigo">Fábio Antigo</a>',
+    ]);
+    const fabio=await fs.readFile(path.join(dist,'deputado','6-fabio-antigo.html'),'utf8');
+    assert.deepEqual(peerLinks(fabio,'Rio de Janeiro'),[
+      '<a href="/deputado/5-eva-antiga">Eva Antiga</a>',
+    ]);
+
+    for(const html of [carlos,daniel,eva,fabio]){
+      for(const [,href] of html.matchAll(/href="(\/deputado\/[^"]+)"/g)){
+        await fs.access(path.join(dist,`${href.slice(1)}.html`));
+      }
+    }
+
+    const directDir=path.join(dir,'direct');
+    await fs.mkdir(directDir,{recursive:true});
+    await fs.writeFile(path.join(directDir,'index.html'),shell);
+    const oldA:Deputy={...normal,id:11,name:'Alice Antiga',uf:'MG'};
+    const oldB:Deputy={...normal,id:12,name:'Bruno Antigo',uf:'MG'};
+    await writePrerendered(directDir,'pub1',[normal],period,resolveOptions({siteUrl:SITE}),new Map(),[{deputies:[oldA,oldB],period:{...period,year:'2024'}}],[],[],new Map([[11,{}],[12,{}]]));
+    const aliceHtml=await fs.readFile(path.join(directDir,'deputado','11-alice-antiga.html'),'utf8');
+    assert.ok(aliceHtml.includes('<h2>Outros deputados de Minas Gerais</h2><ul><li><a href="/deputado/12-bruno-antigo">Bruno Antigo</a></li></ul>'));
   }finally{
     await db.close();
     await fs.rm(dir,{recursive:true,force:true});

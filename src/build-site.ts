@@ -55,13 +55,6 @@ async function listFiles(dir:string):Promise<string[]>{
   const entries=await fs.readdir(dir,{withFileTypes:true});
   return (await Promise.all(entries.map(e=>e.isDirectory()?listFiles(path.join(dir,e.name)):[path.join(dir,e.name)]))).flat();
 }
-// Windows antivirus or indexers can briefly lock a freshly written directory, causing transient EPERM/EBUSY on rename.
-async function renameDir(from:string,to:string):Promise<void>{
-  for(let attempt=0;;attempt++){
-    try{await fs.rename(from,to);return;}
-    catch(err){if(process.platform!=='win32'||attempt>=8||!['EPERM','EBUSY'].includes((err as NodeJS.ErrnoException).code??''))throw err;await new Promise<void>(r=>setTimeout(r,50*(attempt+1)));}
-  }
-}
 // Versions collected before the id left the supplier out still carry a hash of the CPF and name; unverified records get an id from non-identifying fields only.
 export const publicId=(r:Expense)=>hash(canonical({personId:r.personId,year:r.year,month:r.month,category:r.category,documentId:r.documentId,documentNumber:r.documentNumber,date:r.date,lot:r.lot,cents:r.cents,documentCents:r.documentCents,disallowedCents:r.disallowedCents,origin:r.origin,source:r.source?{url:r.source.url,row:r.source.row}:null}));
 // The audit read the records' JSON; the site splits them by column. Both must still be the audited content.
@@ -289,6 +282,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   await versionAssets(outDir);
   const deputies=deputiesOf({ids:active.scope.ids,people:active.people,summary,suppliers:supplierSummary}),period={year:String(active.scope.year),coverage:active.scope.months.map(m=>m-1),minMonths:summary.minMonths,collectedAt:active.collectedAt};
   const seen=new Set(active.scope.ids),extras:{deputies:Deputy[];period:Period}[]=[];
+  const rosterByYear=new Map<number,Deputy[]>([[sitePlan.defaultYear,deputies]]);
   const yearsByDeputy=new Map<number,DeputyYear[]>();
   const recordYears=(list:Deputy[],ownPeriod:Period)=>{
     for(const d of list){
@@ -301,6 +295,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   for(const e of entries.filter(e=>e.year!==sitePlan.defaultYear)){
     const year=pubs.get(e.year)!,{summary:ys,suppliers:yp}=built.get(e.year)!,yearPeriod={year:String(year.scope.year),coverage:year.scope.months.map(m=>m-1),minMonths:ys.minMonths,collectedAt:year.collectedAt};
     const yearDeputies=deputiesOf({ids:year.scope.ids,people:year.people,summary:ys,suppliers:yp});
+    rosterByYear.set(e.year,yearDeputies);
     recordYears(yearDeputies,yearPeriod);
     const extraDeputies=yearDeputies.filter(d=>!seen.has(d.id));
     extraDeputies.forEach(d=>seen.add(d.id));
@@ -308,7 +303,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   }
   const deputyContent=new Map<number,DeputyContent>();
   for(const {deputies:group,period:own} of [{deputies,period},...extras]){
-    const isDefault=Number(own.year)===sitePlan.defaultYear,ownBuilt=built.get(Number(own.year))!,personSummaryById=new Map(ownBuilt.summary.people.map(x=>[x.id,x]));
+    const ownYear=Number(own.year),isDefault=ownYear===sitePlan.defaultYear,ownBuilt=built.get(ownYear)!,personSummaryById=new Map(ownBuilt.summary.people.map(x=>[x.id,x])),ownRoster=rosterByYear.get(ownYear)!;
     for(const p of group){
       const ownSummary=personSummaryById.get(p.id),att=ownBuilt.attendance,attPerson=att?.people[p.id],activity=activityById.get(p.id);
       deputyContent.set(p.id,{
@@ -318,6 +313,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
         attendance:att&&attPerson?{labels:att.labels,person:attPerson}:null,
         votes:activity?.votes,
         bills:activity?.bills,
+        peers:ownRoster,
       });
     }
   }
@@ -326,7 +322,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   if(share)console.error(`Imagens de compartilhamento: ${share.rendered} geradas, ${share.reused} reaproveitadas, ${(share.ms/1000).toFixed(1)} s`);
   await writePortraitVariants(deputyJpegs,portraitCache);
   const publicationId=await dataFolderId(data);
-  await renameDir(data,path.join(outDir,'data',publicationId));
+  await fs.rename(data,path.join(outDir,'data',publicationId));
   const prerenderSenators:Senator[]=[];
   if(sitePlan.senators){
     const senatorPhotoIds=new Set<number>();
@@ -370,7 +366,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));
   await fs.rm(finalDir,{recursive:true,force:true});
-  await renameDir(outDir,finalDir);
+  await fs.rename(outDir,finalDir);
   return {publicationId,files:files.length,years:results};
 }
 
