@@ -131,12 +131,13 @@ function deputyVersion():Snapshot{
   return {...body,id:snapshotId(body)};
 }
 function makeSenatorsVersion(rows:SenatorYearRecord[]):SenatorsVersion{
-  const scope={years:[2025],senators:new Set(rows.map(r=>r.senatorId)).size,records:rows.reduce((s,r)=>s+r.records,0)};
+  const years=[...new Set(rows.map(r=>r.year))].sort((a,b)=>a-b);
+  const scope={years,senators:new Set(rows.map(r=>r.senatorId)).size,records:rows.reduce((s,r)=>s+r.records,0)};
   const body={schema:'clareia.senators-version.v1' as const,metric:'senado.ceaps.v1' as const,scope,rows};
   return {
     ...body,
     id:hash(canonical(body)),
-    sources:[{year:2025,parsedSha256:hash('p'),evidenceSha256:hash('e'),checkedAt:'2026-11-26T12:00:00.000Z'}],
+    sources:years.map(year=>({year,parsedSha256:hash(`p-${year}`),evidenceSha256:hash(`e-${year}`),checkedAt:'2026-11-26T12:00:00.000Z'})),
     collectedAt:'2026-11-26T12:00:00.000Z',
     publishedAt:'2026-11-26T13:00:00.000Z',
   };
@@ -151,6 +152,15 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
     await recordDomainAudit(db,dep.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
 
     const senRows:SenatorYearRecord[]=[
+      {
+        senatorId:5899,year:2024,name:'Vanderlan Cardoso',totalCents:250000,unassignedCents:0,records:2,
+        byType:{'Passagens':250000},
+        byMonth:{'3':{'Passagens':250000}},
+        suppliers:{'COMPANHIA AEREA LTDA':250000},
+        months:[{month:3,exercise:'full',uf:'GO',codigoMandato:'538',participation:'Titular'}],
+        ceiling:[{codigoMandato:'538',uf:'GO',senatorIds:[5899],spentCents:250000,ceilingCents:2364638,monthsWithCeiling:1,computedMonths:1,note:'teto calculado pela Clareia a partir do ATC 2/2023'}],
+        review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+      },
       {
         senatorId:5899,year:2025,name:'Vanderlan Cardoso',totalCents:375000,unassignedCents:0,records:1,
         byType:{'Aluguel de imóveis':375000},
@@ -185,15 +195,22 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
     const withSen=await buildSite(db,distWith,portraits,{siteUrl:SITE,sitemap:true,approvedNames:[]},{defaultYear:2025,years:[{year:2025,publicationId:dep.id,ceiling:null}],senators:{publicationId:senVer.id}});
     const manifestWith=JSON.parse(await fs.readFile(path.join(distWith,'manifest.json'),'utf8')) as Record<string,unknown>;
     assert.equal(manifestWith.senators,true);
-    // 2 files in senadores/ (index.json + 2025.json) + 1 named senator page (name: null gets none)
-    assert.equal(withSen.files,without.files+3);
+    // 3 files in senadores/ (index.json + 2024.json + 2025.json) + 1 named senator page (name: null gets none)
+    assert.equal(withSen.files,without.files+4);
 
     await fs.access(path.join(distWith,'senadores','index.json'));
+    await fs.access(path.join(distWith,'senadores','2024.json'));
     await fs.access(path.join(distWith,'senadores','2025.json'));
     const senatorHtml=await fs.readFile(path.join(distWith,'senador','5899-vanderlan-cardoso.html'),'utf8');
     assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso — Clareia</title>'));
     assert.ok(senatorHtml.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
     assert.equal(senatorHtml.match(/rel="canonical"/g)?.length,1);
+    assert.ok(senatorHtml.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a03.750,00 (1 registro)</li><li>2024: R$\u00a02.500,00 (2 registros)</li></ul>'));
+    assert.ok(senatorHtml.includes('<h2>Principais tipos de despesa</h2><ul><li>Aluguel de imóveis: R$\u00a03.750,00</li></ul>'));
+    assert.ok(senatorHtml.includes('<h2>Principais fornecedores</h2><ul><li>Fornecedor pessoa física: R$\u00a03.750,00</li></ul>'));
+    assert.ok(senatorHtml.includes('<caption>Despesas mensais em 2025</caption>'));
+    assert.ok(senatorHtml.includes('<tr><th scope="row">Janeiro</th><td>R$\u00a03.750,00</td></tr>'));
+    assert.ok(senatorHtml.includes('2 lançamentos sem tipo de despesa ficam fora dos totais.'));
     assert.equal(scanCpfs(senatorHtml,new Set()),0);
     assert.deepEqual(await fs.readdir(path.join(distWith,'senador')),['5899-vanderlan-cardoso.html']);
 
@@ -935,6 +952,15 @@ test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wir
     await recordDomainAudit(db,dep.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
     const senRows:SenatorYearRecord[]=[
       {
+        senatorId:5899,year:2024,name:'Vanderlan Cardoso',totalCents:250000,unassignedCents:0,records:2,
+        byType:{'Passagens':250000},
+        byMonth:{'3':{'Passagens':250000}},
+        suppliers:{'COMPANHIA AEREA LTDA':250000},
+        months:[{month:3,exercise:'full',uf:'GO',codigoMandato:'538',participation:'Titular'}],
+        ceiling:[{codigoMandato:'538',uf:'GO',senatorIds:[5899],spentCents:250000,ceilingCents:2364638,monthsWithCeiling:1,computedMonths:1,note:'teto calculado pela Clareia a partir do ATC 2/2023'}],
+        review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+      },
+      {
         senatorId:5899,year:2025,name:'Vanderlan Cardoso',totalCents:375000,unassignedCents:0,records:1,ceiling:[],
         byType:{'Aluguel de imóveis':375000},byMonth:{'1':{'Aluguel de imóveis':375000}},
         suppliers:{'Fornecedor pessoa física':375000},
@@ -1385,7 +1411,7 @@ test('renderSenator and writePrerendered point og:image to the senator share ima
     await fs.writeFile(path.join(dir,'index.html'),shell);
     const period={year:'2025',coverage:[0],minMonths:1};
     const shareMap=new Map([[5899,{name:'5899-abcdef123456',alt:share.alt}]]);
-    await writePrerendered(dir,'pub1',[],period,resolveOptions({siteUrl:SITE}),new Map(),[],[senator,other],[],shareMap);
+    await writePrerendered(dir,'pub1',[],period,resolveOptions({siteUrl:SITE}),new Map(),[],[senator,other],[],undefined,shareMap);
     const html5899=await fs.readFile(path.join(dir,'senador','5899-vanderlan-cardoso.html'),'utf8');
     assert.equal(meta(html5899,'og:image'),share.url);
     assert.equal(meta(html5899,'og:image:width'),'1200');
@@ -1437,4 +1463,63 @@ test('senator profile shows "Baixar imagem", fetches nothing until click, downlo
   await flush();
   assert.equal(app.downloads.length,1);
   assert.equal(app.elements['#toast'].textContent,'Imagem indisponível agora.');
+});
+
+test('renderSenator renders yearly totals, top types, escaped suppliers, monthly table and keeps head and empty-type note unchanged',()=>{
+  const base:Senator={
+    senatorId:5899,
+    year:2025,
+    name:'Vanderlan Cardoso',
+    totalCents:913383,
+    records:3,
+    months:[{month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'}],
+    review:{'empty-type':2,'kept-company':0,withheld:0,'possible-duplicate':0},
+    collectedAt:'2026-11-26T12:00:00Z',
+  };
+  const rich:Senator={
+    ...base,
+    years:[{year:2024,totalCents:500000,records:1},{year:2025,totalCents:913383,records:3}],
+    byType:{
+      'Aluguel de imóveis':400000,
+      'Passagens':200000,
+      'Divulgação':150000,
+      'Combustível':100000,
+      'Escritório':50000,
+      'Correios':13383,
+    },
+    suppliers:{
+      '<script>alert(1)</script>':400000,
+      'Fornecedor pessoa física':200000,
+      'Empresa C':150000,
+      'Empresa D':100000,
+      'Empresa E':50000,
+      'Empresa F':13383,
+    },
+    byMonth:{
+      '10':{'Passagens':200000},
+      '1':{'Aluguel de imóveis':400000,'Escritório':50000},
+      '2':{'Divulgação':150000,'Combustível':100000,'Correios':13383},
+    },
+  };
+  const plainHtml=renderSenator(shell,base,SITE);
+  const html=renderSenator(shell,rich,SITE);
+  const headOf=(doc:string)=>/^[\s\S]*?<\/head>/.exec(doc)?.[0]??'';
+
+  assert.equal(headOf(html),headOf(plainHtml));
+  assert.equal(html.match(/rel="canonical"/g)?.length,1);
+  assert.ok(html.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
+  assert.equal(html.match(/<noscript>/g)?.length,1);
+  assert.ok(html.includes('2 lançamentos sem tipo de despesa ficam fora dos totais.'));
+  assert.ok(html.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a09.133,83 (3 registros)</li><li>2024: R$\u00a05.000,00 (1 registro)</li></ul>'));
+  assert.ok(html.includes('<li>Aluguel de imóveis: R$\u00a04.000,00</li>'));
+  assert.ok(html.includes('<li>Escritório: R$\u00a0500,00</li>'));
+  assert.ok(!html.includes('Correios'));
+  assert.ok(!html.includes('<script>alert'));
+  assert.ok(html.includes('<li>&lt;script&gt;alert(1)&lt;/script&gt;: R$\u00a04.000,00</li>'));
+  assert.ok(html.includes('<li>Fornecedor pessoa física: R$\u00a02.000,00</li>'));
+  assert.ok(!html.includes('Empresa F'));
+  assert.ok(html.includes('<table><caption>Despesas mensais em 2025</caption><thead><tr><th scope="col">Mês</th><th scope="col">Valor</th></tr></thead><tbody><tr><th scope="row">Janeiro</th><td>R$\u00a04.500,00</td></tr><tr><th scope="row">Fevereiro</th><td>R$\u00a02.633,83</td></tr><tr><th scope="row">Outubro</th><td>R$\u00a02.000,00</td></tr></tbody><tfoot><tr><th scope="row">Total</th><td>R$\u00a09.133,83</td></tr></tfoot></table>'));
+  assert.ok(html.includes('<a href="/?casa=senado">Senadores no Clareia</a>'));
+  assert.ok(html.includes('<a href="/">Clareia: início</a>'));
+  assert.equal(scanCpfs(html,new Set()),0);
 });

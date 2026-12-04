@@ -18,7 +18,7 @@ import {assertBillsMatchVersion,readBills} from './bills-publication.ts';
 import type {ReviewItem,ReviewNames} from './review-list.ts';
 import {partyReviewItems,ufReviewItems} from './review-list.ts';
 import {deputiesOf,resolveOptions,writeImprensaPage,writePrerendered,writeStaticPages} from './prerender.ts';
-import type {Deputy,PartyVote,Period,Senator} from './prerender.ts';
+import type {Deputy,DeputyActivityBill,DeputyActivityVote,DeputyContent,DeputyYear,PartyVote,Period,Senator} from './prerender.ts';
 import type {SiteOptions} from './prerender.ts';
 import {readSenatorRows,writeSenatorsSite} from './senado-publication.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
@@ -161,7 +161,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   }
   const supplierNames=await readSupplierNames();
   const results:YearResult[]=[],manifestYears:{year:number;months:number[];partial:boolean;collectedAt:string;expenses:string;totalCents:number;records:number}[]=[];
-  const built=new Map<number,{summary:ReturnType<typeof buildSiteSummary>;suppliers:ReturnType<typeof buildSupplierSummary>}>();
+  const built=new Map<number,{summary:ReturnType<typeof buildSiteSummary>;suppliers:ReturnType<typeof buildSupplierSummary>;attendance:SiteAttendance|null}>();
   for(const e of entries){
     const active=pubs.get(e.year)!,isDefault=e.year===sitePlan.defaultYear,ydir=isDefault?data:path.join(data,String(e.year));
     // Every published id is rebuilt from the redacted record, so nothing the source typed (CPF in a document number, supplier) sits in a hash. Only a verified CNPJ publishes its supplier key and page hash.
@@ -197,9 +197,11 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     const supplierSummary=buildSupplierSummary(summary,allRecords,supplierNames),suppliers=JSON.stringify(supplierSummary);if(scanCpfs(suppliers,new Set()))throw new Error('Identificador privado nos fornecedores');
     await fs.writeFile(path.join(ydir,'fornecedores.json'),suppliers);
     // Attendance is a file of its own, read only when a profile or its ranking asks; the index names the version it must match.
+    let scopedAttendance:SiteAttendance|null=null;
     if(e.attendance){
       if(e.attendance.year!==e.year)throw new Error(`Presença de ${e.attendance.year} no ano ${e.year}`);
-      const attendance=JSON.stringify(attendanceForScope(e.attendance,active.scope.ids));if(scanCpfs(attendance,new Set()))throw new Error('Identificador privado na presença');
+      scopedAttendance=attendanceForScope(e.attendance,active.scope.ids);
+      const attendance=JSON.stringify(scopedAttendance);if(scanCpfs(attendance,new Set()))throw new Error('Identificador privado na presença');
       await fs.writeFile(path.join(ydir,'presenca.json'),attendance);
     }
     const {id:snapshotId,domain:_domain,pages:_pages,...meta}=active;
@@ -211,7 +213,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     await writeOpenData(ydir,active.scope.ids.flatMap(id=>recordsOf.get(id)??[]),{summary:summaryJson,suppliers,index:indexJson},summary.people.flatMap(p=>p.months.filter(m=>m.held).map(()=>({personId:p.id}))),{year:active.scope.year,publishedAt:active.publishedAt,collectedAt:active.collectedAt});
     results.push({year:e.year,partyReview:partyReviewItems(active.people),names:{withheld:rows(withheldNames),kept:rows(keptNames)},review:[...ufReviewItems(active.people),...[...oddIds].map(([id,n])=>({id,name:active.people.find(p=>p.id===id)?.name??'',used:n+' registros',from:'identificador do fornecedor fora do formato'}))]});
     manifestYears.push({year:e.year,months:active.scope.months,partial:active.scope.months.length<12,collectedAt:active.collectedAt,expenses:active.id,totalCents:active.validation.totalCents,records:allRecords.length});
-    built.set(e.year,{summary,suppliers:supplierSummary});
+    built.set(e.year,{summary,suppliers:supplierSummary,attendance:scopedAttendance});
   }
   const legislature=JSON.stringify(buildLegislatureSummary(entries.map(e=>({year:e.year,summary:built.get(e.year)!.summary}))));
   if(scanCpfs(legislature,new Set()))throw new Error('Identificador privado na legislatura');
@@ -220,14 +222,16 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   const searchBills=new Map<number,SearchBill>();
   const searchYears=new Set(sitePlan.years.map(({year})=>year));
   const deputyJpegs:string[]=[];
+  const activityById=new Map<number,{bills:DeputyActivityBill[];votes:DeputyActivityVote[]}>();
   for(const id of allIds){
     const jpeg=path.join(data,'portraits',`${id}.jpg`);
     if(await fs.copyFile(path.join(portraitsDir,`${id}.jpg`),jpeg).then(()=>true,()=>false))deputyJpegs.push(jpeg);
     // Loaded by the page only when someone opens the section, and never joined to expenses.
     if(billsVersion||votesVersion){
       const bills=billList.filter(b=>!b.issues.length&&b.authors.some(a=>a.deputyId===id)).map(b=>({id:b.id,type:b.type,number:b.number,year:b.year,summary:redactCpf(b.summary),situation:b.situation,situationAt:b.situationAt,norm:b.norm,proponent:b.authors.find(a=>a.deputyId===id)!.proponent,joint:b.authors.filter(a=>a.proponent).length+b.otherProponents>1})).sort((x,y)=>y.id-x.id);
-      const votes=(ballotsOf.get(id)??[]).map(([voteId,,category])=>{const v=voteList.get(voteId)!;return {id:voteId,date:v.date,organ:v.organ,kind:v.kind,description:redactCpf(v.description),matters:v.objects.map((o:{title:string|null})=>o.title?redactCpf(o.title):null).filter(Boolean),billId:v.objects.map((o:{billId:number|null})=>o.billId).find((b:number|null)=>b!==null)??null,category};}).sort((x,y)=>y.date.localeCompare(x.date)||x.id.localeCompare(y.id));
+      const votes=(ballotsOf.get(id)??[]).map(([voteId,,category])=>{const v=voteList.get(voteId)!;return {id:voteId,date:v.date,organ:v.organ,kind:v.kind,description:redactCpf(v.description),matters:v.objects.map((o:{title:string|null})=>o.title?redactCpf(o.title):null).filter((t):t is string=>Boolean(t)),billId:v.objects.map((o:{billId:number|null})=>o.billId).find((b:number|null)=>b!==null)??null,category};}).sort((x,y)=>y.date.localeCompare(x.date)||x.id.localeCompare(y.id));
       await fs.mkdir(path.join(data,'atividade'),{recursive:true});const activity=JSON.stringify({bills,votes});if(scanCpfs(activity,new Set()))throw new Error('Identificador privado na atividade de um deputado');await fs.writeFile(path.join(data,'atividade',id+'.json'),activity);
+      activityById.set(id,{bills:bills.slice(0,5),votes:votes.slice(0,5)});
       for(const {id,type,number,year} of bills)if(searchYears.has(year))searchBills.set(id,{id,type,number,year});
     }
   }
@@ -278,10 +282,40 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   await versionAssets(outDir);
   const deputies=deputiesOf({ids:active.scope.ids,people:active.people,summary,suppliers:supplierSummary}),period={year:String(active.scope.year),coverage:active.scope.months.map(m=>m-1),minMonths:summary.minMonths,collectedAt:active.collectedAt};
   const seen=new Set(active.scope.ids),extras:{deputies:Deputy[];period:Period}[]=[];
+  const rosterByYear=new Map<number,Deputy[]>([[sitePlan.defaultYear,deputies]]);
+  const yearsByDeputy=new Map<number,DeputyYear[]>();
+  const recordYears=(list:Deputy[],ownPeriod:Period)=>{
+    for(const d of list){
+      const arr=yearsByDeputy.get(d.id)??[];
+      arr.push({period:ownPeriod,cents:d.cents,noExercise:d.noExercise,heldMonths:d.heldMonths,exerciseReviewMonths:d.exerciseReviewMonths,exercisedMonths:d.exercisedMonths,hasCells:d.hasCells,use:d.use});
+      yearsByDeputy.set(d.id,arr);
+    }
+  };
+  recordYears(deputies,period);
   for(const e of entries.filter(e=>e.year!==sitePlan.defaultYear)){
-    const year=pubs.get(e.year)!,{summary:ys,suppliers:yp}=built.get(e.year)!,ids=year.scope.ids.filter(id=>!seen.has(id));
-    ids.forEach(id=>seen.add(id));
-    if(ids.length)extras.push({deputies:deputiesOf({ids,people:year.people,summary:ys,suppliers:yp}),period:{year:String(year.scope.year),coverage:year.scope.months.map(m=>m-1),minMonths:ys.minMonths,collectedAt:year.collectedAt}});
+    const year=pubs.get(e.year)!,{summary:ys,suppliers:yp}=built.get(e.year)!,yearPeriod={year:String(year.scope.year),coverage:year.scope.months.map(m=>m-1),minMonths:ys.minMonths,collectedAt:year.collectedAt};
+    const yearDeputies=deputiesOf({ids:year.scope.ids,people:year.people,summary:ys,suppliers:yp});
+    rosterByYear.set(e.year,yearDeputies);
+    recordYears(yearDeputies,yearPeriod);
+    const extraDeputies=yearDeputies.filter(d=>!seen.has(d.id));
+    extraDeputies.forEach(d=>seen.add(d.id));
+    if(extraDeputies.length)extras.push({deputies:extraDeputies,period:yearPeriod});
+  }
+  const deputyContent=new Map<number,DeputyContent>();
+  for(const {deputies:group,period:own} of [{deputies,period},...extras]){
+    const ownYear=Number(own.year),isDefault=ownYear===sitePlan.defaultYear,ownBuilt=built.get(ownYear)!,personSummaryById=new Map(ownBuilt.summary.people.map(x=>[x.id,x])),ownRoster=rosterByYear.get(ownYear)!;
+    for(const p of group){
+      const ownSummary=personSummaryById.get(p.id),att=ownBuilt.attendance,attPerson=att?.people[p.id],activity=activityById.get(p.id);
+      deputyContent.set(p.id,{
+        years:yearsByDeputy.get(p.id),
+        suppliers:{cells:ownBuilt.suppliers.people[p.id]??[],labels:ownBuilt.suppliers.suppliers},
+        months:isDefault?ownSummary?.months:undefined,
+        attendance:att&&attPerson?{labels:att.labels,person:attPerson}:null,
+        votes:activity?.votes,
+        bills:activity?.bills,
+        peers:ownRoster,
+      });
+    }
   }
   // The cache sits beside the output so an unchanged image is copied, not rendered again; the output folder itself is rebuilt every time.
   const share=siteOptions.shareImages?await generateShareImages({outDir,publicationId:STAGING,deputies,period,portraitsDir,pageDir:PAGE,cacheDir:finalDir+'.share-cache',ceilingNote:summary.ceiling?.note,renderer:shareRenderer}):null;
@@ -308,15 +342,20 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     await writeSenatorsSite(db,outDir,sitePlan.senators.publicationId,senatorPhotoIds);
     const senatorsIndex=JSON.parse(await fs.readFile(path.join(outDir,'senadores','index.json'),'utf8')) as {years:{year:number;file:string}[]};
     const orderedSenatorYears=[...senatorsIndex.years].sort((a,b)=>(a.year===sitePlan.defaultYear?-1:b.year===sitePlan.defaultYear?1:a.year-b.year));
+    const senatorYearsById=new Map<number,{year:number;totalCents:number;records:number}[]>();
     const seenSenators=new Set<number>();
     for(const y of orderedSenatorYears){
       const yData=JSON.parse(await fs.readFile(path.join(outDir,'senadores',y.file),'utf8')) as {collectedAt?:string;senators:(SenatorYearRecord&{photo?:string|null})[]};
       for(const s of yData.senators){
+        const list=senatorYearsById.get(s.senatorId)??[];
+        list.push({year:s.year,totalCents:s.totalCents,records:s.records});
+        senatorYearsById.set(s.senatorId,list);
         if(!s.name||!s.name.trim()||seenSenators.has(s.senatorId))continue;
         seenSenators.add(s.senatorId);
-        prerenderSenators.push({senatorId:s.senatorId,year:s.year,name:s.name,totalCents:s.totalCents,records:s.records,months:s.months,review:s.review,collectedAt:yData.collectedAt??null,photo:s.photo??null});
+        prerenderSenators.push({senatorId:s.senatorId,year:s.year,name:s.name,totalCents:s.totalCents,records:s.records,months:s.months,review:s.review,collectedAt:yData.collectedAt??null,photo:s.photo??null,byType:s.byType,byMonth:s.byMonth,suppliers:s.suppliers});
       }
     }
+    for(const s of prerenderSenators)s.years=(senatorYearsById.get(s.senatorId)??[]).sort((a,b)=>b.year-a.year);
   }
   const senatorShare=siteOptions.shareImages&&prerenderSenators.length
     ?await generateSenatorShareImages({outDir,senators:prerenderSenators,portraitsDir:path.join(outDir,'senadores','portraits'),pageDir:PAGE,cacheDir:finalDir+'.share-cache-senadores',renderer:shareRenderer})
@@ -326,7 +365,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   // Static pages first: both read the bare index.html, and the prerender overwrites it with the home page.
   await writeStaticPages(outDir,siteOptions);
   await writeImprensaPage(outDir,publicationId,deputies,share?.facts,period,siteOptions);
-  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,senatorShare?.names);
+  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names);
   const files=await listFiles(outDir),sizes=await Promise.all(files.map(async f=>(await fs.stat(f)).size));
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));
