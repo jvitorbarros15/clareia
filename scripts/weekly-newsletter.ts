@@ -1,7 +1,9 @@
+import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {Page} from 'playwright';
+import {withLock} from '../src/lock.ts';
 import {
   buildSnapshot,
   diffSnapshots,
@@ -129,6 +131,28 @@ function isValidIsoDate(value:string):boolean{
   return dt.getUTCFullYear()===year&&dt.getUTCMonth()===month-1&&dt.getUTCDate()===day;
 }
 
+function parseBaseUrl(base:string):URL{
+  let url:URL;
+  try{
+    url=new URL(base);
+  }catch{
+    throw new Error(`--base inválido: ${base}`);
+  }
+  if(!/^https?:$/.test(url.protocol)){
+    throw new Error(`--base deve usar http ou https: ${base}`);
+  }
+  return url;
+}
+
+export function resolveBaseUrl(base:string,relPath:string):string{
+  const url=parseBaseUrl(base);
+  const prefix=url.pathname.replace(/\/+$/,'');
+  const suffix=relPath.replace(/^\/+/,'');
+  url.pathname=`${prefix}/${suffix}`;
+  url.hash='';
+  return url.toString();
+}
+
 function parseArgs(argv:string[]):{base:string;date:string}{
   let base=DEFAULT_SITE_URL;
   let date=todayIso();
@@ -141,19 +165,11 @@ function parseArgs(argv:string[]):{base:string;date:string}{
       throw new Error(`Argumento não reconhecido: ${arg}`);
     }
   }
-  let url:URL;
-  try{
-    url=new URL(base);
-  }catch{
-    throw new Error(`--base inválido: ${base}`);
-  }
-  if(!/^https?:$/.test(url.protocol)){
-    throw new Error(`--base deve usar http ou https: ${base}`);
-  }
+  const url=parseBaseUrl(base);
   if(!isValidIsoDate(date)){
     throw new Error(`--date deve estar no formato YYYY-MM-DD: ${date}`);
   }
-  return {base:url.toString().replace(/\/+$/,''),date};
+  return {base:url.toString(),date};
 }
 
 async function fetchJson<T>(url:string):Promise<T>{
@@ -170,9 +186,10 @@ async function fetchText(url:string,optional=false):Promise<string|null>{
 }
 
 async function fetchPublishedSnapshot(base:string):Promise<Snapshot>{
-  const manifest=await fetchJson<PublishedManifest>(`${base}/manifest.json`);
+  const manifestUrl=resolveBaseUrl(base,'/manifest.json');
+  const manifest=await fetchJson<PublishedManifest>(manifestUrl);
   if(!manifest||typeof manifest.base!=='string'||!Array.isArray(manifest.years)||!manifest.years.length){
-    throw new Error(`Manifesto inválido em ${base}/manifest.json`);
+    throw new Error(`Manifesto inválido em ${manifestUrl}`);
   }
   const manifestBase=manifest.base.replace(/^\/+|\/+$/g,'');
   const normManifest={...manifest,base:manifestBase};
@@ -181,15 +198,16 @@ async function fetchPublishedSnapshot(base:string):Promise<Snapshot>{
 
   for(const entry of sortedYears){
     const folder=yearFolderOf(normManifest,entry.year);
-    const summary=await fetchJson<PublishedSummary>(`${base}/${folder}/summary.json`);
+    const summaryUrl=resolveBaseUrl(base,`/${folder}/summary.json`);
+    const summary=await fetchJson<PublishedSummary>(summaryUrl);
     if(!summary||!summary.scope||!Array.isArray(summary.scope.months)){
-      throw new Error(`Resumo inválido para ${entry.year} em ${base}/${folder}/summary.json`);
+      throw new Error(`Resumo inválido para ${entry.year} em ${summaryUrl}`);
     }
-    const attendanceText=await fetchText(`${base}/${folder}/presenca.json`,true);
+    const attendanceText=await fetchText(resolveBaseUrl(base,`/${folder}/presenca.json`),true);
     years.push({year:entry.year,summary,attendanceText});
   }
 
-  const votesUrl=`${base}/${manifestBase}/votacoes/index.json`;
+  const votesUrl=resolveBaseUrl(base,`/${manifestBase}/votacoes/index.json`);
   const votesIndex=await fetchJson<PublishedVotesIndex>(votesUrl);
   if(!votesIndex||!Array.isArray(votesIndex.votes)){
     throw new Error(`Índice de votações inválido em ${votesUrl}`);
@@ -295,9 +313,10 @@ async function renderImages(input:{
   date:string;
 }):Promise<void>{
   const {base,outDir,diff,next,date}=input;
-  const iconSvg=await fetchText(`${base}/icon.svg`);
+  const iconUrl=resolveBaseUrl(base,'/icon.svg');
+  const iconSvg=await fetchText(iconUrl);
   if(!iconSvg||!iconSvg.includes('<svg')){
-    throw new Error(`Logo inválida recebida de ${base}/icon.svg`);
+    throw new Error(`Logo inválida recebida de ${iconUrl}`);
   }
   const bannerHtml=renderBannerHtml({
     iconSvg,
@@ -330,7 +349,7 @@ async function renderImages(input:{
     }
 
     if(featuredVote){
-      const voteUrl=`${base}${votePath(featuredVote.id)}`;
+      const voteUrl=resolveBaseUrl(base,votePath(featuredVote.id));
       const voteContext=await browser.newContext({
         viewport:VOTE_VIEWPORT,
         reducedMotion:'reduce',
@@ -362,41 +381,52 @@ export async function runWeeklyNewsletter(options:{
   newsletterDir?:string;
   renderImagesFn?:typeof renderImages;
 }):Promise<{outDir:string;changed:boolean}>{
-  const base=options.base.replace(/\/+$/,'');
+  const base=parseBaseUrl(options.base).toString();
   const {date}=options;
+  if(!isValidIsoDate(date)){
+    throw new Error(`--date deve estar no formato YYYY-MM-DD: ${date}`);
+  }
   const newsletterDir=options.newsletterDir??NEWSLETTER_DIR;
   const snapshotFile=path.join(newsletterDir,'snapshot.json');
+  const lockFile=path.join(newsletterDir,'snapshot.lock');
   const outDir=path.join(newsletterDir,date);
 
-  const prev=await readPreviousSnapshot(snapshotFile);
-  if(isCompletedDate(prev,date)){
-    throw new Error(`Edição de ${date} já concluída em ${outDir}; nenhum arquivo foi alterado`);
-  }
+  return await withLock(async()=>{
+    const prev=await readPreviousSnapshot(snapshotFile);
+    if(isCompletedDate(prev,date)){
+      throw new Error(`Edição de ${date} já concluída em ${outDir}; nenhum arquivo foi alterado`);
+    }
 
-  const next=await fetchPublishedSnapshot(base);
-  const diff=diffSnapshots(prev,next);
+    const next=await fetchPublishedSnapshot(base);
+    const diff=diffSnapshots(prev,next);
 
-  const md=renderPostMarkdown(diff,next,{date});
-  const html=renderPostHtml(diff,next,{date});
+    const md=renderPostMarkdown(diff,next,{date});
+    const html=renderPostHtml(diff,next,{date});
 
-  await fs.mkdir(outDir,{recursive:true});
-  await fs.writeFile(path.join(outDir,'post.md'),md,'utf8');
-  await fs.writeFile(path.join(outDir,'post.html'),html,'utf8');
+    await fs.mkdir(outDir,{recursive:true});
+    await fs.writeFile(path.join(outDir,'post.md'),md,'utf8');
+    await fs.writeFile(path.join(outDir,'post.html'),html,'utf8');
 
-  if(diff.changed){
-    await (options.renderImagesFn??renderImages)({base,outDir,diff,next,date});
-  }else{
-    await removeGeneratedImages(outDir);
-  }
+    if(diff.changed){
+      await (options.renderImagesFn??renderImages)({base,outDir,diff,next,date});
+    }else{
+      await removeGeneratedImages(outDir);
+    }
 
-  // Save the snapshot only after posts and images succeed, so any failure keeps last week's baseline intact.
-  const completedDates=[...new Set([...(prev?.completedDates??[]),...(prev?.date?[prev.date]:[]),date])].sort();
-  const saved:SavedSnapshot={...next,date,completedDates};
-  const tmpFile=`${snapshotFile}.tmp`;
-  await fs.writeFile(tmpFile,JSON.stringify(saved,null,2)+'\n','utf8');
-  await fs.rename(tmpFile,snapshotFile);
+    // Save the snapshot only after posts and images succeed, so any failure keeps last week's baseline intact.
+    const completedDates=[...new Set([...(prev?.completedDates??[]),...(prev?.date?[prev.date]:[]),date])].sort();
+    const saved:SavedSnapshot={...next,date,completedDates};
+    const tmpFile=`${snapshotFile}.${process.pid}.${randomUUID()}.tmp`;
+    try{
+      await fs.writeFile(tmpFile,JSON.stringify(saved,null,2)+'\n','utf8');
+      await fs.rename(tmpFile,snapshotFile);
+    }catch(err){
+      await fs.rm(tmpFile,{force:true}).catch(()=>{});
+      throw err;
+    }
 
-  return {outDir,changed:diff.changed};
+    return {outDir,changed:diff.changed};
+  },lockFile);
 }
 
 async function main():Promise<void>{

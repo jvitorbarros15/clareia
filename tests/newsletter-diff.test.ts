@@ -19,6 +19,7 @@ import type {Snapshot,VoteSnapshot} from '../src/newsletter.ts';
 import {jpegSize,money,votePath} from '../src/prerender.ts';
 import {
   captureVoteScreenshot,
+  resolveBaseUrl,
   runWeeklyNewsletter,
   validateVoteCaptureBounds,
 } from '../scripts/weekly-newsletter.ts';
@@ -512,6 +513,218 @@ test('runWeeklyNewsletter requires the votes index on the first run and does not
     /Índice de votações inválido/,
   );
   await assert.rejects(fs.access(path.join(tmpDir,'snapshot.json')),{code:'ENOENT'});
+});
+
+test('runWeeklyNewsletter writes both posts and skips images when data is unchanged on a fresh date',async t=>{
+  const srv=await startFixtureServer((url,res)=>{
+    if(url==='/manifest.json'){
+      sendJson(res,{base:'data/pub-1',defaultYear:2026,years:[{year:2026,months:[1,2]}]});
+    }else if(url==='/data/pub-1/summary.json'){
+      sendJson(res,{scope:{year:2026,months:[1,2]},totalCents:4_500_000,records:500});
+    }else if(url==='/data/pub-1/votacoes/index.json'){
+      sendJson(res,{
+        schema:'clareia.party-votes-index.v1',
+        votes:[{
+          id:VOTE_NEW.id,
+          date:VOTE_NEW.date,
+          description:VOTE_NEW.description,
+          objects:[{billId:1,title:VOTE_NEW.title}],
+          declared:VOTE_NEW.declared,
+          approved:VOTE_NEW.approved,
+        }],
+      });
+    }else{
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  t.after(()=>srv.close());
+
+  const tmpDir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-newsletter-unchanged-'));
+  t.after(()=>fs.rm(tmpDir,{recursive:true,force:true}));
+
+  const first=await runWeeklyNewsletter({
+    base:srv.base,
+    date:'2026-04-12',
+    newsletterDir:tmpDir,
+    renderImagesFn:async({outDir})=>{
+      await fs.writeFile(path.join(outDir,'banner.jpg'),'banner-v1','utf8');
+      await fs.writeFile(path.join(outDir,'votacao.jpg'),'vote-v1','utf8');
+    },
+  });
+  assert.equal(first.changed,true);
+
+  const second=await runWeeklyNewsletter({
+    base:srv.base,
+    date:'2026-04-19',
+    newsletterDir:tmpDir,
+    renderImagesFn:async()=>{throw new Error('não deveria chamar Playwright sem alterações');},
+  });
+  assert.equal(second.changed,false);
+
+  const dir2=path.join(tmpDir,'2026-04-19');
+  const md=await fs.readFile(path.join(dir2,'post.md'),'utf8');
+  const html=await fs.readFile(path.join(dir2,'post.html'),'utf8');
+  assert.ok(md.includes('Não houve atualização'));
+  assert.ok(html.includes('Não houve atualização'));
+  await assert.rejects(fs.access(path.join(dir2,'banner.jpg')),{code:'ENOENT'});
+  await assert.rejects(fs.access(path.join(dir2,'votacao.jpg')),{code:'ENOENT'});
+
+  const saved=JSON.parse(await fs.readFile(path.join(tmpDir,'snapshot.json'),'utf8')) as SavedSnapshot;
+  assert.equal(saved.date,'2026-04-19');
+  assert.deepEqual(saved.completedDates,['2026-04-12','2026-04-19']);
+});
+
+test('resolveBaseUrl and runWeeklyNewsletter preserve query parameters on base URLs',async t=>{
+  assert.equal(
+    resolveBaseUrl('https://preview.example/?token=abc','/manifest.json'),
+    'https://preview.example/manifest.json?token=abc',
+  );
+  assert.equal(
+    resolveBaseUrl('https://preview.example/?token=abc','/icon.svg'),
+    'https://preview.example/icon.svg?token=abc',
+  );
+  assert.equal(
+    resolveBaseUrl('https://preview.example/staging/?token=abc#frag',votePath(VOTE_NEW.id)),
+    `https://preview.example/staging${votePath(VOTE_NEW.id)}?token=abc`,
+  );
+  assert.equal(
+    resolveBaseUrl('https://clareia.org','/manifest.json'),
+    'https://clareia.org/manifest.json',
+  );
+
+  const seen:string[]=[];
+  const srv=await startFixtureServer((url,res)=>{
+    seen.push(url);
+    const parsed=new URL(url,'http://127.0.0.1');
+    if(parsed.search!=='?token=abc'){
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    if(parsed.pathname==='/manifest.json'){
+      sendJson(res,{base:'data/pub-1',defaultYear:2026,years:[{year:2026,months:[1,2]}]});
+    }else if(parsed.pathname==='/data/pub-1/summary.json'){
+      sendJson(res,{scope:{year:2026,months:[1,2]},totalCents:4_500_000,records:500});
+    }else if(parsed.pathname==='/data/pub-1/votacoes/index.json'){
+      sendJson(res,{
+        schema:'clareia.party-votes-index.v1',
+        votes:[{
+          id:VOTE_NEW.id,
+          date:VOTE_NEW.date,
+          description:VOTE_NEW.description,
+          objects:[{billId:1,title:VOTE_NEW.title}],
+          declared:VOTE_NEW.declared,
+          approved:VOTE_NEW.approved,
+        }],
+      });
+    }else{
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  t.after(()=>srv.close());
+
+  const tmpDir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-newsletter-query-'));
+  t.after(()=>fs.rm(tmpDir,{recursive:true,force:true}));
+
+  let passedBase='';
+  const result=await runWeeklyNewsletter({
+    base:`${srv.base}/?token=abc`,
+    date:'2026-04-12',
+    newsletterDir:tmpDir,
+    renderImagesFn:async({base})=>{passedBase=base;},
+  });
+  assert.equal(result.changed,true);
+  assert.deepEqual(seen,[
+    '/manifest.json?token=abc',
+    '/data/pub-1/summary.json?token=abc',
+    '/data/pub-1/presenca.json?token=abc',
+    '/data/pub-1/votacoes/index.json?token=abc',
+  ]);
+  assert.equal(resolveBaseUrl(passedBase,'/icon.svg'),`${srv.base}/icon.svg?token=abc`);
+  assert.equal(resolveBaseUrl(passedBase,votePath(VOTE_NEW.id)),`${srv.base}${votePath(VOTE_NEW.id)}?token=abc`);
+});
+
+test('runWeeklyNewsletter holds an exclusive lock across the run and refuses concurrent runs',async t=>{
+  const srv=await startFixtureServer((url,res)=>{
+    if(url==='/manifest.json'){
+      sendJson(res,{base:'data/pub-1',defaultYear:2026,years:[{year:2026,months:[1,2]}]});
+    }else if(url==='/data/pub-1/summary.json'){
+      sendJson(res,{scope:{year:2026,months:[1,2]},totalCents:4_500_000,records:500});
+    }else if(url==='/data/pub-1/votacoes/index.json'){
+      sendJson(res,{
+        schema:'clareia.party-votes-index.v1',
+        votes:[{
+          id:VOTE_NEW.id,
+          date:VOTE_NEW.date,
+          description:VOTE_NEW.description,
+          objects:[{billId:1,title:VOTE_NEW.title}],
+          declared:VOTE_NEW.declared,
+          approved:VOTE_NEW.approved,
+        }],
+      });
+    }else{
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  t.after(()=>srv.close());
+
+  const tmpDir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-newsletter-lock-'));
+  t.after(()=>fs.rm(tmpDir,{recursive:true,force:true}));
+
+  let enteredImages!:()=>void;
+  const imagesEntered=new Promise<void>(resolve=>{enteredImages=resolve;});
+  let releaseImages!:()=>void;
+  const imagesGate=new Promise<void>(resolve=>{releaseImages=resolve;});
+
+  const firstRun=runWeeklyNewsletter({
+    base:srv.base,
+    date:'2026-04-12',
+    newsletterDir:tmpDir,
+    renderImagesFn:async({outDir})=>{
+      enteredImages();
+      await imagesGate;
+      await fs.writeFile(path.join(outDir,'banner.jpg'),'banner-1','utf8');
+      await fs.writeFile(path.join(outDir,'votacao.jpg'),'vote-1','utf8');
+    },
+  });
+
+  try{
+    await imagesEntered;
+    await fs.access(path.join(tmpDir,'snapshot.lock'));
+
+    await assert.rejects(
+      runWeeklyNewsletter({
+        base:srv.base,
+        date:'2026-04-19',
+        newsletterDir:tmpDir,
+        renderImagesFn:async()=>{throw new Error('não deveria renderizar');},
+      }),
+      /Outra tarefa possui/,
+    );
+    await assert.rejects(fs.access(path.join(tmpDir,'2026-04-19')),{code:'ENOENT'});
+    await assert.rejects(fs.access(path.join(tmpDir,'snapshot.json')),{code:'ENOENT'});
+  }finally{
+    releaseImages();
+  }
+
+  const first=await firstRun;
+  assert.equal(first.changed,true);
+  await assert.rejects(fs.access(path.join(tmpDir,'snapshot.lock')),{code:'ENOENT'});
+  const entries=await fs.readdir(tmpDir);
+  assert.ok(!entries.some(name=>name.endsWith('.tmp')));
+  const saved=JSON.parse(await fs.readFile(path.join(tmpDir,'snapshot.json'),'utf8')) as SavedSnapshot;
+  assert.equal(saved.date,'2026-04-12');
+
+  const after=await runWeeklyNewsletter({
+    base:srv.base,
+    date:'2026-04-19',
+    newsletterDir:tmpDir,
+    renderImagesFn:async()=>{throw new Error('não deveria renderizar');},
+  });
+  assert.equal(after.changed,false);
 });
 
 test('validateVoteCaptureBounds verifies result and first three party rows fit inside the visible clip',()=>{
