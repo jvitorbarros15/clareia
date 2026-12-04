@@ -55,6 +55,13 @@ async function listFiles(dir:string):Promise<string[]>{
   const entries=await fs.readdir(dir,{withFileTypes:true});
   return (await Promise.all(entries.map(e=>e.isDirectory()?listFiles(path.join(dir,e.name)):[path.join(dir,e.name)]))).flat();
 }
+// Windows antivirus or indexers can briefly lock a freshly written directory, causing transient EPERM/EBUSY on rename.
+async function renameDir(from:string,to:string):Promise<void>{
+  for(let attempt=0;;attempt++){
+    try{await fs.rename(from,to);return;}
+    catch(err){if(process.platform!=='win32'||attempt>=8||!['EPERM','EBUSY'].includes((err as NodeJS.ErrnoException).code??''))throw err;await new Promise<void>(r=>setTimeout(r,50*(attempt+1)));}
+  }
+}
 // Versions collected before the id left the supplier out still carry a hash of the CPF and name; unverified records get an id from non-identifying fields only.
 export const publicId=(r:Expense)=>hash(canonical({personId:r.personId,year:r.year,month:r.month,category:r.category,documentId:r.documentId,documentNumber:r.documentNumber,date:r.date,lot:r.lot,cents:r.cents,documentCents:r.documentCents,disallowedCents:r.disallowedCents,origin:r.origin,source:r.source?{url:r.source.url,row:r.source.row}:null}));
 // The audit read the records' JSON; the site splits them by column. Both must still be the audited content.
@@ -286,7 +293,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   const recordYears=(list:Deputy[],ownPeriod:Period)=>{
     for(const d of list){
       const arr=yearsByDeputy.get(d.id)??[];
-      arr.push({period:ownPeriod,cents:d.cents,noExercise:d.noExercise,heldMonths:d.heldMonths,hasCells:d.hasCells,use:d.use});
+      arr.push({period:ownPeriod,cents:d.cents,noExercise:d.noExercise,heldMonths:d.heldMonths,exerciseReviewMonths:d.exerciseReviewMonths,exercisedMonths:d.exercisedMonths,hasCells:d.hasCells,use:d.use});
       yearsByDeputy.set(d.id,arr);
     }
   };
@@ -319,7 +326,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   if(share)console.error(`Imagens de compartilhamento: ${share.rendered} geradas, ${share.reused} reaproveitadas, ${(share.ms/1000).toFixed(1)} s`);
   await writePortraitVariants(deputyJpegs,portraitCache);
   const publicationId=await dataFolderId(data);
-  await fs.rename(data,path.join(outDir,'data',publicationId));
+  await renameDir(data,path.join(outDir,'data',publicationId));
   const prerenderSenators:Senator[]=[];
   if(sitePlan.senators){
     const senatorPhotoIds=new Set<number>();
@@ -363,7 +370,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));
   await fs.rm(finalDir,{recursive:true,force:true});
-  await fs.rename(outDir,finalDir);
+  await renameDir(outDir,finalDir);
   return {publicationId,files:files.length,years:results};
 }
 

@@ -48,7 +48,7 @@ export function safeVoteId(id:string):string{
 export const votePath=(id:string)=>`/votacao/${safeVoteId(id)}`;
 export const money=(cents:number)=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}).replace(/^-/,'−');
 
-export type DeputyYear={period:Period;cents:number;noExercise:boolean;heldMonths:number[];hasCells:boolean;use?:CeilingUse};
+export type DeputyYear={period:Period;cents:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths?:number[];exercisedMonths?:number;hasCells:boolean;use?:CeilingUse};
 export type DeputyActivityVote={id:string;date:string;description:string;matters:string[];category:string};
 export type DeputyActivityBill={id:number;type:string;number:number;year:number;summary:string};
 export type DeputyContent={years?:DeputyYear[];suppliers?:{cells:SupplierCell[];labels:string[]};months?:readonly Pick<MonthSummary,'month'|'cents'|'held'>[];attendance?:{labels:string[];person:SiteAttendancePerson}|null;votes?:DeputyActivityVote[];keyVoteIds?:ReadonlySet<string>;bills?:DeputyActivityBill[];peers?:Deputy[]};
@@ -70,7 +70,7 @@ export function deputiesOf(input:{ids:number[];people:Person[];summary:SiteSumma
 
 export const spanOf=(period:Period)=>`${MONTH_ABBR[period.coverage[0]]}–${MONTH_ABBR[period.coverage.at(-1)!]} ${period.year}`;
 // Same words as partialNote and exclusionNote in real/app.js.
-export function exclusionNote(p:Deputy,period:Period):string{
+export function exclusionNote(p:Pick<Deputy,'heldMonths'|'exerciseReviewMonths'|'exercisedMonths'>,period:Period):string{
   if(p.heldMonths.length)return `Total parcial: ${p.heldMonths.length===1?`${MONTHS[p.heldMonths[0]].toLowerCase()} de ${period.year} está em revisão`:`${p.heldMonths.length} meses em revisão`} e fora da soma. Não entra em rankings nem comparações.`;
   if(p.exerciseReviewMonths.length)return `Exercício em revisão: ${p.exerciseReviewMonths.length===1?`${MONTHS[p.exerciseReviewMonths[0]].toLowerCase()} de ${period.year}`:`${p.exerciseReviewMonths.length} meses do recorte`}, as fontes oficiais divergem sobre o mandato. Não entra em rankings nem comparações.`;
   if(p.exercisedMonths<period.minMonths)return `Exerceu o mandato em ${p.exercisedMonths} de ${period.coverage.length} meses do recorte. Rankings e comparações incluem quem exerceu pelo menos ${period.minMonths} meses.`;
@@ -135,11 +135,15 @@ export function renderHome(shell:string,siteUrl:string):string{
   const ld={'@graph':[{'@type':'WebSite',name:'Clareia',url:siteUrl+'/',inLanguage:'pt-BR',description},{'@type':'Organization',name:'Projeto Clareia',url:siteUrl+'/',logo:siteUrl+ICON}]};
   return swap(headTags(shell,{title,description,url:siteUrl+'/',type:'website',image:icon(siteUrl)},ld),NOSCRIPT,noscript);
 }
+const CEILING_EXCLUDED_NOTE='Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.';
 function deputyYearRow(y:DeputyYear):string{
   const label=y.period.coverage.length?spanOf(y.period):y.period.year;
   const amount=y.noExercise?'Sem exercício confirmado':y.heldMonths.length&&!y.hasCells?'Em revisão':`${money(y.cents)}${y.heldMonths.length?' (total parcial)':''}`;
   const ceil=!y.noExercise&&!(y.heldMonths.length&&!y.hasCells)?ceilingLine(y.use,null):'';
-  return `<li>${esc(label)}: ${esc(amount)}${ceil?` · ${esc(ceil)}`:''}</li>`;
+  const note=ceil?exclusionNote({heldMonths:y.heldMonths,exerciseReviewMonths:y.exerciseReviewMonths??[],exercisedMonths:y.exercisedMonths??y.period.minMonths},y.period):'';
+  const excludedNote=ceil&&y.use?.status==='ok'&&y.use.excluded.length&&(!note||y.use.excluded.some(e=>e.reason!=='held'))?CEILING_EXCLUDED_NOTE:'';
+  const tail=[ceil,note,excludedNote].filter(Boolean).map(t=>` · ${esc(t)}`).join('');
+  return `<li>${esc(label)}: ${esc(amount)}${tail}</li>`;
 }
 function deputySuppliersHtml(p:Deputy,input?:{cells:SupplierCell[];labels:string[]}):string{
   if(!input?.cells.length||p.noExercise||(p.heldMonths.length&&!p.hasCells))return '';
@@ -258,7 +262,7 @@ export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publi
     <h1>${name}</h1>
     <p>Total: ${esc(total)}</p>
     <p>Percentual do teto: ${esc(percent)}</p>
-    ${uses.some(use=>use?.excluded.length)?'<p>Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</p>':''}
+    ${uses.some(use=>use?.excluded.length)?`<p>${CEILING_EXCLUDED_NOTE}</p>`:''}
     <p>Período: ${esc(spanOf(period))} · ${esc(cutoffOf(period))}</p>
     <p>Versão dos dados: ${esc(publicationId)}</p>
     <p>Dados oficiais da Câmara dos Deputados. Indisponível não significa zero. Gastar abaixo do teto, por si só, não indica regularidade nem irregularidade.

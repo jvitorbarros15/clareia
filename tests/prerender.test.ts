@@ -8,8 +8,20 @@ import {openDB} from '../src/store.ts';
 import {publishDomain,recordDomainAudit} from '../src/publications.ts';
 import {buildSite} from '../src/build-site.ts';
 import {createApp} from '../src/app.ts';
-import {snapshotId} from '../src/model.ts';
+import {canonical,hash,snapshotId} from '../src/model.ts';
 import type {Expense,Snapshot} from '../src/model.ts';
+import {TOTAL_LABELS,attendanceReport} from '../src/attendance.ts';
+import type {AttendancePage} from '../src/attendance.ts';
+import {buildSiteAttendance} from '../src/attendance-site.ts';
+import {billsReport} from '../src/bills.ts';
+import type {Bill} from '../src/bills.ts';
+import {buildBillsVersion,storeBillsVersion} from '../src/bills-publication.ts';
+import {votesReport} from '../src/votes.ts';
+import type {Ballot,Vote} from '../src/votes.ts';
+import {buildVotesVersion,storeVotesVersion} from '../src/votes-publication.ts';
+import {buildPeopleCoverage,storePeopleCoverage} from '../src/people-publication.ts';
+import type {TemporalReport} from '../src/people-temporal.ts';
+import type {CrosscheckReport} from '../src/people-legacy.ts';
 import {partyFieldsOf} from '../src/site-summary.ts';
 import {FIXED_PAGES,deputiesOf,loadStaticPages,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderEmbedState,renderHome,renderImprensa,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
 import type {Deputy,DeputyContent,PartyVote,Period,Senator} from '../src/prerender.ts';
@@ -888,6 +900,97 @@ test('buildSite writes monthly tables only for default-year deputies, not histor
     assert.ok(carlos.includes('<h2>Principais categorias de despesa</h2><ul><li>TEST: R$\u00a04,00</li></ul>'));
     assert.ok(carlos.includes('<h2>Principais fornecedores</h2><ul><li>Nome não exibido pelo Clareia: R$\u00a04,00</li></ul>'));
     assert.ok(!carlos.includes('<table>')&&!carlos.includes('Despesas por mês')&&!carlos.includes('Despesas mensais'));
+  }finally{
+    await db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('renderDeputy explains excluded months alongside the ceiling line on annual rows',()=>{
+  const counted=[{month:1,uf:'SP',expenseCents:10000,ceilingCents:40000,records:1}];
+  const baseUse={status:'ok' as const,counted,outside:[],expenseCents:10000,ceilingCents:40000,tenths:250};
+  const html=renderDeputy(shell,normal,period,SITE,null,null,{
+    years:[
+      {period:{year:'2026',coverage:[0,1,2,3,4,5,6,7,8,9,10,11],minMonths:6},cents:20000,noExercise:false,heldMonths:[],exercisedMonths:12,hasCells:true,use:{...baseUse,excluded:[{month:2,reason:'noCeiling'}]}},
+      {period,cents:30000,noExercise:false,heldMonths:[1],exercisedMonths:12,hasCells:true,use:{...baseUse,excluded:[{month:2,reason:'held'}]}},
+      {period:{year:'2024',coverage:[0,1,2,3,4,5,6,7,8,9,10,11],minMonths:6},cents:40000,noExercise:false,heldMonths:[],exercisedMonths:3,hasCells:true,use:{...baseUse,excluded:[{month:3,reason:'partial'}]}},
+      {period:{year:'2023',coverage:[0,1,2,3,4,5,6,7,8,9,10,11],minMonths:6},cents:50000,noExercise:false,heldMonths:[],exercisedMonths:12,hasCells:true,use:{...baseUse,excluded:[]}},
+    ],
+  });
+  assert.ok(html.includes('<li>Jan–Dez 2026: R$\u00a0200,00 · 25,0% do teto da cota de SP · Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</li>'));
+  assert.ok(html.includes('<li>Jan–Dez 2025: R$\u00a0300,00 (total parcial) · 25,0% do teto da cota de SP · Total parcial: fevereiro de 2025 está em revisão e fora da soma. Não entra em rankings nem comparações.</li>'));
+  assert.ok(html.includes('<li>Jan–Dez 2024: R$\u00a0400,00 · 25,0% do teto da cota de SP · Exerceu o mandato em 3 de 12 meses do recorte. Rankings e comparações incluem quem exerceu pelo menos 6 meses. · Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.</li>'));
+  assert.ok(html.includes('<li>Jan–Dez 2023: R$\u00a0500,00 · 25,0% do teto da cota de SP</li>'));
+});
+
+test('buildSite hands off published attendance, bills and key/non-key votes to prerendered deputy HTML',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-handoff-')),portraits=path.join(dir,'portraits'),db=await openDB(true);
+  await fs.mkdir(portraits);
+  try{
+    const v2025=version();
+    await publishDomain(db,'despesas',v2025);
+    await recordDomainAudit(db,v2025.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
+
+    const dim=(value:string)=>({status:'single' as const,value,values:[value],rows:[0]});
+    const temporal:TemporalReport={
+      schema:'clareia.people-temporal.v1',ruleVersion:'camara.history-reported-change.v1',historySha256:hash('h'),
+      scope:{legislature:57,start:'2025-01-01',end:'2025-01-31',sampleIds:[1,2]},
+      createdAt:'2025-03-01T00:00:00Z',status:'review-required',publicAttributionEnabled:false,
+      people:[
+        {id:1,collectionStatus:'stable',events:[],intervals:[],months:[{year:2025,month:1,start:'',end:'',partialScope:false,exercise:'full',party:dim('PL'),uf:dim('SP'),financialCollection:'not-collected'}],issues:[]},
+        {id:2,collectionStatus:'stable',events:[],intervals:[],months:[{year:2025,month:1,start:'',end:'',partialScope:false,exercise:'full',party:dim('PT'),uf:dim('BA'),financialCollection:'not-collected'}],issues:[]},
+      ],
+    };
+    const crosscheck:CrosscheckReport={
+      schema:'clareia.people-crosscheck.v1',legacySha256:hash('l'),temporalSha256:hash(canonical(temporal)),historySha256:hash('h'),discoverySha256:hash('d'),
+      scope:temporal.scope,createdAt:'2025-03-01T00:00:00Z',status:'review-required',publicAttributionEnabled:false,dateSemantics:'boundary-days-and-open-ends-unconfirmed',
+      people:[1,2].map(id=>({id,legacyStatus:'stable' as const,partyComparisonStatus:'compared' as const,partyChanges:[],months:[{year:2025,month:1,v2Exercise:'full',legacy:'reported-exercise' as const,periodRows:[0],openEnd:false,comparison:'no-automatic-resolution' as const}]})),
+    };
+    const coverage=buildPeopleCoverage(temporal,crosscheck,{status:'passed',temporalSha256:hash(canonical(temporal))},'2025-03-01T00:00:00Z');
+    await storePeopleCoverage(db,coverage);
+    await recordDomainAudit(db,coverage.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
+
+    const bill:Bill={id:1001,type:'PL',number:10,year:2025,presentedAt:'2025-01-10T10:00',summary:'Altera lei <1>',situation:'Aguardando Parecer',situationAt:null,url:null,authors:[{deputyId:1,order:1,proponent:true}],otherAuthors:0,otherProponents:0,issues:[],normStatus:'none',norm:null};
+    const bReport=billsReport(2025,{bills:[bill],people:[{id:1,proposed:1,joint:0,coauthored:0,norms:0}],metrics:{propositions:1,selected:1,held:0,orphanAuthorRows:0,normsResolved:0,normsUnresolved:0}},[],'2025-03-01T00:00:00Z');
+    const billsVer=buildBillsVersion([{report:bReport,audit:{status:'passed',contentSha256:bReport.contentSha256}}],'2025-03-01T00:00:00Z');
+    await storeBillsVersion(db,billsVer);
+    await recordDomainAudit(db,billsVer.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
+
+    const votes:Vote[]=[
+      {id:'2481234-5',date:'2025-01-15',organ:'PLEN',approved:'1',kind:'merito',description:'Aprovado o projeto',objects:[{billId:1001,title:'PL 10/2025',summary:'Altera lei'}],declared:{yes:1,no:0,other:0},observed:{Sim:1},ballots:1,issues:[]},
+      {id:'2481234-9',date:'2025-01-14',organ:'PLEN',approved:'0',kind:'requerimento',description:'Requerimento de urgência',objects:[],declared:{yes:0,no:1,other:0},observed:{'Não':1},ballots:1,issues:[]},
+    ];
+    const ballots:Ballot[]=[['2481234-5',1,'Sim'],['2481234-9',1,'Não']];
+    const vReport=votesReport(2025,{votes,ballots,metrics:{votes:2,nominal:2,reconciled:2,held:0,ballots:2,orphanBallots:0,categories:{'Não':1,Sim:1}}},[],'2025-03-01T00:00:00Z');
+    const votesVer=buildVotesVersion([{report:vReport,ballots,audit:{status:'passed',contentSha256:vReport.contentSha256}}],'2025-03-01T00:00:00Z');
+    await storeVotesVersion(db,votesVer);
+    await recordDomainAudit(db,votesVer.id,'passed',{checkedAt:'2025-03-02T00:00:00Z'});
+
+    const totals:[number,string][]=[[105,'100,00%'],[4,'3,81%'],[100,'100,00%'],[95,'95,00%'],[2,'2,00%'],[3,'3,00%']];
+    const attPages:AttendancePage[]=[
+      {deputyId:1,year:2025,totals:totals.map(([count,percent],i)=>({label:TOTAL_LABELS[i],count,percent})),days:[],issues:[]},
+      {deputyId:2,year:2025,totals:null,days:[],issues:['no-data']},
+    ];
+    const attReport=attendanceReport(2025,attPages,attPages,[],'2025-03-01T00:00:00Z');
+    const attendance=buildSiteAttendance(attReport,{status:'passed',contentSha256:attReport.contentSha256,sample:{daysChecked:1}},2025);
+
+    const dist=path.join(dir,'dist');
+    await buildSite(db,dist,portraits,{siteUrl:SITE,sitemap:true},{
+      defaultYear:2025,
+      years:[{year:2025,publicationId:v2025.id,ceiling:null,attendance}],
+    });
+
+    const ana=await fs.readFile(path.join(dist,'deputado','1-ana-souza.html'),'utf8');
+    assert.ok(ana.includes(`<h2>Presença no plenário (2025)</h2><ul><li>${TOTAL_LABELS[0]}: 105 (100,00%)</li>`));
+    assert.ok(ana.includes(`<li>${TOTAL_LABELS[5]}: 3 (3,00%)</li></ul>`));
+    assert.ok(ana.includes('<h2>Votações recentes</h2><ul><li><a href="/votacao/2481234-5">PL 10/2025</a> — 15/01/2025 — Sim</li><li>Requerimento de urgência — 14/01/2025 — Não</li></ul>'));
+    assert.ok(!ana.includes('/votacao/2481234-9'));
+    assert.ok(ana.includes('<h2>Projetos recentes</h2><ul><li><a href="https://www.camara.leg.br/propostas-legislativas/1001" rel="noopener noreferrer">PL 10/2025</a>: Altera lei &lt;1&gt;</li></ul>'));
+
+    const ze=await fs.readFile(path.join(dist,'deputado','2-ze-avila.html'),'utf8');
+    assert.ok(!ze.includes('Presença no plenário'));
+    assert.ok(!ze.includes('Votações recentes'));
+    assert.ok(!ze.includes('Projetos recentes'));
   }finally{
     await db.close();
     await fs.rm(dir,{recursive:true,force:true});
