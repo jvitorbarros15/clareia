@@ -3970,6 +3970,109 @@ check('attendance: a year without presenca.json has no Presença section and no 
   await page.close();
 });
 
+check('acompanhar: empty state suggests by name for the selected UF (not top spender), and return visit shows novo badge and brief stats', async () => {
+  const page = await at(1440);
+  try {
+    const info = await page.evaluate(() => {
+      const C = window.Clareia;
+      const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
+      const top = C.byTotal()[0];
+      const active = C.all().filter(p => !p.noExercise);
+      const otherUf = [...new Set(active.map(p => p.uf).filter(uf => uf && uf !== top.uf))].sort()[0] || null;
+      const brExpected = [...active].sort(byName).slice(0, 3).map(p => p.id);
+      const ufExpected = otherUf ? active.filter(p => p.uf === otherUf).sort(byName).slice(0, 3).map(p => p.id) : [];
+      const noExerciseId = C.all().find(p => p.noExercise)?.id ?? null;
+      const comparable = C.byTotal().filter(C.comparable);
+      const topCells = C.cells(top);
+      const byCat = new Map();
+      for (const r of topCells) byCat.set(r.category, (byCat.get(r.category) || 0) + r.amount);
+      const topCat = [...byCat].sort((a, b) => b[1] - a[1] || C.label(a[0]).localeCompare(C.label(b[0]), 'pt-BR'))[0];
+      return {
+        topId: top.id, topName: top.name, topMoney: C.money(C.sum(topCells)), topCatLabel: topCat ? C.label(topCat[0]) : null,
+        comparableCount: comparable.length, otherUf, brExpected, ufExpected, noExerciseId,
+        coverageLen: window.ClareiaData.coverage.length,
+      };
+    });
+    needCase(Boolean(info.otherUf && info.ufExpected.length), 'the published data has a UF distinct from the top spender');
+    const emptyCopy = await text(page.locator('#saved-list .saved-empty'));
+    assert.ok(emptyCopy.includes('do Brasil'), `initial empty state mentions Brasil: ${emptyCopy}`);
+    assert.doesNotMatch(emptyCopy, /ranking|mais gastou|mais buscados/i, 'empty state copy avoids ranking terms');
+    assert.ok((await text(page.locator('#acompanhar .saved-panel'))).includes('Sem cadastro. Nenhum e-mail ou alerta externo é enviado.'));
+    const brIds = await page.locator('#saved-list .saved-empty [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow));
+    assert.deepEqual(brIds, info.brExpected, 'initial suggestions are first 3 by name');
+
+    await page.locator(`[data-p-uf="${info.otherUf}"]`).click();
+    await page.locator('[data-p=apply-state]').click();
+    const ufCopy = await text(page.locator('#saved-list .saved-empty'));
+    assert.ok(ufCopy.includes(info.otherUf), `filtered empty state mentions ${info.otherUf}: ${ufCopy}`);
+    assert.doesNotMatch(ufCopy, /ranking|mais gastou|mais buscados/i, 'filtered empty state copy avoids ranking terms');
+    const ufIds = await page.locator('#saved-list .saved-empty [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow));
+    assert.deepEqual(ufIds, info.ufExpected, `suggestions follow ${info.otherUf} sorted by name`);
+    assert.ok(!ufIds.includes(info.topId), 'empty state does not offer the top spender when another UF is selected');
+
+    await page.locator('#scope-chip [data-action=reset]').click();
+    await page.locator('#compare-a').selectOption(info.topId);
+    await page.locator(`#comparacao [data-p-follow="${info.topId}"]`).click();
+    assert.equal(await page.locator('#acompanhar .follow-new').count(), 0, 'newly followed deputy has no novo badge');
+    assert.equal(await page.locator('#acompanhar .follow-news').count(), 0, 'no news list right after following');
+    const storedNow = await page.evaluate(() => JSON.parse(localStorage.getItem('clareia-last-visit')));
+    assert.ok(storedNow && typeof storedNow.at === 'string' && storedNow.people[info.topId]?.months === info.coverageLen, 'snapshot stored immediately on follow');
+
+    await page.locator('#acompanhar [data-p=brief]').click();
+    await page.waitForSelector('#detail[open] .brief-person');
+    const briefText = await text(page.locator('#detail .brief-person'));
+    assert.ok(briefText.includes(clean(info.topMoney)), `brief shows exact current-year total: ${briefText}`);
+    if (info.comparableCount > 0) assert.match(briefText, /(?:acima|abaixo) da média|Na média/, `brief compares with average: ${briefText}`);
+    if (info.topCatLabel) assert.ok(briefText.includes(info.topCatLabel), `brief shows top category ${info.topCatLabel}: ${briefText}`);
+    assert.ok(await page.locator('#detail .brief-person [data-p-event]').count() >= 1, 'brief keeps event buttons');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#detail').open);
+
+    await page.evaluate(id => {
+      const visit = JSON.parse(localStorage.getItem('clareia-last-visit'));
+      visit.people[id].months = 0;
+      localStorage.setItem('clareia-last-visit', JSON.stringify(visit));
+    }, info.topId);
+    await page.reload();
+    await page.waitForSelector('.full-portal');
+    assert.equal(await page.locator('#acompanhar .follow-new').count(), 1, 'return visit shows novo badge');
+    assert.match(await page.locator('#acompanhar .follow-new').textContent(), /novo/i);
+    const newsText = await text(page.locator('#acompanhar .follow-news'));
+    assert.ok(newsText.includes('Novidades desde sua última visita'), `news list heading: ${newsText}`);
+    assert.ok(newsText.includes(info.topName) && newsText.includes('novo mês publicado'), `news list names deputy and change: ${newsText}`);
+    const afterReturn = await page.evaluate(() => JSON.parse(localStorage.getItem('clareia-last-visit')));
+    assert.equal(afterReturn.people[info.topId].months, info.coverageLen, 'snapshot updated after rendering return visit');
+
+    await page.reload();
+    await page.waitForSelector('.full-portal');
+    assert.equal(await page.locator('#acompanhar .follow-new').count(), 0, 'no novo badge on next visit without changes');
+    assert.equal(await page.locator('#acompanhar .follow-news').count(), 0, 'no news list when nothing changed');
+
+    await page.locator(`#saved-list [data-p-follow="${info.topId}"]`).click();
+    const afterUnfollow = await page.evaluate(() => JSON.parse(localStorage.getItem('clareia-last-visit')));
+    assert.equal(Object.hasOwn(afterUnfollow.people, info.topId), false, 'unfollow removes person from snapshot');
+
+    if (info.noExerciseId) {
+      await page.evaluate(id => {
+        localStorage.setItem('clareia-favorites', JSON.stringify([id]));
+      }, info.noExerciseId);
+      await page.reload();
+      await page.waitForSelector('.full-portal');
+      await page.locator('#acompanhar [data-p=brief]').click();
+      await page.waitForSelector('#detail[open] .brief-person');
+      const noExText = await text(page.locator('#detail .brief-person'));
+      assert.match(noExText, /sem dados/i, `noExercise deputy shows sem dados: ${noExText}`);
+      assert.doesNotMatch(noExText, /R\$|%/, `noExercise deputy shows no money or percentage: ${noExText}`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('#detail').open);
+    }
+
+    await page.locator('.footer [data-p=reset-saved]').click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('clareia-last-visit')), null, 'footer reset removes clareia-last-visit');
+    assert.deepEqual(page.errors, []);
+  } finally { await page.close(); }
+});
+
 (async () => {
   browser = await chromium.launch({ headless: true });
   let failed = 0, ran = 0, skipped = 0;

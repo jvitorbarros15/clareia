@@ -1,5 +1,35 @@
 (() => {
   'use strict';
+  const SNAPSHOT_CHANGES = {
+    months: 'novo mês publicado',
+    votes: 'novo voto',
+    bills: 'novo projeto',
+    attendance: 'presença atualizada',
+  };
+  function diffSnapshot(old, now) {
+    if (!old || typeof old !== 'object' || !now || typeof now !== 'object') return [];
+    const changes = [];
+    const monthsChanged = Array.isArray(old.months) && Array.isArray(now.months)
+      ? now.months.some(m => !old.months.includes(m))
+      : (() => {
+        const a = Array.isArray(old.months) ? old.months.length : typeof old.months === 'number' ? old.months : null;
+        const b = Array.isArray(now.months) ? now.months.length : typeof now.months === 'number' ? now.months : null;
+        return a !== null && b !== null && b > a;
+      })();
+    if (monthsChanged) changes.push('months');
+    if (typeof now.votes === 'number' && (old.votes === null ? now.votes > 0 : typeof old.votes === 'number' && now.votes > old.votes)) {
+      changes.push('votes');
+    }
+    if (typeof now.bills === 'number' && (old.bills === null ? now.bills > 0 : typeof old.bills === 'number' && now.bills > old.bills)) {
+      changes.push('bills');
+    }
+    if (typeof now.attendance === 'string' && now.attendance.length > 0 && old.attendance !== now.attendance) {
+      changes.push('attendance');
+    }
+    return changes;
+  }
+  globalThis.ClareiaFollow = { diffSnapshot, SNAPSHOT_CHANGES };
+  if (typeof window === 'undefined' || !window.Clareia) return;
   const C = window.Clareia;
   const { compact, money, number, escape: esc, icon } = C;
   const $ = s => document.querySelector(s);
@@ -14,6 +44,40 @@
   const PALETTE = ['#1d7a6e','#c2731a','#3b5bdb','#8a4f7d','#5d6470','#7a9a2e','#b5443c','#2f8fb0','#a8741a','#6a4fb3','#9a9a9a','#d4a72c'];
   const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
   const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { C.toast('O navegador não permitiu salvar. A seleção continua disponível nesta visita.'); } };
+  const VISIT_KEY = 'clareia-last-visit';
+  let storedVisit = null, visitSaved = false;
+  const visitNews = new Map();
+  function snapshotOf(p) {
+    const info = window.ClareiaData.activitySummary(p.officialId);
+    const votes = info?.votes ? Object.values(info.votes).reduce((n, v) => n + v, 0) : null;
+    const bills = info?.bills ? info.bills.proposed + info.bills.coauthored : null;
+    return { months: COVERAGE.length, votes, bills, attendance: window.ClareiaData.attendanceVersion ?? null };
+  }
+  function saveVisit() {
+    const people = {};
+    for (const id of state.favorites) {
+      const p = C.person(id);
+      if (p) people[id] = snapshotOf(p);
+    }
+    save(VISIT_KEY, { at: new Date().toISOString(), people });
+  }
+  function initVisitNews() {
+    storedVisit = read(VISIT_KEY, null);
+    visitNews.clear();
+    const people = storedVisit && typeof storedVisit === 'object' && storedVisit.people && typeof storedVisit.people === 'object' ? storedVisit.people : null;
+    if (!people) return;
+    for (const id of state.favorites) {
+      const p = C.person(id);
+      if (!p) continue;
+      const changes = diffSnapshot(people[id] ?? null, snapshotOf(p));
+      if (changes.length) visitNews.set(id, changes);
+    }
+  }
+  function recordVisit() {
+    if (visitSaved || C.state.house === 'senado') return;
+    visitSaved = true;
+    if (state.favorites.size || storedVisit) saveVisit();
+  }
   const ROSTER_STEP=12,MAP_STEP=10;
   const state = {
     highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
@@ -362,11 +426,30 @@
   ]; }
 
   function timeline() {return events(state.timeline).map((e,i)=>`<button class="timeline-event p-reveal" data-p-event="${e.action}" data-value="${e.value}"><span class="timeline-dot"></span><time>${e.date}</time><div><h3>${e.title}</h3><p>${e.text}</p></div>${ext()}</button>`).join('');}
+  function followNewsList() {
+    const items = [...state.favorites].map(id => [C.person(id), visitNews.get(id)]).filter(([p, changes]) => p && changes?.length);
+    if (!items.length) return '';
+    return `<div class="follow-news" aria-live="polite"><h4>Novidades desde sua última visita</h4><ul>${items.map(([p, changes]) => `<li><strong>${esc(p.name)}</strong>: ${changes.map(c => SNAPSHOT_CHANGES[c]).join(', ')}</li>`).join('')}</ul></div>`;
+  }
+  function followSuggestions() {
+    const uf = C.state.uf;
+    return C.all().filter(p => !p.noExercise && (uf === 'Brasil' || p.uf === uf)).sort(byName).slice(0, 3);
+  }
   function savedList() {
-    return state.favorites.size?`<div class="saved-people">${[...state.favorites].map(id=>{const p=C.person(id);return `<div>${C.avatar(p)}<button data-action="profile" data-id="${id}"><b>${esc(p.name)}</b><small>${esc([p.uf,p.ufNote].filter(Boolean).join(" · "))} · abrir perfil</small></button>${followButton(id)}</div>`;}).join('')}</div>`:`<div class="saved-empty"><span class="saved-orbit" aria-hidden="true">+</span><h3>Comece por uma pessoa.</h3><p>Salve um perfil e volte para explorar sua atividade.</p><button class="p-primary" data-p-follow="${C.byTotal()[0].id}">Acompanhar ${esc(C.byTotal()[0].name)} +</button></div>`;
+    if (state.favorites.size) {
+      return `<div class="saved-people">${[...state.favorites].map(id => {
+        const p = C.person(id);
+        const hasNews = Boolean(visitNews.get(id)?.length);
+        return `<div>${C.avatar(p)}<button data-action="profile" data-id="${id}"><b>${esc(p.name)}${hasNews ? ' <span class="follow-new">novo</span>' : ''}</b><small>${esc([p.uf, p.ufNote].filter(Boolean).join(' · '))} · abrir perfil</small></button>${followButton(id)}</div>`;
+      }).join('')}</div>`;
+    }
+    const uf = C.state.uf;
+    const where = uf === 'Brasil' ? 'do Brasil' : `de ${esc(uf)} (${esc(UF[uf]?.[0] ?? uf)})`;
+    const suggestions = followSuggestions();
+    return `<div class="saved-empty"><span class="saved-orbit" aria-hidden="true">+</span><h3>Comece por uma pessoa.</h3><p>Salve um perfil e volte para explorar sua atividade.${suggestions.length ? ` Sugestões de deputados ${where}:` : ''}</p>${suggestions.length ? `<div class="saved-suggestions">${suggestions.map(p => `<button type="button" class="outline-button" data-p-follow="${esc(p.id)}">Acompanhar ${esc(p.name)} +</button>`).join('')}</div>` : ''}</div>`;
   }
   function following() {
-    return `${intro('08','A política continua','Acompanhe o que muda.','Construa sua própria lista de acompanhamento. Os favoritos ficam salvos apenas neste navegador.')}<div class="following-grid"><div class="timeline-panel"><div class="timeline-heading"><h3>Linha do tempo do mandato</h3><label class="sr-only" for="timeline-person">Pessoa da linha do tempo</label><select id="timeline-person">${peopleOptions(state.timeline,false)}</select>${personFilter('timeline-person')}</div><div class="timeline">${timeline()}</div><p class="p-small">Linha do tempo desta versão publicada.</p></div><aside class="saved-panel"><div class="saved-heading"><h3>Meu acompanhamento</h3><span>${state.favorites.size}</span></div><div id="saved-list">${savedList()}</div><button class="outline-button weekly-button" data-p="brief" ${!state.favorites.size?'disabled':''}>Abrir resumo dos acompanhados ${icon('arrow')}</button><p class="p-small">Sem cadastro. Nenhum e-mail ou alerta externo é enviado.</p></aside></div>`;
+    return `${intro('08','A política continua','Acompanhe o que muda.','Construa sua própria lista de acompanhamento. Os favoritos ficam salvos apenas neste navegador.')}<div class="following-grid"><div class="timeline-panel"><div class="timeline-heading"><h3>Linha do tempo do mandato</h3><label class="sr-only" for="timeline-person">Pessoa da linha do tempo</label><select id="timeline-person">${peopleOptions(state.timeline,false)}</select>${personFilter('timeline-person')}</div><div class="timeline">${timeline()}</div><p class="p-small">Linha do tempo desta versão publicada.</p></div><aside class="saved-panel"><div class="saved-heading"><h3>Meu acompanhamento</h3><span>${state.favorites.size}</span></div>${followNewsList()}<div id="saved-list">${savedList()}</div><button class="outline-button weekly-button" data-p="brief" ${!state.favorites.size?'disabled':''}>Abrir resumo dos acompanhados ${icon('arrow')}</button><p class="p-small">Sem cadastro. Nenhum e-mail ou alerta externo é enviado.</p></aside></div>`;
   }
   function closing() {
     return `<div class="closing-top">${label('09','A sua próxima pergunta')}<h2>Curiosidade é <br>um bom começo.</h2><p>Você não precisa conhecer o vocabulário do Congresso. <br>Comece com uma pergunta. Termine nos registros.</p><div class="closing-questions">${['Quem mais gastou por mês?',`Compare ${C.byTotal()[0].name.split(' ')[0]} e ${C.byTotal()[1].name.split(' ')[0]}`,'Quem gastou menos?'].map(q=>`<button data-question="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div></div><div class="trust-row"><div><span>01</span><h3>Fonte à vista</h3><p>Cada número tem um caminho até os registros.</p></div><div><span>02</span><h3>Contexto primeiro</h3><p>Período, cobertura e definição acompanham a comparação.</p></div><div><span>03</span><h3>Limites explícitos</h3><p>Ausência de dados nunca vira zero ou uma resposta inventada.</p></div></div><button class="p-link" data-action="methodology">Conheça a metodologia ${ext()}</button>`;
@@ -475,7 +558,9 @@
     const main=$('#main');
     main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="#presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
     C.scopeChip();
+    initVisitNews();
     main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
+    recordVisit();
     hydrateKeyVote();
     fillFooter();
     document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta na busca':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
@@ -539,6 +624,7 @@
       if(id==='votacoes')renderPart('vote-activity',voteActivity);
       else renderPart(id,render);
     }
+    recordVisit();
     watchMotion();
   }
   function updateFollowCount() {
@@ -603,7 +689,42 @@
     const ppl=scopePeople();
     C.showDialog('Como chegamos nisso?',`<p class="records-note">${scopeText()} · contagem dos deputados desta versão</p><table class="data-table"><thead><tr><th>Deputado(a)</th><th>ID Câmara</th></tr></thead><tbody>${ppl.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.officialId)}</td></tr>`).join('')}</tbody><tfoot><tr><th>Total</th><td>${ppl.length}</td></tr></tfoot></table><p class="fixture-note">Não há avaliação de qualidade do mandato.</p>`);
   }
-  function brief() {C.showDialog('Seu resumo de acompanhamento',`<p class="records-note">Seleção local · ${C.span()}. Nenhuma notificação foi enviada.</p>${[...state.favorites].map(id=>`<section class="brief-person"><h3>${esc(C.person(id).name)}</h3>${events(id).slice(0,2).map(e=>`<button data-p-event="${e.action}" data-value="${e.value}"><small>${e.date}</small><b>${e.title}</b><span>${e.text} ↗︎</span></button>`).join('')}</section>`).join('')||'<p>Acompanhe uma pessoa para montar seu resumo.</p>'}`);}
+  function topCategoryOf(cells) {
+    const byCat = new Map();
+    for (const r of cells) byCat.set(r.category, (byCat.get(r.category) || 0) + r.amount);
+    let best = null;
+    for (const [cat, amount] of byCat) {
+      if (!best || amount > best.amount || (amount === best.amount && lab(cat).localeCompare(lab(best.cat), 'pt-BR') < 0)) {
+        best = { cat, amount };
+      }
+    }
+    return best;
+  }
+  function brief() {
+    const comparablePeople = C.byTotal().filter(C.comparable);
+    const mean = comparablePeople.length ? comparablePeople.reduce((n, q) => n + C.sum(C.cells(q)), 0) / comparablePeople.length : null;
+    const body = [...state.favorites].map(id => {
+      const p = C.person(id);
+      const personCells = C.cells(p);
+      const hasData = !p.noExercise && C.count(personCells) > 0;
+      const total = hasData ? C.sum(personCells) : null;
+      const totalText = hasData ? money(total) : 'sem dados';
+      const top = hasData ? topCategoryOf(personCells) : null;
+      const topText = top ? `${esc(lab(top.cat))} (${compact(top.amount)})` : 'sem dados';
+      let comparisonRow = '';
+      if (hasData && C.comparable(p) && mean !== null) {
+        const cmp = C.compareValues(total, mean);
+        const labelText = cmp.equal || (cmp.percent !== null && Math.round(cmp.percent * 10) === 0)
+          ? `Na média (${compact(mean)})`
+          : cmp.percent !== null
+            ? `${number(cmp.percent)}% ${cmp.more ? 'acima' : 'abaixo'} da média (${compact(mean)})`
+            : `${compact(cmp.diff)} ${cmp.more ? 'acima' : 'abaixo'} da média (${compact(mean)})`;
+        comparisonRow = `<dt>Em relação à média</dt><dd>${labelText}</dd>`;
+      }
+      return `<section class="brief-person"><h3>${esc(p.name)}</h3><dl class="brief-stats"><dt>Total em ${esc(C.state.year)}</dt><dd>${totalText}</dd>${comparisonRow}<dt>Maior categoria</dt><dd>${topText}</dd></dl>${events(id).slice(0,2).map(e=>`<button data-p-event="${e.action}" data-value="${e.value}"><small>${e.date}</small><b>${e.title}</b><span>${e.text} ↗︎</span></button>`).join('')}</section>`;
+    }).join('') || '<p>Acompanhe uma pessoa para montar seu resumo.</p>';
+    C.showDialog('Seu resumo de acompanhamento', `<p class="records-note">Seleção local · ${C.span()}. Nenhuma notificação foi enviada.</p>${body}`);
+  }
   function assistant() {C.showDialog('Sua investigação começa aqui',`<div class="assistant-intro"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><h3>Qual número você quer entender?</h3><p>Escolha uma pergunta ou escreva a sua. A busca consulta os registros oficiais desta versão, sem IA conectada.</p></div><form id="assistant-form"><label class="sr-only" for="assistant-query">Sua pergunta</label><textarea id="assistant-query" placeholder="Ex.: quem mais gastou por mês?" maxlength="300" required></textarea><button class="p-primary" type="submit">Investigar ${icon('arrow')}</button></form><div class="assistant-examples">${['Quem mais gastou por mês?','Quem mais gastou com passagens?','Quem gastou menos?'].map(q=>`<button data-p-ask="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div><p class="p-small">Cobertura: ${C.all().length} deputados, despesas de ${C.span()}.</p>`);setTimeout(()=>$('#assistant-query')?.focus(),30);}
   function runAsk(q) {C.closeDialog().then(()=>{C.ask(q);$('#answer-slot').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'center'});});}
   C.portalActive=()=>state.month!==COVER||state.highlightCategory!==null||state.othersOpen||state.mapUF!==null||state.mapMetric!=='total'||state.from!==1||state.to!==COVERAGE.length;
@@ -631,7 +752,7 @@
     if(b.dataset.pSupplier){expenseEvidence(b.dataset.category,b.dataset.pSupplier);return;}
     if(b.dataset.pDrill){supplierDetail(b.dataset.pDrill);return;}
     if(b.dataset.pAddCompare){state.a=b.dataset.pAddCompare;if(state.b===state.a)state.b=C.byTotal().find(p=>p.id!==state.a).id;renderPart('comparacao',comparison);if(editorial){C.toast(`${C.person(state.a).name.split(' ')[0]} entrou na comparação, ao lado de ${C.person(state.b).name.split(' ')[0]}.`);const h=$('#comparacao h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true});}}$('#comparacao').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'start'});return;}
-    if(b.dataset.pFollow){const id=b.dataset.pFollow;state.favorites.has(id)?state.favorites.delete(id):state.favorites.add(id);save('clareia-favorites',[...state.favorites]);const section=b.closest('.p-section');updateSaved();(section?.querySelector(`[data-p-follow="${id}"]`)||section?.querySelector('[data-p-follow]'))?.focus({preventScroll:true});C.toast(state.favorites.has(id)?'Perfil salvo neste navegador.':'Perfil removido do acompanhamento.');return;}
+    if(b.dataset.pFollow){const id=b.dataset.pFollow;state.favorites.has(id)?state.favorites.delete(id):state.favorites.add(id);visitNews.delete(id);save('clareia-favorites',[...state.favorites]);saveVisit();const section=b.closest('.p-section');updateSaved();(section?.querySelector(`[data-p-follow="${id}"]`)||section?.querySelector('[data-p-follow]'))?.focus({preventScroll:true});C.toast(state.favorites.has(id)?'Perfil salvo neste navegador.':'Perfil removido do acompanhamento.');return;}
     if(b.dataset.pUf){state.mapUF=b.dataset.pUf;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch(`[data-p-uf="${state.mapUF}"]`);return;}
     if(b.dataset.pCategory){expenseEvidence(b.dataset.pCategory);return;}
     if(b.dataset.pMonth){state.month=+b.dataset.pMonth;renderPart('despesas',spending);focusMatch(`[data-p-month="${state.month}"]`);return;}
@@ -673,7 +794,7 @@
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
       case 'top':window.scrollTo({top:0,behavior:state.motion?'smooth':'instant'});break;
       case 'coverage':C.showDialog('Cobertura desta versão',`<div class="text-content"><h3>O que esta versão cobre.</h3><p>${C.all().length} deputados, ${C.span()}, despesas da cota parlamentar com dados oficiais da Câmara. Emendas individuais com ligação revisada de autoria (Portal da Transparência/CGU) ficam no perfil do deputado e na aba Emendas.</p><p>${window.ClareiaData.billsApproved||window.ClareiaData.votesApproved?`${[window.ClareiaData.billsApproved?'':'Projetos',window.ClareiaData.votesApproved?'':'Votações',window.ClareiaData.patrimonyVersion?'Resultados eleitorais':'Eleições e patrimônio'].filter(Boolean).join(', ')} ainda não foram coletados nesta versão.`:window.ClareiaData.patrimonyVersion?'Projetos, votações nominais e resultados eleitorais ainda não foram coletados.':'Projetos, votações, eleições e patrimônio ainda não foram coletados.'}</p>${window.ClareiaData.patrimonyVersion?'<p>Patrimônio declarado nas candidaturas, com dados oficiais do TSE, fica no perfil do deputado.</p>':''}<p>A busca usa regras locais, sem IA conectada. Favoritos ficam só neste navegador.</p></div>`);break;
-      case 'reset-saved':state.favorites.clear();save('clareia-favorites',[]);updateAll();updateFollowCount();C.toast('Favoritos locais apagados.');break;
+      case 'reset-saved':state.favorites.clear();visitNews.clear();storedVisit=null;save('clareia-favorites',[]);try{localStorage.removeItem(VISIT_KEY);}catch{}updateAll();updateFollowCount();C.toast('Favoritos locais apagados.');break;
     }
   });
   document.addEventListener('click',e=>{

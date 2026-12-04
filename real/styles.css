@@ -1357,3 +1357,13 @@ body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
 .profile-source-link .icon{width:13px;height:13px}
 .profile-source-link:hover{color:var(--ink)}
 @media(prefers-reduced-motion:reduce){.key-vote-controls button[data-slide] span{transition:none}}
+.follow-new{display:inline-flex;align-items:center;margin-left:6px;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font:700 12px/1.3 var(--sans,Arial,sans-serif);vertical-align:middle}
+.follow-news{margin:0 0 18px;padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;background:var(--surface)}
+.follow-news h4{margin:0 0 8px;font:700 13px/1.4 var(--sans,Arial,sans-serif);color:var(--accent)}
+.follow-news ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}
+.saved-empty p{max-width:34ch}
+.saved-suggestions{display:grid;gap:8px;margin-top:4px}
+.saved-suggestions .outline-button{width:100%;min-height:44px;justify-content:center;text-align:center;overflow-wrap:anywhere}
+.brief-stats{margin:0 0 14px}
+.brief-stats dt{color:var(--muted)}
+.brief-stats dd{font-weight:600;font-variant-numeric:tabular-nums}
