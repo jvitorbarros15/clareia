@@ -699,6 +699,15 @@ async function measureTargets(page, selectors) {
   return report;
 }
 
+check('real footer newsletter link', async () => {
+  const page = await at(1440);
+  await page.waitForSelector('.footer-links');
+  const link = page.locator('.footer-links a[href="https://clareiaorg.substack.com"]');
+  assert.equal(await link.count(), 1);
+  assert.equal(await link.getAttribute('rel'), 'noopener');
+  assert.equal(await link.getAttribute('target'), '_blank');
+});
+
 for (const width of [1440, 768, 390]) {
   check(`real 44px targets (${width})`, async () => {
     const page = await at(width);
