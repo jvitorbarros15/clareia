@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import {scanCpfs} from '../src/cpf-scan.ts';
 import {
   buildSnapshot,
@@ -12,7 +16,13 @@ import {
   renderPostMarkdown,
 } from '../src/newsletter.ts';
 import type {Snapshot,VoteSnapshot} from '../src/newsletter.ts';
-import {money,votePath} from '../src/prerender.ts';
+import {jpegSize,money,votePath} from '../src/prerender.ts';
+import {
+  captureVoteScreenshot,
+  runWeeklyNewsletter,
+  validateVoteCaptureBounds,
+} from '../scripts/weekly-newsletter.ts';
+import type {SavedSnapshot,VoteCaptureBounds} from '../scripts/weekly-newsletter.ts';
 
 const VOTE_OLD:VoteSnapshot={
   id:'2500001-10',
@@ -323,4 +333,295 @@ test('renderBannerHtml embeds icon.svg as data URL, escapes headline and has no 
   assert.ok(banner.includes('Projeto Clareia'));
   assert.ok(!banner.includes('/portraits/'));
   assert.equal((banner.match(/<img /g)??[]).length,1);
+});
+
+async function startFixtureServer(handler:(url:string,res:http.ServerResponse)=>void):Promise<{base:string;close:()=>Promise<void>}>{
+  const server=http.createServer((req,res)=>{
+    handler(req.url??'/',res);
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const addr=server.address();
+  if(!addr||typeof addr==='string')throw new Error('Endereço de teste inválido');
+  return {
+    base:`http://127.0.0.1:${addr.port}`,
+    close:()=>{
+      server.closeAllConnections();
+      return new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));
+    },
+  };
+}
+
+function sendJson(res:http.ServerResponse,body:unknown,status=200):void{
+  res.writeHead(status,{'content-type':'application/json; charset=utf-8'});
+  res.end(JSON.stringify(body));
+}
+
+test('runWeeklyNewsletter detects an already completed date before touching draft files or images',async t=>{
+  let months2026=[1,2];
+  const srv=await startFixtureServer((url,res)=>{
+    if(url==='/manifest.json'){
+      sendJson(res,{base:'data/pub-1',defaultYear:2026,years:[{year:2025,months:[1,2,3]},{year:2026,months:months2026}]});
+    }else if(url==='/data/pub-1/2025/summary.json'){
+      sendJson(res,{scope:{year:2025,months:[1,2,3]},totalCents:10_000_000,records:1200});
+    }else if(url==='/data/pub-1/2025/presenca.json'){
+      sendJson(res,{schema:'clareia.site-attendance.v1',year:2025});
+    }else if(url==='/data/pub-1/summary.json'){
+      sendJson(res,{scope:{year:2026,months:months2026},totalCents:4_500_000,records:500});
+    }else if(url==='/data/pub-1/votacoes/index.json'){
+      sendJson(res,{
+        schema:'clareia.party-votes-index.v1',
+        votes:[{
+          id:VOTE_NEW.id,
+          date:VOTE_NEW.date,
+          description:VOTE_NEW.description,
+          objects:[{billId:1,title:VOTE_NEW.title}],
+          declared:VOTE_NEW.declared,
+          approved:VOTE_NEW.approved,
+        }],
+      });
+    }else{
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  t.after(()=>srv.close());
+
+  const tmpDir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-newsletter-'));
+  t.after(()=>fs.rm(tmpDir,{recursive:true,force:true}));
+
+  const stubImages=async({outDir}:{outDir:string})=>{
+    await fs.writeFile(path.join(outDir,'banner.jpg'),'banner-v1','utf8');
+    await fs.writeFile(path.join(outDir,'votacao.jpg'),'vote-v1','utf8');
+  };
+
+  const first=await runWeeklyNewsletter({
+    base:srv.base,
+    date:'2026-04-12',
+    newsletterDir:tmpDir,
+    renderImagesFn:stubImages,
+  });
+  assert.equal(first.changed,true);
+
+  const dir1=path.join(tmpDir,'2026-04-12');
+  const snapFile=path.join(tmpDir,'snapshot.json');
+  const mdBefore=await fs.readFile(path.join(dir1,'post.md'),'utf8');
+  const htmlBefore=await fs.readFile(path.join(dir1,'post.html'),'utf8');
+  const bannerBefore=await fs.readFile(path.join(dir1,'banner.jpg'),'utf8');
+  const voteBefore=await fs.readFile(path.join(dir1,'votacao.jpg'),'utf8');
+  const snapBefore=await fs.readFile(snapFile,'utf8');
+  assert.ok(!mdBefore.includes('Não houve atualização'));
+  assert.deepEqual((JSON.parse(snapBefore) as SavedSnapshot).completedDates,['2026-04-12']);
+
+  await assert.rejects(
+    runWeeklyNewsletter({
+      base:srv.base,
+      date:'2026-04-12',
+      newsletterDir:tmpDir,
+      renderImagesFn:async()=>{throw new Error('não deveria renderizar');},
+    }),
+    /já concluída/,
+  );
+
+  assert.equal(await fs.readFile(path.join(dir1,'post.md'),'utf8'),mdBefore);
+  assert.equal(await fs.readFile(path.join(dir1,'post.html'),'utf8'),htmlBefore);
+  assert.equal(await fs.readFile(path.join(dir1,'banner.jpg'),'utf8'),bannerBefore);
+  assert.equal(await fs.readFile(path.join(dir1,'votacao.jpg'),'utf8'),voteBefore);
+  assert.equal(await fs.readFile(snapFile,'utf8'),snapBefore);
+
+  // A failed run on a new date does not mark it completed, so retrying succeeds.
+  months2026=[1,2,3];
+  await assert.rejects(
+    runWeeklyNewsletter({
+      base:srv.base,
+      date:'2026-04-19',
+      newsletterDir:tmpDir,
+      renderImagesFn:async()=>{throw new Error('erro temporário na imagem');},
+    }),
+    /erro temporário na imagem/,
+  );
+  assert.equal(await fs.readFile(snapFile,'utf8'),snapBefore);
+
+  const retried=await runWeeklyNewsletter({
+    base:srv.base,
+    date:'2026-04-19',
+    newsletterDir:tmpDir,
+    renderImagesFn:stubImages,
+  });
+  assert.equal(retried.changed,true);
+  const snapAfter=JSON.parse(await fs.readFile(snapFile,'utf8')) as SavedSnapshot;
+  assert.deepEqual(snapAfter.completedDates,['2026-04-12','2026-04-19']);
+
+  // Earlier completed dates remain protected too.
+  await assert.rejects(
+    runWeeklyNewsletter({
+      base:srv.base,
+      date:'2026-04-12',
+      newsletterDir:tmpDir,
+      renderImagesFn:stubImages,
+    }),
+    /já concluída/,
+  );
+  assert.equal(await fs.readFile(path.join(dir1,'post.md'),'utf8'),mdBefore);
+  assert.equal(await fs.readFile(path.join(dir1,'banner.jpg'),'utf8'),bannerBefore);
+});
+
+test('runWeeklyNewsletter requires the votes index on the first run and does not save an empty baseline',async t=>{
+  let votesResponse:'404'|'invalid'='404';
+  const srv=await startFixtureServer((url,res)=>{
+    if(url==='/manifest.json'){
+      sendJson(res,{base:'data/pub-1',defaultYear:2026,years:[{year:2026,months:[1,2]}]});
+    }else if(url==='/data/pub-1/summary.json'){
+      sendJson(res,{scope:{year:2026,months:[1,2]},totalCents:4_500_000,records:500});
+    }else if(url==='/data/pub-1/votacoes/index.json'){
+      if(votesResponse==='404'){
+        res.writeHead(404);
+        res.end();
+      }else{
+        sendJson(res,{schema:'clareia.party-votes-index.v1'});
+      }
+    }else{
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  t.after(()=>srv.close());
+
+  const tmpDir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-newsletter-404-'));
+  t.after(()=>fs.rm(tmpDir,{recursive:true,force:true}));
+
+  await assert.rejects(
+    runWeeklyNewsletter({
+      base:srv.base,
+      date:'2026-04-12',
+      newsletterDir:tmpDir,
+      renderImagesFn:async()=>{throw new Error('não deveria renderizar');},
+    }),
+    /HTTP 404/,
+  );
+  await assert.rejects(fs.access(path.join(tmpDir,'snapshot.json')),{code:'ENOENT'});
+  await assert.rejects(fs.access(path.join(tmpDir,'2026-04-12')),{code:'ENOENT'});
+
+  votesResponse='invalid';
+  await assert.rejects(
+    runWeeklyNewsletter({
+      base:srv.base,
+      date:'2026-04-12',
+      newsletterDir:tmpDir,
+      renderImagesFn:async()=>{throw new Error('não deveria renderizar');},
+    }),
+    /Índice de votações inválido/,
+  );
+  await assert.rejects(fs.access(path.join(tmpDir,'snapshot.json')),{code:'ENOENT'});
+});
+
+test('validateVoteCaptureBounds verifies result and first three party rows fit inside the visible clip',()=>{
+  const box=(top:number,bottom:number,left=366,right=1074)=>({top,bottom,left,right,width:right-left,height:bottom-top});
+  const ok:VoteCaptureBounds={
+    viewport:{width:1100,height:900},
+    clip:{top:0,bottom:900,left:340,right:1100},
+    result:box(120,280),
+    partyRows:[box(600,670),box(670,740),box(740,810)],
+    totalPartyRows:18,
+  };
+  assert.deepEqual(validateVoteCaptureBounds(ok),[]);
+
+  const croppedThird:VoteCaptureBounds={
+    ...ok,
+    partyRows:[box(700,770),box(770,840),box(840,925)],
+  };
+  const thirdIssues=validateVoteCaptureBounds(croppedThird);
+  assert.equal(thirdIssues.length,1);
+  assert.match(thirdIssues[0],/linha de partido 3/);
+
+  const clippedResult:VoteCaptureBounds={
+    ...ok,
+    clip:{top:80,bottom:900,left:340,right:1100},
+    result:box(40,200),
+  };
+  const resultIssues=validateVoteCaptureBounds(clippedResult);
+  assert.equal(resultIssues.length,1);
+  assert.match(resultIssues[0],/resultado da votação/);
+
+  const emptyRows:VoteCaptureBounds={
+    ...ok,
+    partyRows:[],
+    totalPartyRows:0,
+  };
+  assert.match(validateVoteCaptureBounds(emptyRows).join('; '),/nenhuma linha de partido/);
+});
+
+test('captureVoteScreenshot positions result and first three party rows into 1100x900 and refuses uncapturable layouts',async t=>{
+  const launched=await import('playwright').then(({chromium})=>chromium.launch()).catch((err:unknown)=>{
+    t.skip(String((err as Error).message));
+    return null;
+  });
+  if(!launched)return;
+  const browser=launched;
+  t.after(()=>browser.close());
+
+  const votePage=(titleHeight:number,spacerHeight:number)=>`<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  dialog#detail{position:fixed;top:0;right:0;left:auto;bottom:0;width:760px;height:900px;max-height:900px;margin:0;padding:0;border:0;overflow-y:auto;background:#fff}
+  .dialog-header{position:sticky;top:0;height:80px;background:#fff;border-bottom:1px solid #ccc}
+  .vote-detail-title{height:${titleHeight}px}
+  .vote-result{height:180px}
+  .visitor-poll{height:300px}
+  .spacer{height:${spacerHeight}px}
+  .party-vote-row{height:90px;border-bottom:1px solid #eee}
+</style>
+</head>
+<body>
+  <dialog id="detail" open>
+    <div class="dialog-header"><h2>Votação por partido</h2></div>
+    <div class="dialog-body">
+      <h3 class="vote-detail-title">PEC 66/2023</h3>
+      <section class="vote-result"><p>Aprovado</p></section>
+      <section class="visitor-poll"><p>Enquete</p></section>
+      <div class="spacer"></div>
+      <ul class="party-vote-rows">
+        <li class="party-vote-row"><button class="party-vote-toggle">Partido 1</button></li>
+        <li class="party-vote-row"><button class="party-vote-toggle">Partido 2</button></li>
+        <li class="party-vote-row"><button class="party-vote-toggle">Partido 3</button></li>
+        <li class="party-vote-row"><button class="party-vote-toggle">Partido 4</button></li>
+        <li class="party-vote-row"><button class="party-vote-toggle">Partido 5</button></li>
+      </ul>
+    </div>
+  </dialog>
+</body>
+</html>`;
+
+  const srv=await startFixtureServer((url,res)=>{
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8'});
+    if(url==='/votacao/fits'){
+      res.end(votePage(360,0));
+    }else{
+      res.end(votePage(100,700));
+    }
+  });
+  t.after(()=>srv.close());
+
+  const tmpDir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-vote-shot-'));
+  t.after(()=>fs.rm(tmpDir,{recursive:true,force:true}));
+
+  const context=await browser.newContext({viewport:{width:1100,height:900},reducedMotion:'reduce',deviceScaleFactor:1});
+  t.after(()=>context.close());
+  const page=await context.newPage();
+
+  const okFile=path.join(tmpDir,'votacao.jpg');
+  await captureVoteScreenshot(page,`${srv.base}/votacao/fits`,okFile);
+  const scrolled=await page.evaluate('document.querySelector("#detail").scrollTop') as number;
+  assert.ok(scrolled>0);
+  const bytes=await fs.readFile(okFile);
+  assert.deepEqual(jpegSize(bytes),{width:1100,height:900});
+
+  const badFile=path.join(tmpDir,'votacao-bad.jpg');
+  await assert.rejects(
+    captureVoteScreenshot(page,`${srv.base}/votacao/too-tall`,badFile),
+    /fora do viewport 1100x900/,
+  );
+  await assert.rejects(fs.access(badFile),{code:'ENOENT'});
 });
