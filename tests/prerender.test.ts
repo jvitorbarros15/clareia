@@ -753,7 +753,7 @@ test('renderDeputy fills noscript sections with expected amounts, escaped suppli
 
   assert.ok(html.includes('<h2>Presença no plenário (2025)</h2><ul><li>Presenças: 120 (92,31%)</li><li>Ausências justificadas: 10 (7,69%)</li></ul>'));
 
-  assert.ok(html.includes('<li><a href="/votacao/2481234-5">PL 10/2025</a> — 20/11/2025 — Sim</li>'));
+  assert.ok(html.includes('<li><a href="/votacao/2481234-5">PL 10/2025</a>: Substitutivo — 20/11/2025 — Sim</li>'));
   assert.ok(html.includes('<li>Requerimento &lt;urgência&gt; — 19/11/2025 — Não</li>'));
   assert.ok(!html.includes('/votacao/9999999-1'));
   assert.ok(!html.includes('PL 6/2025'));
@@ -987,7 +987,7 @@ test('buildSite hands off published attendance, bills and key/non-key votes to p
     const ana=await fs.readFile(path.join(dist,'deputado','1-ana-souza.html'),'utf8');
     assert.ok(ana.includes(`<h2>Presença no plenário (2025)</h2><ul><li>${TOTAL_LABELS[0]}: 105 (100,00%)</li>`));
     assert.ok(ana.includes(`<li>${TOTAL_LABELS[5]}: 3 (3,00%)</li></ul>`));
-    assert.ok(ana.includes('<h2>Votações recentes</h2><ul><li><a href="/votacao/2481234-5">PL 10/2025</a> — 15/01/2025 — Sim</li><li>Requerimento de urgência — 14/01/2025 — Não</li></ul>'));
+    assert.ok(ana.includes('<h2>Votações recentes</h2><ul><li><a href="/votacao/2481234-5">PL 10/2025</a>: Aprovado o projeto — 15/01/2025 — Sim</li><li>Requerimento de urgência — 14/01/2025 — Não</li></ul>'));
     assert.ok(!ana.includes('/votacao/2481234-9'));
     assert.ok(ana.includes('<h2>Projetos recentes</h2><ul><li><a href="https://www.camara.leg.br/propostas-legislativas/1001" rel="noopener noreferrer">PL 10/2025</a>: Altera lei &lt;1&gt;</li></ul>'));
 
@@ -1089,6 +1089,74 @@ test('historical-only deputies pick peers from their own published-year roster a
     assert.ok(aliceHtml.includes('<h2>Outros deputados de Minas Gerais</h2><ul><li><a href="/deputado/12-bruno-antigo">Bruno Antigo</a></li></ul>'));
   }finally{
     await db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('same-day non-key votes on the same bill include distinct escaped descriptions and avoid duplicating identical matter titles',()=>{
+  const html=renderDeputy(shell,normal,period,SITE,null,null,{
+    votes:[
+      {id:'2481234-1',date:'2025-11-20',description:'Requerimento de <urgência>',matters:['PL 10/2025'],category:'Sim'},
+      {id:'2481234-2',date:'2025-11-20',description:'Substitutivo ao projeto',matters:['PL 10/2025'],category:'Sim'},
+      {id:'2481234-3',date:'2025-11-19',description:'  PL 20/2025  ',matters:['PL 20/2025'],category:'Não'},
+    ],
+  });
+  const section=/<h2>Votações recentes<\/h2><ul>(.*?)<\/ul>/.exec(html)?.[1]??'';
+  assert.deepEqual(section.match(/<li>.*?<\/li>/g),[
+    '<li>PL 10/2025: Requerimento de &lt;urgência&gt; — 20/11/2025 — Sim</li>',
+    '<li>PL 10/2025: Substitutivo ao projeto — 20/11/2025 — Sim</li>',
+    '<li>PL 20/2025 — 19/11/2025 — Não</li>',
+  ]);
+  assert.ok(!section.includes('/votacao/')&&!section.includes('<urgência>'));
+});
+
+test('historical peers sort and rotate by published roster names before using canonical names for links',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-peer-order-'));
+  try{
+    await fs.writeFile(path.join(dir,'index.html'),shell);
+    const make=(id:number,name:string):Deputy=>({...normal,id,name,uf:'SP'});
+    const current=[make(1,'Daniela Nova')];
+    const roster2024=[
+      make(1,'Ana Antiga'),
+      make(3,'Carlos Antigo'),
+      make(4,'Eduardo Antigo'),
+      make(5,'Eva Antiga'),
+      make(6,'Fábio Antigo'),
+      make(7,'Gabriel Antigo'),
+      make(8,'Helena Antiga'),
+    ];
+    const extraDeputies=roster2024.filter(d=>d.id!==1);
+    const content=new Map<number,DeputyContent>([
+      [1,{peers:current}],
+      ...extraDeputies.map((d):[number,DeputyContent]=>[d.id,{peers:roster2024}]),
+    ]);
+    await writePrerendered(dir,'pub1',current,period,resolveOptions({siteUrl:SITE}),new Map(),[{deputies:extraDeputies,period:{...period,year:'2024'}}],[],[],content);
+    const peerLinks=(html:string)=>{
+      const section=/<h2>Outros deputados de São Paulo<\/h2><ul>(.*?)<\/ul>/.exec(html)?.[1]??'';
+      return section.match(/<a href="[^"]+">[^<]+<\/a>/g)??[];
+    };
+    const carlos=await fs.readFile(path.join(dir,'deputado','3-carlos-antigo.html'),'utf8');
+    assert.deepEqual(peerLinks(carlos),[
+      '<a href="/deputado/4-eduardo-antigo">Eduardo Antigo</a>',
+      '<a href="/deputado/5-eva-antiga">Eva Antiga</a>',
+      '<a href="/deputado/6-fabio-antigo">Fábio Antigo</a>',
+      '<a href="/deputado/7-gabriel-antigo">Gabriel Antigo</a>',
+      '<a href="/deputado/8-helena-antiga">Helena Antiga</a>',
+    ]);
+    const helena=await fs.readFile(path.join(dir,'deputado','8-helena-antiga.html'),'utf8');
+    assert.deepEqual(peerLinks(helena),[
+      '<a href="/deputado/1-daniela-nova">Daniela Nova</a>',
+      '<a href="/deputado/3-carlos-antigo">Carlos Antigo</a>',
+      '<a href="/deputado/4-eduardo-antigo">Eduardo Antigo</a>',
+      '<a href="/deputado/5-eva-antiga">Eva Antiga</a>',
+      '<a href="/deputado/6-fabio-antigo">Fábio Antigo</a>',
+    ]);
+    for(const html of [carlos,helena]){
+      for(const [,href] of html.matchAll(/href="(\/deputado\/[^"]+)"/g)){
+        await fs.access(path.join(dir,`${href.slice(1)}.html`));
+      }
+    }
+  }finally{
     await fs.rm(dir,{recursive:true,force:true});
   }
 });
