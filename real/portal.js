@@ -395,7 +395,7 @@
     const cards = votes.map((v, i) => {
       const context = C.voteContext(v);
       return `<div class="key-vote-home-inner${carousel ? ' key-vote-slide' : ''}"${i ? ' inert aria-hidden="true"' : ''}>
-      <div class="key-vote-info"><p class="p-kicker">${carousel ? 'Votações-chave' : 'Última votação-chave'}</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
+      <div class="key-vote-info"><p class="p-kicker">${carousel ? 'Votações-chave' : 'Última votação-chave'}</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${C.voteMajorityNote(v) ? `<p class="vote-majority-note">${esc(C.voteMajorityNote(v))}</p>` : ''}${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
       ${carousel ? C.votePollMarkup(`home-${i}`, true) : C.votePollMarkup('home')}
       <div class="key-vote-actions"><a class="outline-button" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido ${icon('arrow')}</a>${carousel ? '' : allVotes}</div>
     </div>`;
