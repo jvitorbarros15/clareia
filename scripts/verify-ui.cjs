@@ -4012,6 +4012,7 @@ check('acompanhar: empty state suggests by name for the selected UF (not top spe
 
     await page.locator('#scope-chip [data-action=reset]').click();
     await page.locator('#compare-a').selectOption(info.topId);
+    await page.locator('#compare-b').selectOption(await page.evaluate(() => window.Clareia.byTotal()[1].id));
     await page.locator(`#comparacao [data-p-follow="${info.topId}"]`).click();
     assert.equal(await page.locator('#acompanhar .follow-new').count(), 0, 'newly followed deputy has no novo badge');
     assert.equal(await page.locator('#acompanhar .follow-news').count(), 0, 'no news list right after following');

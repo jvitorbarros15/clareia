@@ -702,10 +702,10 @@
   }
   function brief() {
     const comparablePeople = C.byTotal().filter(C.comparable);
-    const mean = comparablePeople.length ? comparablePeople.reduce((n, q) => n + C.sum(C.cells(q)), 0) / comparablePeople.length : null;
+    const mean = comparablePeople.length ? comparablePeople.reduce((n, q) => n + C.sum(q.cells), 0) / comparablePeople.length : null;
     const body = [...state.favorites].map(id => {
       const p = C.person(id);
-      const personCells = C.cells(p);
+      const personCells = p.cells;
       const hasData = !p.noExercise && C.count(personCells) > 0;
       const total = hasData ? C.sum(personCells) : null;
       const totalText = hasData ? money(total) : 'sem dados';
