@@ -1,0 +1,220 @@
+import {createHash} from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {XMLParser} from 'fast-xml-parser';
+
+export const USER_AGENT='Clareia/1.0 (+https://clareia.org)';
+export const WINDOW_HOURS=72;
+export const SUMMARY_MAX=400;
+export const CAROUSEL_MAX=4;
+export const LOW_CONFIDENCE=0.25;
+export const CLUSTER_THRESHOLD=0.4;
+export const CLUSTER_MIN_SHARED=3;
+export const MAX_FEED_BYTES=8*1024*1024;
+export const TOPICS=['votacao','projeto','gastos-emendas','agenda','parlamentares','fora-do-escopo'] as const;
+export type Topic=typeof TOPICS[number];
+export const OUT_OF_SCOPE:Topic='fora-do-escopo';
+
+export type NewsSource={id:string;name:string;feeds:string[];note?:string};
+export type NewsItem={id:string;outlet:string;outletName:string;title:string;url:string;publishedAt:string;summary:string};
+export type ClassifiedItem=NewsItem&{topic:Topic;confidence:number;probability:number;clusterId:string};
+export type FeedStatus={outlet:string;url:string;ok:boolean;items:number;error?:string};
+export type Cluster={id:string;topic:Topic;items:ClassifiedItem[];outlets:string[];latest:string;important:boolean;representative:ClassifiedItem};
+export type FetchLike=(url:string,init:{headers:Record<string,string>;signal:AbortSignal})=>Promise<{ok:boolean;status:number;headers:{get(name:string):string|null};arrayBuffer():Promise<ArrayBuffer>}>;
+export type Classify=(state:string)=>Promise<{topic:Topic;confidence:number;probability:number}>;
+
+const ENTITIES:Record<string,string>={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”'};
+const decodeEntities=(s:string)=>s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,(m,e:string)=>{
+  if(e[0]==='#'){const code=e[1]?.toLowerCase()==='x'?parseInt(e.slice(2),16):parseInt(e.slice(1),10);return Number.isFinite(code)&&code>0&&code<0x110000?String.fromCodePoint(code):' ';}
+  return ENTITIES[e.toLowerCase()]??m;
+});
+const stripTags=(s:string)=>s.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi,' ').replace(/<[^>]*>/g,' ');
+export function stripHtml(input:string,max=SUMMARY_MAX):string{
+  const text=stripTags(decodeEntities(stripTags(input))).replace(/\s+/g,' ').trim();
+  if(text.length<=max)return text;
+  const cut=text.slice(0,max-1),space=cut.lastIndexOf(' ');
+  return (space>max*0.6?cut.slice(0,space):cut).trimEnd()+'…';
+}
+
+export function decodeFeed(bytes:ArrayBuffer,contentType:string|null):string{
+  const head=new TextDecoder('latin1').decode(bytes.slice(0,200));
+  const label=/<\?xml[^>]*encoding=["']([\w-]+)["']/i.exec(head)?.[1]??/charset=([\w-]+)/i.exec(contentType??'')?.[1]??'utf-8';
+  try{return new TextDecoder(label).decode(bytes);}catch{return new TextDecoder('utf-8').decode(bytes);}
+}
+
+const parser=new XMLParser({parseTagValue:false,parseAttributeValue:false,ignoreAttributes:false,attributeNamePrefix:'@_',trimValues:true,processEntities:true,htmlEntities:true,isArray:name=>['item','entry','link'].includes(name)});
+const text=(v:unknown):string=>typeof v==='string'?v:typeof v==='number'?String(v):v&&typeof v==='object'&&'#text' in v?text((v as {'#text':unknown})['#text']):'';
+type Node=Record<string,unknown>;
+function linkOf(node:Node):string{
+  const links=Array.isArray(node.link)?node.link:node.link?[node.link]:[];
+  for(const l of links){
+    if(typeof l==='string'&&l)return l;
+    if(l&&typeof l==='object'){const o=l as Node,rel=text(o['@_rel']);if(text(o['@_href'])&&(!rel||rel==='alternate'))return text(o['@_href']);const t=text(o);if(t)return t;}
+  }
+  const guid=text(node.guid);return guid.startsWith('http')?guid:'';
+}
+const PT_MONTHS:Record<string,string>={jan:'Jan',fev:'Feb',mar:'Mar',abr:'Apr',mai:'May',jun:'Jun',jul:'Jul',ago:'Aug',set:'Sep',out:'Oct',nov:'Nov',dez:'Dec'};
+export function parseDate(raw:string):Date{
+  const direct=new Date(raw);
+  if(!Number.isNaN(direct.valueOf()))return direct;
+  return new Date(raw.replace(/^[^\d]*,\s*/,'').replace(/\b([a-zç]{3})\b/gi,(m,mo:string)=>PT_MONTHS[mo.toLowerCase()]??m));
+}
+export function httpsUrl(raw:string):string|null{
+  try{
+    const u=new URL(raw.trim().replace(/^https:\/\/redir\.folha\.com\.br\/redir\/[^*]*\*(?=https?:)/,''));
+    if(u.protocol!=='https:')return null;
+    u.hash='';
+    for(const k of [...u.searchParams.keys()])if(k.startsWith('utm_'))u.searchParams.delete(k);
+    return u.toString();
+  }catch{return null;}
+}
+const tagText=(block:string,tag:string)=>{
+  const m=new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`,'i').exec(block)?.[1]??'';
+  return m.replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/,'$1').trim();
+};
+function looseItems(xml:string):Node[]{
+  if(!/<(rss|feed|rdf:RDF)[\s>]/.test(xml))throw new Error('Feed não é RSS nem Atom');
+  return [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].map(m=>({title:tagText(m[1],'title'),link:tagText(m[1],'link'),description:tagText(m[1],'description'),pubDate:tagText(m[1],'pubDate')||tagText(m[1],'dc:date')}));
+}
+function feedNodes(xml:string):Node[]{
+  let doc:Node;
+  try{doc=parser.parse(xml) as Node;}catch{return looseItems(xml);}
+  const rss=doc.rss as Node|undefined,atom=doc.feed as Node|undefined,rdf=doc['rdf:RDF'] as Node|undefined;
+  if(!rss&&!atom&&!rdf)throw new Error('Feed não é RSS nem Atom');
+  return ((rss?.channel as Node|undefined)?.item??atom?.entry??rdf?.item??[]) as Node[];
+}
+export function parseFeed(xml:string,source:Pick<NewsSource,'id'|'name'>):{items:NewsItem[];skipped:number}{
+  const raw=feedNodes(xml);
+  const items:NewsItem[]=[];let skipped=0;
+  for(const n of raw){
+    const title=stripHtml(text(n.title),300),url=httpsUrl(linkOf(n)),when=parseDate(text(n.pubDate)||text(n.published)||text(n['dc:date'])||text(n.updated)||text(n.date));
+    if(!title||!url||Number.isNaN(when.valueOf())){skipped++;continue;}
+    const summary=stripHtml(text(n.description)||text(n.summary)||text(n['content:encoded'])||text(n.content));
+    items.push({id:createHash('sha256').update(url).digest('hex').slice(0,16),outlet:source.id,outletName:source.name,title,url,publishedAt:when.toISOString(),summary});
+  }
+  return {items,skipped};
+}
+
+export const inWindow=(item:Pick<NewsItem,'publishedAt'>,now:Date,hours=WINDOW_HOURS)=>{
+  const age=now.valueOf()-new Date(item.publishedAt).valueOf();
+  return age<=hours*3600e3&&age>=-3600e3;
+};
+export function dedupeByUrl<T extends {url:string;publishedAt:string}>(items:T[]):T[]{
+  const seen=new Map<string,T>();
+  for(const it of items)if(!seen.has(it.url))seen.set(it.url,it);
+  return [...seen.values()];
+}
+
+export async function fetchFeed(url:string,fetchImpl:FetchLike,timeoutMs=20000):Promise<string>{
+  const res=await fetchImpl(url,{headers:{'user-agent':USER_AGENT,accept:'application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.5'},signal:AbortSignal.timeout(timeoutMs)});
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  const bytes=await res.arrayBuffer();
+  if(bytes.byteLength>MAX_FEED_BYTES)throw new Error('Feed grande demais');
+  return decodeFeed(bytes,res.headers.get('content-type'));
+}
+
+async function pool<T>(jobs:(()=>Promise<T>)[],size:number):Promise<T[]>{
+  const out:T[]=new Array(jobs.length);let next=0;
+  await Promise.all(Array.from({length:Math.min(size,jobs.length)},async()=>{for(;next<jobs.length;){const i=next++;out[i]=await jobs[i]();}}));
+  return out;
+}
+
+export async function collectItems(sources:NewsSource[],fetchImpl:FetchLike,now:Date,concurrency=3){
+  const jobs=sources.flatMap(s=>s.feeds.map(url=>async()=>{
+    try{const {items,skipped}=parseFeed(await fetchFeed(url,fetchImpl),s);return {items,status:{outlet:s.id,url,ok:true,items:items.length,...(skipped?{error:`${skipped} entradas ignoradas (sem título, data ou URL https)`}:{})} as FeedStatus};}
+    catch(e){return {items:[] as NewsItem[],status:{outlet:s.id,url,ok:false,items:0,error:e instanceof Error?e.message:String(e)} as FeedStatus};}
+  }));
+  const results=await pool(jobs,concurrency),all=results.flatMap(r=>r.items);
+  const recent=all.filter(i=>inWindow(i,now));
+  return {items:dedupeByUrl(recent).sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)||a.url.localeCompare(b.url)),feeds:results.map(r=>r.status),outsideWindow:all.length-recent.length};
+}
+
+const STOP=new Set('de da do das dos a o as os e em no na nos nas para por com um uma uns umas que ao aos se sobre apos apos ate entre sem mais como mas ou foi sao ser tem diz vai ha pelo pela pelos pelas seu sua seus suas este esta esse essa isso apos contra sob desde quando onde cada ja ainda'.split(' '));
+export const tokens=(title:string)=>new Set(title.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').split(' ').filter(t=>t&&!STOP.has(t)&&(t.length>=3||/^\d+$/.test(t))));
+export function similarity(a:Set<string>,b:Set<string>):{score:number;shared:number}{
+  let shared=0;for(const t of a)if(b.has(t))shared++;
+  const union=a.size+b.size-shared;
+  return {score:union?shared/union:0,shared};
+}
+
+export function clusterItems<T extends NewsItem>(items:T[]):T[][]{
+  const sorted=[...items].sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)||a.url.localeCompare(b.url));
+  const groups:{seed:Set<string>;items:T[]}[]=[];
+  for(const it of sorted){
+    const t=tokens(it.title);let best:typeof groups[number]|null=null,bestScore=0;
+    for(const g of groups){const {score,shared}=similarity(t,g.seed);if(shared>=CLUSTER_MIN_SHARED&&score>=CLUSTER_THRESHOLD&&score>bestScore){best=g;bestScore=score;}}
+    if(best)best.items.push(it);else groups.push({seed:t,items:[it]});
+  }
+  return groups.map(g=>g.items);
+}
+
+export function topicOf(members:ClassifiedItem[]):Topic{
+  const votes=new Map<Topic,{n:number;conf:number}>();
+  for(const m of members){const v=votes.get(m.topic)??{n:0,conf:0};v.n++;v.conf+=m.confidence;votes.set(m.topic,v);}
+  const ranked=[...votes.entries()].sort((a,b)=>b[1].n-a[1].n||(a[0]===OUT_OF_SCOPE?-1:b[0]===OUT_OF_SCOPE?1:0)||b[1].conf-a[1].conf);
+  return ranked[0][0];
+}
+
+export function buildClusters(groups:ClassifiedItem[][]):Cluster[]{
+  return groups.map(items=>{
+    const topic=topicOf(items),outlets=[...new Set(items.map(i=>i.outletName))],pool=items.filter(i=>i.topic===topic);
+    return {id:items[0].clusterId,topic,items,outlets,latest:items.reduce((m,i)=>i.publishedAt>m?i.publishedAt:m,''),important:outlets.length>=2,representative:pool[0]??items[0]};
+  });
+}
+
+export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
+  return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE).sort((a,b)=>b.latest.localeCompare(a.latest)||a.id.localeCompare(b.id)).slice(0,max);
+}
+
+export async function classifyAll(items:NewsItem[],groups:NewsItem[][],classify:Classify):Promise<ClassifiedItem[][]>{
+  const clusterOf=new Map<string,string>();
+  groups.forEach((g,i)=>{for(const it of g)clusterOf.set(it.id,`c${String(i+1).padStart(3,'0')}`);});
+  const result=new Map<string,ClassifiedItem>();
+  for(const it of items){
+    const {topic,confidence,probability}=await classify(`${it.title}\n${it.summary}`.slice(0,1200));
+    result.set(it.id,{...it,topic,confidence,probability,clusterId:clusterOf.get(it.id)!});
+  }
+  return groups.map(g=>g.map(it=>result.get(it.id)!));
+}
+
+const POLITICAL=/\b(deputad[oa]s?|senador(?:a|es|as)?|camara dos deputados|senado|congresso|plenario|projeto de lei|pec|plp|medida provisoria|emendas?|votacao|votou|votam|cpi|lira|motta|alcolumbre)\b/;
+export const looksPolitical=(i:Pick<NewsItem,'title'|'summary'>)=>POLITICAL.test(`${i.title} ${i.summary}`.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase());
+
+export function runId(now:Date):string{
+  const p=(n:number)=>String(n).padStart(2,'0');
+  return `news-${now.getFullYear()}${p(now.getMonth()+1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}`;
+}
+
+export type RunResult={runId:string;generatedAt:string;items:ClassifiedItem[];clusters:Cluster[];carousel:Cluster[];feeds:FeedStatus[];outsideWindow:number;noFeed:NewsSource[]};
+export const carouselEntry=(c:Cluster)=>({topic:c.topic,title:c.representative.title,outlet:c.representative.outletName,url:c.representative.url,publishedAt:c.representative.publishedAt,outlets:c.outlets,sources:c.items.map(i=>({outlet:i.outletName,url:i.url}))});
+
+export function reviewMarkdown(r:RunResult):string{
+  const low=r.items.filter(i=>i.topic!==OUT_OF_SCOPE&&i.confidence<LOW_CONFIDENCE),flagged=r.items.filter(i=>i.topic===OUT_OF_SCOPE&&looksPolitical(i)),failed=r.feeds.filter(f=>!f.ok||f.error);
+  const line=(i:ClassifiedItem)=>`- [${i.outletName}] ${i.title} (${i.topic}, ${Math.round(i.confidence*100)}%) ${i.url}`;
+  return [
+    `# Revisão ${r.runId}`,'',
+    `Itens mantidos: ${r.items.length}. Grupos importantes: ${r.clusters.filter(c=>c.important).length}. No carrossel: ${r.carousel.length}.`,'',
+    `## Carrossel (${r.carousel.length})`,'',...(r.carousel.length?r.carousel.map(c=>`- ${c.representative.title} (${c.topic}, kev ${Math.round(Math.min(...c.items.filter(i=>i.topic===c.topic).map(i=>i.confidence))*100)}% no pior item) - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum item importante em escopo.']),'',
+    `## Feeds com falha ou aviso (${failed.length})`,'',...(failed.length?failed.map(f=>`- ${f.outlet} ${f.url}: ${f.ok?'aviso':'FALHA'}${f.error?' - '+f.error:''}`):['Nenhum.']),'',
+    `## Fontes sem feed público (${r.noFeed.length})`,'',...(r.noFeed.length?r.noFeed.map(s=>`- ${s.name}: ${s.note??'sem feed'}`):['Nenhuma.']),'',
+    `## Tema em escopo com confiança do kev abaixo de ${LOW_CONFIDENCE*100}% (${low.length})`,'',...(low.length?low.map(line):['Nenhum.']),'',
+    `## Fora do escopo com palavras políticas (${flagged.length})`,'',...(flagged.length?flagged.map(line):['Nenhum.']),'',
+  ].join('\n');
+}
+
+export async function writeRun(r:RunResult,outRoot:string):Promise<string>{
+  const dir=path.join(outRoot,r.runId);
+  await fs.mkdir(outRoot,{recursive:true});
+  await fs.mkdir(dir);
+  const write=(name:string,body:string)=>fs.writeFile(path.join(dir,name),body);
+  await write('items.json',JSON.stringify({runId:r.runId,generatedAt:r.generatedAt,windowHours:WINDOW_HOURS,feeds:r.feeds,items:r.items},null,2));
+  await write('carousel.json',JSON.stringify({runId:r.runId,generatedAt:r.generatedAt,items:r.carousel.map(carouselEntry)},null,2));
+  await write('review.md',reviewMarkdown(r));
+  return dir;
+}
+
+export async function runCollection(opts:{sources:NewsSource[];fetchImpl:FetchLike;classify:Classify;now:Date}):Promise<RunResult>{
+  const active=opts.sources.filter(s=>s.feeds.length),{items,feeds,outsideWindow}=await collectItems(active,opts.fetchImpl,opts.now);
+  const groups=clusterItems(items),classified=await classifyAll(items,groups,opts.classify),clusters=buildClusters(classified);
+  return {runId:runId(opts.now),generatedAt:opts.now.toISOString(),items:classified.flat().sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)||a.url.localeCompare(b.url)),clusters,carousel:pickCarousel(clusters),feeds,outsideWindow,noFeed:opts.sources.filter(s=>!s.feeds.length)};
+}
