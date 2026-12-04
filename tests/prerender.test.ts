@@ -399,6 +399,7 @@ for(const shareImages of [true,false])test(`the build serves /imprensa with shar
       const html=await response.text();
       assert.equal(html,await fs.readFile(path.join(dist,'imprensa.html'),'utf8'));
       assert.ok(html.includes('<title>Para a imprensa — Clareia</title>'));
+      assert.ok(html.includes('<a href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Resumo semanal por e-mail</a>'));
       assert.ok(html.includes(`<link rel="canonical" href="${SITE}/imprensa">`));
       assert.ok(meta(html,'description'));
       assert.ok(html.includes(`<code>${id}</code>`));
