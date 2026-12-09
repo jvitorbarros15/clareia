@@ -9,7 +9,7 @@ export type MonthSummary={month:number;cents:number;records:number;exercise:stri
 export type Cell=[number,number,number,number];
 // [month, category index, supplier index, cents, records]
 export type SupplierCell=[number,number,number,number,number];
-export type PersonSummary={id:number;name:string;photo:string|null;cents:number;records:number;months:MonthSummary[];categories:{category:string;cents:number;records:number}[];cells:Cell[];bills:Omit<BillPerson,'id'>|null;votes:Record<string,number>|null;votesHeld:number;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;party:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null};
+export type PersonSummary={id:number;name:string;photo:string|null;cents:number;records:number;months:MonthSummary[];categories:{category:string;cents:number;records:number}[];cells:Cell[];bills:Omit<BillPerson,'id'>|null;votes:Record<string,number>|null;votesHeld:number;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;party:string|null;partyBefore:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null};
 export type SiteSummary={schema:'clareia.site-summary.v3';publicationId:string;coverageId:string|null;billsId:string|null;billsYears:number[];votesId:string|null;votesYears:number[];ceiling:SiteCeiling|null;scope:Scope;minMonths:number;totalCents:number;records:number;categories:string[];people:PersonSummary[]};
 export type SupplierSummary={schema:'clareia.supplier-summary.v1';publicationId:string;categories:string[];suppliers:string[];people:Record<string,SupplierCell[]>};
 export type SupplierNames=Record<string,{name:string}>;
@@ -35,11 +35,26 @@ export function rankingFieldsOf(months:MonthSummary[],coverageId:string|null,rec
   return {exercisedMonths,noExercise,heldMonths,exerciseReviewMonths,comparable:!noExercise&&!heldMonths.length&&!exerciseReviewMonths.length&&exercisedMonths>=minMonths};
 }
 
+const MONTH_ABBR=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+
 // The party the site shows. Without an approved coverage the registration's party is labelled current; with one it comes from the months, and the registration's own party (partyNote says how it was found) is used only when the months give no answer and raise no doubt.
-export function partyFieldsOf(months:MonthSummary[],coverageId:string|null,current:string|null,note:string|null|undefined){
+export function partyFieldsOf(months:MonthSummary[],coverageId:string|null,current:string|null,note:string|null|undefined,year:number){
   const served=months.filter(m=>m.partyStatus!=='not-applicable'),doubt=served.some(m=>m.partyStatus==='review'||m.partyStatus==='conflict');
-  const party=!coverageId?(current?(note?current:`${current} (atual)`):null):!served.length||served.some(m=>m.partyStatus==='unavailable'||m.partyStatus==='unknown')?(note&&current&&!doubt?current:'Partido indisponível'):doubt?'Partido em revisão':[...new Set(served.flatMap(m=>m.party?[m.party]:m.partyValues))].join(' / ');
-  return {party,partyNote:current&&party===current&&!months.some(m=>m.partyStatus==='single')?note??null:null,partyInReview:party==='Partido em revisão',lastConfirmedParty:[...months].filter(m=>m.partyStatus==='single'&&m.party).sort((a,b)=>b.month-a.month)[0]?.party??null};
+  let party:string|null,partyBefore:string|null=null;
+  if(!coverageId)party=current?(note?current:`${current} (atual)`):null;
+  else if(!served.length||served.some(m=>m.partyStatus==='unavailable'||m.partyStatus==='unknown'))party=note&&current&&!doubt?current:'Partido indisponível';
+  else if(doubt)party='Partido em revisão';
+  else if(served.every(m=>m.partyStatus==='single')){
+    const withParty=served.filter((m):m is MonthSummary&{party:string}=>Boolean(m.party)).sort((a,b)=>a.month-b.month);
+    if(withParty.length){
+      party=withParty.at(-1)!.party;
+      const lastMonth=new Map<string,number>();
+      for(const m of withParty)lastMonth.set(m.party,m.month);
+      const earlier=[...lastMonth].filter(([p])=>p!==party).sort((a,b)=>a[1]-b[1]);
+      if(earlier.length)partyBefore=`antes ${earlier.map(([p,mo])=>`${p}, até ${MONTH_ABBR[mo-1]}/${year}`).join('; ')}`;
+    }else party=[...new Set(served.flatMap(m=>m.party?[m.party]:m.partyValues))].join(' / ');
+  }else party=[...new Set(served.flatMap(m=>m.party?[m.party]:m.partyValues))].join(' / ');
+  return {party,partyBefore,partyNote:current&&party===current&&!months.some(m=>m.partyStatus==='single')?note??null:null,partyInReview:party==='Partido em revisão',lastConfirmedParty:[...months].filter(m=>m.partyStatus==='single'&&m.party).sort((a,b)=>b.month-a.month)[0]?.party??null};
 }
 
 // Party and UF come only from an approved monthly coverage. Without one they stay
@@ -64,7 +79,7 @@ export function buildSiteSummary(input:{publicationId:string;scope:Scope;people:
     const counted=billsOf.get(id);
     const cells=cellsOf(own,categoryIndex);
     if(safe(cells.reduce((n,c)=>n+BigInt(c[2]),0n))!==sum(own)||cells.reduce((n,c)=>n+c[3],0)!==own.length)throw new Error('Células mensais divergem dos registros de uma pessoa');
-    return {id,name:person.name,photo:person.photo,cents:sum(own),records:own.length,months,categories,cells,bills:billsId===null?null:{proposed:counted?.proposed??0,joint:counted?.joint??0,coauthored:counted?.coauthored??0,norms:counted?.norms??0},votes:input.votesId?input.votes?.get(id)??{}:null,votesHeld:input.votesHeld?.get(id)??0,...rankingFieldsOf(months,coverageId,own.length,scope.months.length,minMonths),...partyFieldsOf(months,coverageId,person.party??null,person.partyNote)};
+    return {id,name:person.name,photo:person.photo,cents:sum(own),records:own.length,months,categories,cells,bills:billsId===null?null:{proposed:counted?.proposed??0,joint:counted?.joint??0,coauthored:counted?.coauthored??0,norms:counted?.norms??0},votes:input.votesId?input.votes?.get(id)??{}:null,votesHeld:input.votesHeld?.get(id)??0,...rankingFieldsOf(months,coverageId,own.length,scope.months.length,minMonths),...partyFieldsOf(months,coverageId,person.party??null,person.partyNote,scope.year)};
   });
   const totalCents=sum(records);
   if(totalCents!==expectedTotalCents)throw new Error('Resumo diverge do total aprovado');

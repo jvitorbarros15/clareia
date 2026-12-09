@@ -74,8 +74,9 @@
   const exclusionNote = p => p.heldMonths?.length ? partialNote(p) : p.exerciseReviewMonths?.length ? reviewNote(p) : fewMonths(p) ? `Exerceu o mandato em ${p.exercisedMonths} de ${D.coverage.length} meses do recorte. Rankings e comparações incluem quem exerceu pelo menos ${MIN_MONTHS} meses.` : '';
   const reviewNote = p => `Exercício em revisão: ${p.exerciseReviewMonths.length === 1 ? `${months[p.exerciseReviewMonths[0]].toLowerCase()} de ${state.year}` : `${p.exerciseReviewMonths.length} meses do recorte`}, as fontes oficiais divergem sobre o mandato. Não entra em rankings nem comparações.`;
   const partialNote = p => `Total parcial: ${p.heldMonths.length === 1 ? `${months[p.heldMonths[0]].toLowerCase()} de ${state.year} está em revisão` : `${p.heldMonths.length} meses em revisão`} e fora da soma. Não entra em rankings nem comparações.`;
-  // Party comes from the approved monthly coverage; partyNote marks one taken from the legislature's events.
-  const context = p => [p.uf, p.ufNote, p.party && p.partyNote ? `${p.party} (${p.partyNote})` : p.party].filter(Boolean).join(' · ') || 'Deputado(a) federal';
+  // Party comes from the approved monthly coverage; partyNote marks one taken from the legislature's events, partyBefore earlier parties in the year.
+  const partyLabel = (party, note) => party && note ? `${party} (${note})` : party || '';
+  const context = p => [p.uf, p.ufNote, partyLabel(p.party, p.partyNote || p.partyBefore)].filter(Boolean).join(' · ') || 'Deputado(a) federal';
   const cardContext = p => p.partyInReview ? [p.uf, p.ufNote, p.lastConfirmedParty && `${p.lastConfirmedParty} (último confirmado)`].filter(Boolean).join(' · ') || 'Deputado(a) federal' : context(p);
   function value(p, kind = state.tab) {
     if (kind === 'projetos') return null;
@@ -314,7 +315,16 @@
   // Senators with name: null stay in the ranking as "Senador(a) sem nome cadastrado (ID <id>)" in non-interactive rows, with no profile page or link.
   const senatorNamed = s => typeof s.name === 'string' && s.name.trim().length > 0;
   const senatorDisplayName = s => senatorNamed(s) ? s.name.trim() : `Senador(a) sem nome cadastrado (ID ${s.senatorId})`;
-  const senatorParty = s => [...new Set((s.months || []).map(m => m.party).filter(Boolean))].join(' / ');
+  const senatorPartyMonths = s => [...(s.months || [])].filter(m => m.party).sort((a, b) => a.month - b.month);
+  const senatorParty = s => senatorPartyMonths(s).at(-1)?.party ?? null;
+  const senatorPartyNote = s => {
+    const withParty = senatorPartyMonths(s);
+    if (!withParty.length) return null;
+    const latest = withParty.at(-1).party, last = new Map();
+    for (const m of withParty) last.set(m.party, m.month);
+    const earlier = [...last].filter(([p]) => p !== latest).sort((a, b) => a[1] - b[1]);
+    return earlier.length ? `antes ${earlier.map(([p, mo]) => `${p}, até ${monthNames[mo - 1].toLowerCase()}/${s.year}`).join('; ')}` : null;
+  };
   const senatorUf = s => [...new Set((s.months || []).map(m => m.uf).filter(Boolean))].join(' / ');
   const isPlainObj = v => typeof v === 'object' && v !== null && !Array.isArray(v);
   const isSafeNumRecord = obj => isPlainObj(obj) && Object.values(obj).every(v => typeof v === 'number' && Number.isSafeInteger(v));
@@ -519,7 +529,7 @@
   function senatorCards(period, ranked) {
     if (!ranked.length) return `<div class="empty-state"><b>Nenhum senador neste recorte.</b><p>${state.metric === 'mensal' ? 'Nenhum senador tem mês com exercício completo ou parcial neste ano.' : 'Não há senadores listados para este ano.'}</p></div>`;
     return ranked.slice(0, 3).map(({ senator: s, value: val, exercised }, i) => {
-      const named = senatorNamed(s), name = senatorDisplayName(s), party = senatorParty(s), uf = senatorUf(s);
+      const named = senatorNamed(s), name = senatorDisplayName(s), party = partyLabel(senatorParty(s), senatorPartyNote(s)), uf = senatorUf(s);
       const ctx = ['Senador(a)', party, uf].filter(Boolean).join(' · ');
       const monthsPart = exercised > 0 ? ` · ${exercised} ${monthsWord(exercised)} no recorte` : '';
       const cap = `${state.metric === 'mensal' ? 'Média mensal' : 'CEAPS'} · ${period}${monthsPart}`;
@@ -1338,7 +1348,7 @@
   const EXERCISE_LABEL = { full: 'Exercício completo', partial: 'Exercício parcial', outside: 'Fora do mandato', unknown: 'Exercício não confirmado', conflict: 'Exercício em revisão' };
   function senatorProfile(s, yearData) {
     if (!senatorNamed(s)) return;
-    const name = s.name.trim(), party = senatorParty(s), uf = senatorUf(s), ctx = ['Senador(a)', party, uf].filter(Boolean).join(' · '), exercised = senatorExercised(s), monthly = senatorMonthly(s);
+    const name = s.name.trim(), party = partyLabel(senatorParty(s), senatorPartyNote(s)), uf = senatorUf(s), ctx = ['Senador(a)', party, uf].filter(Boolean).join(' · '), exercised = senatorExercised(s), monthly = senatorMonthly(s);
     const route = { url: senatorUrl(s), title: `${name} — Clareia` };
     const types = Object.entries(s.byType).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
     const maxType = Math.max(1, ...types.map(([, v]) => Math.abs(v)));

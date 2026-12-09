@@ -12,7 +12,7 @@ import type {Expense,Snapshot} from '../src/model.ts';
 import {scanCpfs} from '../src/cpf-scan.ts';
 import * as ClareiaView from '../src/view.ts';
 import {senatorExercisedMonths,senatorMonthlyCents} from '../src/view.ts';
-import {deputyPath,loadStaticPages,renderSenator,resolveOptions,senatorDescription,senatorPath,sitemapXml,writePrerendered,writeStaticPages} from '../src/prerender.ts';
+import {deputyPath,loadStaticPages,renderSenator,resolveOptions,senatorDescription,senatorParty,senatorPartyNote,senatorPath,sitemapXml,writePrerendered,writeStaticPages} from '../src/prerender.ts';
 import type {Deputy,Senator} from '../src/prerender.ts';
 import {storeSenatorsVersion} from '../src/senado-publication.ts';
 import type {SenatorYearRecord,SenatorsVersion} from '../src/senado-publication.ts';
@@ -83,7 +83,7 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
 });
 
 test('sitemapXml lists named senators sorted by id, skips name: null, and keeps deputy entries unchanged',()=>{
-  const deputy:Deputy={id:100,name:'Maria da Silva',uf:'SP',ufNote:null,party:'PL',partyNote:null,partyInReview:false,lastConfirmedParty:null,sourceUrl:'https://www.camara.leg.br/deputados/100',exercisedMonths:12,noExercise:false,comparable:true,heldMonths:[],exerciseReviewMonths:[],cents:1000,hasCells:true,projects:1};
+  const deputy:Deputy={id:100,name:'Maria da Silva',uf:'SP',ufNote:null,party:'PL',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:null,sourceUrl:'https://www.camara.leg.br/deputados/100',exercisedMonths:12,noExercise:false,comparable:true,heldMonths:[],exerciseReviewMonths:[],cents:1000,hasCells:true,projects:1};
   const senators:Senator[]=[
     {senatorId:5899,year:2025,name:'Vanderlan Cardoso',totalCents:1000,records:1,months:[],review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0}},
     {senatorId:475,year:2025,name:'Átila Lins',totalCents:500,records:1,months:[],review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0}},
@@ -257,6 +257,7 @@ async function bootDataJs(manifestSenators:unknown):Promise<boolean>{
         cents:100,
         categories:[{category:'TEST',cents:100,records:1}],
         party:'PL',
+        partyBefore:null,
         partyNote:null,
         partyInReview:false,
         lastConfirmedParty:null,
@@ -303,6 +304,7 @@ type AppFetch=(url:string)=>Promise<{ok:boolean;status?:number;json:()=>Promise<
 function bootAppJs(opts:{
   senators?:boolean;
   deputyPhoto?:string|null;
+  deputyOverrides?:Record<string,unknown>[];
   pathname?:string;
   search?:string;
   years?:number[];
@@ -424,10 +426,11 @@ function bootAppJs(opts:{
     '#detail-title':makeBox(),'#detail-body':makeBox(),'#detail .close-button':makeBox(),'#toast':makeBox(),'.footer':makeBox(),
   };
   let scopeChip:ReturnType<typeof makeBox>|null=null;
-  const people=[
-    {id:'1',officialId:1,name:'Ana Souza',photo:opts.deputyPhoto??null,sourceUrl:'',social:[],uf:'SP',ufNote:null,party:'PL',partyNote:null,partyInReview:false,lastConfirmedParty:null,profileFetchedAt:'2025-03-01T00:00:00Z',months:1,exercisedMonths:1,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:true,fullExercise:true,use:{status:'unconfirmed',counted:[],excluded:[],outside:[],missing:[1]},projects:null,approved:null,votes:null,cells:[{month:0,category:'TEST',supplier:'EMPRESA LTDA',amount:50000,count:1}],total:50000},
-    {id:'2',officialId:2,name:'Bruno Lima',photo:null,sourceUrl:'',social:[],uf:'RJ',ufNote:null,party:'PT',partyNote:null,partyInReview:false,lastConfirmedParty:null,profileFetchedAt:'2025-03-01T00:00:00Z',months:1,exercisedMonths:1,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:true,fullExercise:true,use:{status:'unconfirmed',counted:[],excluded:[],outside:[],missing:[1]},projects:null,approved:null,votes:null,cells:[{month:0,category:'TEST',supplier:'EMPRESA LTDA',amount:20000,count:1}],total:20000},
+  const basePeople=[
+    {id:'1',officialId:1,name:'Ana Souza',photo:opts.deputyPhoto??null,sourceUrl:'',social:[],uf:'SP',ufNote:null,party:'PL',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:null,profileFetchedAt:'2025-03-01T00:00:00Z',months:1,exercisedMonths:1,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:true,fullExercise:true,use:{status:'unconfirmed',counted:[],excluded:[],outside:[],missing:[1]},projects:null,approved:null,votes:null,cells:[{month:0,category:'TEST',supplier:'EMPRESA LTDA',amount:50000,count:1}],total:50000},
+    {id:'2',officialId:2,name:'Bruno Lima',photo:null,sourceUrl:'',social:[],uf:'RJ',ufNote:null,party:'PT',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:null,profileFetchedAt:'2025-03-01T00:00:00Z',months:1,exercisedMonths:1,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:true,fullExercise:true,use:{status:'unconfirmed',counted:[],excluded:[],outside:[],missing:[1]},projects:null,approved:null,votes:null,cells:[{month:0,category:'TEST',supplier:'EMPRESA LTDA',amount:20000,count:1}],total:20000},
   ];
+  const people=basePeople.map((p,i)=>({...p,...(opts.deputyOverrides?.[i]??{})}));
   const clareiaData={
     minMonths:1,ceiling:null,coverageApproved:false,billsApproved:false,votesApproved:false,billsYears:[],votesYears:[],
     label:(c:string)=>c,dataset:()=>people,categories:['TEST'],
@@ -920,7 +923,19 @@ test('senatorDescription and renderSenator include distinct parties and photo me
     ],
     review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
   };
-  assert.ok(senatorDescription(base).startsWith('Senador(a) · PSD / MDB · GO.'));
+  assert.equal(senatorParty(base.months),'MDB');
+  assert.equal(senatorPartyNote(base.months,2025),'antes PSD, até jan/2025');
+  assert.ok(senatorDescription(base).startsWith('Senador(a) · MDB (antes PSD, até jan/2025) · GO.'));
+  const unsortedMonths=[
+    {month:7,exercise:'full' as const,uf:'GO',party:'C',codigoMandato:'538',participation:'Titular'},
+    {month:1,exercise:'full' as const,uf:'GO',party:'A',codigoMandato:'538',participation:'Titular'},
+    {month:6,exercise:'full' as const,uf:'GO',party:'B',codigoMandato:'538',participation:'Titular'},
+    {month:3,exercise:'full' as const,uf:'GO',party:'A',codigoMandato:'538',participation:'Titular'},
+  ];
+  assert.equal(senatorParty(unsortedMonths),'C');
+  assert.equal(senatorPartyNote(unsortedMonths,2024),'antes A, até mar/2024; B, até jun/2024');
+  assert.ok(senatorDescription({...base,year:2024,months:unsortedMonths}).startsWith('Senador(a) · C (antes A, até mar/2024; B, até jun/2024) · GO.'));
+  assert.equal(senatorPartyNote([{month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'}],2025),null);
   assert.ok(senatorDescription({...base,months:[{month:1,exercise:'full',uf:'GO',party:null,codigoMandato:'538',participation:'Titular'}]}).startsWith('Senador(a) · GO.'));
   assert.ok(senatorDescription({...base,months:[{month:1,exercise:'full',uf:null,party:'PSD',codigoMandato:'538',participation:'Titular'}]}).startsWith('Senador(a) · PSD.'));
 
@@ -999,7 +1014,7 @@ test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wir
     assert.equal(meta(html5899,'og:image'),`${SITE}/senadores/portraits/5899.jpg`);
     assert.equal(meta(html5899,'og:image:width'),'300');
     assert.equal(meta(html5899,'og:image:height'),'400');
-    assert.ok(meta(html5899,'description')?.startsWith('Senador(a) · PSD / MDB · GO.'));
+    assert.ok(meta(html5899,'description')?.startsWith('Senador(a) · MDB (antes PSD, até jan/2025) · GO.'));
     const ld5899=JSON.parse(/<script type="application\/ld\+json">([^<]*)<\/script>/.exec(html5899)![1]);
     assert.equal(ld5899.image,`${SITE}/senadores/portraits/5899.jpg`);
 
@@ -1083,7 +1098,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
 
   const rankHtml=app.elements['#rank-slot'].innerHTML;
   assert.match(rankHtml,/<span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-sm.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="240" height="320" loading="lazy"><\/picture>/);
-  assert.ok(rankHtml.includes('Senador(a) · PSD / MDB · GO'));
+  assert.ok(rankHtml.includes('Senador(a) · MDB (antes PSD, até jan/2025) · GO'));
   assert.ok(rankHtml.includes('Senador(a) · PE'));
   assert.ok(rankHtml.includes('class="initials" aria-label="Fernando Dueire — sem retrato">FD</span>'));
 
@@ -1092,7 +1107,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   await flush();
   const detailHtml=app.elements['#detail-body'].innerHTML;
   assert.match(detailHtml,/<div class="profile-head"><span class="avatar"><span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-lg.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="640" height="853" loading="lazy"><\/picture>/);
-  assert.ok(detailHtml.includes('Senador(a) · PSD / MDB · GO'));
+  assert.ok(detailHtml.includes('Senador(a) · MDB (antes PSD, até jan/2025) · GO'));
   assert.ok(detailHtml.includes('<strong>Janeiro · PSD · GO</strong>'));
   assert.ok(detailHtml.includes('<strong>Julho · MDB · GO</strong>'));
   assert.ok(detailHtml.includes('<strong>Agosto</strong>'));
@@ -1522,4 +1537,50 @@ test('renderSenator renders yearly totals, top types, escaped suppliers, monthly
   assert.ok(html.includes('<a href="/?casa=senado">Senadores no Clareia</a>'));
   assert.ok(html.includes('<a href="/">Clareia: início</a>'));
   assert.equal(scanCpfs(html,new Set()),0);
+});
+
+test('real/app.js renders deputy partyBefore on cards and profile, keeps partyNote and partyInReview unchanged, and sorts senator months',async()=>{
+  const app=bootAppJs({
+    senators:true,
+    deputyOverrides:[
+      {party:'PP',partyBefore:'antes UNIÃO, até mar/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PP'},
+      {party:'Partido em revisão',partyBefore:'antes UNIÃO, até mar/2026',partyNote:null,partyInReview:true,lastConfirmedParty:'PT'},
+    ],
+    fetchImpl:async url=>{
+      if(url==='/senadores/index.json')return {ok:true,json:async()=>VALID_SENATORS_INDEX};
+      if(url==='/senadores/2025.json')return {ok:true,json:async()=>({
+        ...VALID_SENATORS_YEAR,
+        senators:[{
+          ...VALID_SENATORS_YEAR.senators[0],
+          months:[
+            {month:7,exercise:'partial',uf:'GO',party:'MDB',codigoMandato:'538',participation:'Titular'},
+            {month:3,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'},
+            {month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'},
+          ],
+        }],
+      })};
+      return {ok:false,status:404,json:async()=>({})};
+    },
+  });
+  const homeHtml=app.elements['#app'].innerHTML;
+  assert.ok(homeHtml.includes('SP · PP (antes UNIÃO, até mar/2026)'));
+  assert.ok(homeHtml.includes('RJ · PT (último confirmado)'));
+  assert.ok(!homeHtml.includes('PT (último confirmado) (antes'));
+
+  app.clareia.openRoute({type:'deputado',id:'1',slug:'ana-souza'});
+  await flush();
+  assert.ok(app.elements['#detail-body'].innerHTML.includes('Deputado(a) federal • SP · PP (antes UNIÃO, até mar/2026)'));
+
+  const withNote=bootAppJs({
+    deputyOverrides:[{party:'PP',partyBefore:'antes UNIÃO, até mar/2026',partyNote:'partido dos eventos da legislatura'}],
+  });
+  assert.ok(withNote.elements['#app'].innerHTML.includes('SP · PP (partido dos eventos da legislatura)'));
+  assert.ok(!withNote.elements['#app'].innerHTML.includes('antes UNIÃO'));
+
+  app.clickHouse('senado');
+  await flush();
+  assert.ok(app.elements['#rank-slot'].innerHTML.includes('Senador(a) · MDB (antes PSD, até mar/2025) · GO'));
+  app.clareia.openRoute({type:'senador',id:'5899',slug:'vanderlan-cardoso'});
+  await flush();
+  assert.ok(app.elements['#detail-body'].innerHTML.includes('Senador(a) · MDB (antes PSD, até mar/2025) · GO'));
 });

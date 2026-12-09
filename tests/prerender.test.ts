@@ -23,7 +23,7 @@ import {buildPeopleCoverage,storePeopleCoverage} from '../src/people-publication
 import type {TemporalReport} from '../src/people-temporal.ts';
 import type {CrosscheckReport} from '../src/people-legacy.ts';
 import {partyFieldsOf} from '../src/site-summary.ts';
-import {FIXED_PAGES,deputiesOf,loadStaticPages,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderEmbedState,renderHome,renderImprensa,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
+import {FIXED_PAGES,deputiesOf,loadStaticPages,partyText,writePrerendered,writeStaticPages,UFS,deputyDescription,deputyPath,inState,jpegSize,renderDeputy,renderEmbedState,renderHome,renderImprensa,renderState,renderVote,renderVotesIndex,resolveOptions,robotsTxt,safeVoteId,sitemapXml,slugOf,stateDescription} from '../src/prerender.ts';
 import type {Deputy,DeputyContent,PartyVote,Period,Senator} from '../src/prerender.ts';
 import {loadSpec} from '../src/api-docs.ts';
 import {DISCLAIMER,FORMATS,shareFactOf} from '../src/share-facts.ts';
@@ -32,7 +32,7 @@ import type {Renderer} from '../src/share-images.ts';
 const shell=await fs.readFile(path.join(import.meta.dirname,'..','real','index.html'),'utf8');
 const period:Period={year:'2025',coverage:[0,1,2,3,4,5,6,7,8,9,10,11],minMonths:6};
 const SITE='https://example.test';
-const normal:Deputy={id:100,name:'Maria da Silva',uf:'SP',ufNote:null,party:'PL (atual)',partyNote:null,partyInReview:false,lastConfirmedParty:null,sourceUrl:'https://www.camara.leg.br/deputados/100',exercisedMonths:12,noExercise:false,comparable:true,heldMonths:[],exerciseReviewMonths:[],cents:123456789,hasCells:true,projects:7};
+const normal:Deputy={id:100,name:'Maria da Silva',uf:'SP',ufNote:null,party:'PL (atual)',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:null,sourceUrl:'https://www.camara.leg.br/deputados/100',exercisedMonths:12,noExercise:false,comparable:true,heldMonths:[],exerciseReviewMonths:[],cents:123456789,hasCells:true,projects:7};
 const meta=(html:string,key:string)=>new RegExp(`<meta (?:name|property)="${key}" content="([^"]*)">`).exec(html)?.[1];
 
 test('slugs follow the rule of real/app.js',()=>{
@@ -515,9 +515,20 @@ test('a party taken from the events is shown with its note',()=>{
   assert.match(deputyDescription({...normal,party:'PP',partyNote:'partido dos eventos da legislatura'},period),/PP \(partido dos eventos da legislatura\)/);
 });
 
+test('partyText shows earlier parties in a note unless partyNote or partyInReview applies',async()=>{
+  const switched:Deputy={...normal,party:'PP',partyBefore:'antes UNIÃO, até mar/2026'};
+  assert.equal(partyText(switched),'PP (antes UNIÃO, até mar/2026)');
+  assert.ok(deputyDescription(switched,period).startsWith('Deputado(a) federal · SP · PP (antes UNIÃO, até mar/2026).'));
+  assert.equal(partyText({...normal,party:'PP'}),'PP');
+  assert.equal(partyText({...switched,partyNote:'partido dos eventos da legislatura'}),'PP (partido dos eventos da legislatura)');
+  assert.equal(partyText({...switched,party:'Partido em revisão',partyInReview:true,lastConfirmedParty:'PT'}),'PT (último confirmado)');
+  const openData=(await loadStaticPages()).pages['dados-abertos'].body({year:2026,publishedAt:'2026-04-01',files:[],quirks:{noDate:0,monthDiffers:0,unverifiedSupplier:0,possibleDuplicates:0,heldMonths:0,heldPeople:0,negative:0,withheldNames:0,individualSuppliers:0}},'/data/pub1');
+  assert.ok(openData.includes('<code>people[].partyBefore</code>'));
+});
+
 const shown=(status:string|null,party='PP',note='partido registrado em fev/2023, nos eventos da legislatura')=>{
   const month=status?[{month:1,partyStatus:status,party:status==='single'?'PL':null,partyValues:[],exercise:'unknown',records:0,cents:0,held:false}]:[];
-  const d=deputiesOf({ids:[1],people:[{id:1,name:'A',photo:null,sourceUrl:'',profileFetchedAt:'',uf:'SP',party,partyNote:note}],summary:{coverageId:status===null?null:'c',people:[{id:1,months:month,...partyFieldsOf(month as any,status===null?null:'c',party,note),exercisedMonths:0,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:false}],ceiling:null} as any,suppliers:{people:{}} as any})[0];
+  const d=deputiesOf({ids:[1],people:[{id:1,name:'A',photo:null,sourceUrl:'',profileFetchedAt:'',uf:'SP',party,partyNote:note}],summary:{coverageId:status===null?null:'c',people:[{id:1,months:month,...partyFieldsOf(month as any,status===null?null:'c',party,note,2025),exercisedMonths:0,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:false}],ceiling:null} as any,suppliers:{people:{}} as any})[0];
   return [d.party,d.partyNote];
 };
 test('the events party shows only when the coverage has nothing better: confirmed and in-review win over the note',()=>{
