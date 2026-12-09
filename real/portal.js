@@ -548,7 +548,8 @@
       }
       const groups = [...monthGroups].sort(([a], [b]) => b - a).map(([month, group], monthIndex) => {
         const label = month ? FULL_MONTHS[month - 1] : 'No ano';
-        const body = group.map(item => `<div class="timeline-item" data-type="${item.type}"><b>${esc(item.title)}${isNew(item) ? ' <span class="follow-new">novo</span>' : ''}</b>${item.lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>`).join('');
+        const body = group.map((item, i) => `<div class="timeline-item" data-type="${item.type}"${i >= 5 ? ' hidden data-extra' : ''}><b>${esc(item.title)}${isNew(item) ? ' <span class="follow-new">novo</span>' : ''}</b>${item.lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>`).join('')
+          + (group.length > 5 ? `<button type="button" class="outline-button timeline-expand" data-p="timeline-expand" data-more="${group.length - 5}" aria-expanded="false">Mostrar mais (${group.length - 5})</button>` : '');
         return `<details class="timeline-month"${yearIndex === 0 && monthIndex === 0 ? ' open' : ''}><summary>${summary(label, group, group.some(item => item.held))}</summary>${body}</details>`;
       }).join('');
       return `<details class="timeline-year-group"${yearIndex === 0 ? ' open' : ''}><summary class="timeline-year">${summary(year, items)}</summary>${groups}</details>`;
@@ -948,6 +949,7 @@
       case 'clear-projects':state.topic='Todos';state.stage='Todos';state.projectQuery='';renderPart('projetos',projectSection);watchMotion();break;
       case 'clear-directory':state.rosterQuery='';state.rosterUF='Todos';state.rosterParty='Todos';renderPart('pessoas',directory);$('#roster-query')?.focus();break;
       case 'timeline-type':{const type=b.dataset.type;if(state.timelineTypes.has(type))state.timelineTypes.delete(type);else state.timelineTypes.add(type);state.timelineLimit=TIMELINE_STEP;document.querySelectorAll('[data-p=timeline-type]').forEach(x=>x.setAttribute('aria-pressed',state.timelineTypes.has(x.dataset.type)));renderTimeline();break;}
+      case 'timeline-expand':{const open=b.getAttribute('aria-expanded')!=='true';b.parentElement.querySelectorAll('[data-extra]').forEach(x=>{x.hidden=!open;});b.setAttribute('aria-expanded',open);b.textContent=open?'Mostrar menos':`Mostrar mais (${b.dataset.more})`;break;}
       case 'brief':brief();break;
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
       case 'top':window.scrollTo({top:0,behavior:state.motion?'smooth':'instant'});break;
