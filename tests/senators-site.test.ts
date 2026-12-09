@@ -1570,6 +1570,10 @@ test('real/app.js renders deputy partyBefore on cards and profile, keeps partyNo
   app.clareia.openRoute({type:'deputado',id:'1',slug:'ana-souza'});
   await flush();
   assert.ok(app.elements['#detail-body'].innerHTML.includes('Deputado(a) federal • SP · PP (antes UNIÃO, até mar/2026)'));
+  app.clareia.openRoute({type:'deputado',id:'2',slug:'bruno-lima'});
+  await flush();
+  assert.ok(app.elements['#detail-body'].innerHTML.includes('Deputado(a) federal • RJ · Partido em revisão'));
+  assert.ok(!app.elements['#detail-body'].innerHTML.includes('antes UNIÃO'));
 
   const withNote=bootAppJs({
     deputyOverrides:[{party:'PP',partyBefore:'antes UNIÃO, até mar/2026',partyNote:'partido dos eventos da legislatura'}],

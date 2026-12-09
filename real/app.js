@@ -76,7 +76,7 @@
   const partialNote = p => `Total parcial: ${p.heldMonths.length === 1 ? `${months[p.heldMonths[0]].toLowerCase()} de ${state.year} está em revisão` : `${p.heldMonths.length} meses em revisão`} e fora da soma. Não entra em rankings nem comparações.`;
   // Party comes from the approved monthly coverage; partyNote marks one taken from the legislature's events, partyBefore earlier parties in the year.
   const partyLabel = (party, note) => party && note ? `${party} (${note})` : party || '';
-  const context = p => [p.uf, p.ufNote, partyLabel(p.party, p.partyNote || p.partyBefore)].filter(Boolean).join(' · ') || 'Deputado(a) federal';
+  const context = p => [p.uf, p.ufNote, partyLabel(p.party, p.partyInReview ? null : p.partyNote || p.partyBefore)].filter(Boolean).join(' · ') || 'Deputado(a) federal';
   const cardContext = p => p.partyInReview ? [p.uf, p.ufNote, p.lastConfirmedParty && `${p.lastConfirmedParty} (último confirmado)`].filter(Boolean).join(' · ') || 'Deputado(a) federal' : context(p);
   function value(p, kind = state.tab) {
     if (kind === 'projetos') return null;

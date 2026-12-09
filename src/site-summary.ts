@@ -44,16 +44,17 @@ export function partyFieldsOf(months:MonthSummary[],coverageId:string|null,curre
   if(!coverageId)party=current?(note?current:`${current} (atual)`):null;
   else if(!served.length||served.some(m=>m.partyStatus==='unavailable'||m.partyStatus==='unknown'))party=note&&current&&!doubt?current:'Partido indisponível';
   else if(doubt)party='Partido em revisão';
-  else if(served.every(m=>m.partyStatus==='single')){
-    const withParty=served.filter((m):m is MonthSummary&{party:string}=>Boolean(m.party)).sort((a,b)=>a.month-b.month);
-    if(withParty.length){
-      party=withParty.at(-1)!.party;
+  else{
+    const ordered=served.filter(m=>Boolean(m.party)||m.partyValues.length>0).sort((a,b)=>a.month-b.month);
+    const latest=ordered.at(-1);
+    if(latest?.partyStatus==='single'&&latest.party){
+      party=latest.party;
       const lastMonth=new Map<string,number>();
-      for(const m of withParty)lastMonth.set(m.party,m.month);
+      for(const m of ordered)for(const p of m.party?[m.party]:m.partyValues)lastMonth.set(p,m.month);
       const earlier=[...lastMonth].filter(([p])=>p!==party).sort((a,b)=>a[1]-b[1]);
       if(earlier.length)partyBefore=`antes ${earlier.map(([p,mo])=>`${p}, até ${MONTH_ABBR[mo-1]}/${year}`).join('; ')}`;
     }else party=[...new Set(served.flatMap(m=>m.party?[m.party]:m.partyValues))].join(' / ');
-  }else party=[...new Set(served.flatMap(m=>m.party?[m.party]:m.partyValues))].join(' / ');
+  }
   return {party,partyBefore,partyNote:current&&party===current&&!months.some(m=>m.partyStatus==='single')?note??null:null,partyInReview:party==='Partido em revisão',lastConfirmedParty:[...months].filter(m=>m.partyStatus==='single'&&m.party).sort((a,b)=>b.month-a.month)[0]?.party??null};
 }
 

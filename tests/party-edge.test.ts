@@ -60,6 +60,7 @@ cases.push(
   {name: 'a single month and a changed month publish both parties once', months: [m(3, 'single', 'PL'), changed], events: switched, expected: ['PL / PT', null]},
   {name: 'coverage in review after a confirmed month', months: [m(3, 'single', 'PL'), m(4, 'review')], events: switched, expected: ['Partido em revisão', null]},
   {name: 'two single parties keep the latest and note the earlier one', months: [m(1, 'single', 'UNIÃO'), m(3, 'single', 'UNIÃO'), m(4, 'single', 'PP')], events: switched, expected: ['PP', null], expectedBefore: 'antes UNIÃO, até mar/2025'},
+  {name: 'a switch month followed by a single month keeps the latest and notes the earlier party up to the switch month', months: [m(3, 'single', 'PL'), changed, m(5, 'single', 'PT')], events: switched, expected: ['PT', null], expectedBefore: 'antes PL, até abr/2025'},
 );
 
 for (const {name, months, events: [current, note], expected, expectedBefore} of cases) {

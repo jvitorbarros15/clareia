@@ -68,3 +68,27 @@ test('all-single multi-party months show the latest month party and note earlier
     party:'PL',partyBefore:'antes PT, até jan/2025',partyNote:null,partyInReview:false,lastConfirmedParty:'PL',
   });
 });
+
+test('a switch month with two parties uses the latest single month and notes earlier parties up to the switch month',()=>{
+  assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'single','UNIÃO'),m(3,'changed',null,['PP','UNIÃO']),m(4,'single','PP')],'c','PP',null,2026),{
+    party:'PP',partyBefore:'antes UNIÃO, até mar/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
+  });
+  assert.deepEqual(partyFieldsOf([m(4,'single','PP'),m(3,'changed',null,['PP','UNIÃO']),m(1,'single','UNIÃO')],'c','PP',null,2026),{
+    party:'PP',partyBefore:'antes UNIÃO, até mar/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
+  });
+  assert.deepEqual(partyFieldsOf([m(1,'changed',null,['PP','UNIÃO']),m(2,'single','PP')],'c','PP',null,2026),{
+    party:'PP',partyBefore:'antes UNIÃO, até jan/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
+  });
+  assert.deepEqual(partyFieldsOf([m(1,'single','A'),m(3,'changed',null,['A','B']),m(4,'single','B'),m(6,'changed',null,['B','C']),m(7,'single','C')],'c','C',null,2026),{
+    party:'C',partyBefore:'antes A, até mar/2026; B, até jun/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'C',
+  });
+  assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'changed',null,['PP','UNIÃO']),m(3,'single','PP'),m(4,'not-applicable')],'c','PP',null,2026),{
+    party:'PP',partyBefore:'antes UNIÃO, até fev/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
+  });
+  assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'changed',null,['PP','UNIÃO']),m(3,'single','PP'),m(4,'review')],'c','PP',null,2026),{
+    party:'Partido em revisão',partyBefore:null,partyNote:null,partyInReview:true,lastConfirmedParty:'PP',
+  });
+  assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'changed',null,['PP','UNIÃO']),m(3,'single','PP'),m(4,'unavailable')],'c','PP',null,2026),{
+    party:'Partido indisponível',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
+  });
+});
