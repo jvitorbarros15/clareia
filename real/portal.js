@@ -470,7 +470,7 @@
       try { [index, summary] = await Promise.all([getJson(`${base}/index.json`), getJson(`${base}/summary.json`)]); } catch { failed.add(year); return; }
       const own = summary.people.find(q => String(q.id) === String(official)), held = own?.heldMonths ?? [];
       const jobs = [];
-      if (same(index.scope.ids)) for (const month of index.scope.months) if (held.includes(month)) items.push({ type: 'gastos', sort: `${year}-${String(month).padStart(2, '0')}-99`, year, month, title: FULL_MONTHS[month - 1], lines: ['Gastos: em revisão'] });
+      if (same(index.scope.ids)) for (const month of index.scope.months) if (held.includes(month)) items.push({ type: 'gastos', sort: `${year}-${String(month).padStart(2, '0')}-99`, year, month, title: FULL_MONTHS[month - 1], lines: ['Gastos: em revisão'], held: true });
       if (same(index.scope.ids) && !same(index.withoutData)) jobs.push(getJson(`${base}/deputados/${official}/despesas.json`).then(records => {
         for (const month of index.scope.months) {
           const key = `${year}-${String(month).padStart(2, '0')}-99`;
@@ -478,7 +478,8 @@
           const mine = records.filter(r => r.month === month);
           if (!mine.length) continue;
           const top = topCategoryOf(mine.map(r => ({ category: r.category, amount: r.cents })));
-          items.push({ type: 'gastos', sort: key, year, month, title: FULL_MONTHS[month - 1], lines: [`Gastos: ${money(mine.reduce((n, r) => n + r.cents, 0))}`, `Maior categoria: ${lab(top.cat)}`] });
+          const cents = mine.reduce((n, r) => n + r.cents, 0);
+          items.push({ type: 'gastos', sort: key, year, month, title: FULL_MONTHS[month - 1], lines: [`Gastos: ${money(cents)}`, `Maior categoria: ${lab(top.cat)}`], cents });
         }
       }));
       if (index.attendance) jobs.push(getJson(`${base}/presenca.json`).then(data => {
@@ -518,14 +519,42 @@
     if (!data) return '<p class="p-small" role="status">Carregando…</p>';
     const delta = state.favorites.has(state.timeline) ? visitDelta.get(state.timeline) : null;
     const isNew = item => Boolean(delta) && (item.type === 'gastos' ? item.year === latestYear && delta.months.includes(item.month) : item.type === 'votos' ? item.rank < delta.votes : item.type === 'projetos' ? item.rank < delta.bills : item.year === latestYear && delta.attendance);
-    const rows = data.items.filter(item => state.timelineTypes.has(item.type)), shown = rows.slice(0, state.timelineLimit);
-    let html = '', year = null;
-    for (const item of shown) {
-      if (item.year !== year) { year = item.year; html += `<h4 class="timeline-year">${esc(year)}</h4>`; }
-      html += `<div class="timeline-item" data-type="${item.type}"><b>${esc(item.title)}${isNew(item) ? ' <span class="follow-new">novo</span>' : ''}</b>${item.lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>`;
+    const rows = data.items.filter(item => state.timelineTypes.has(item.type));
+    const years = new Map();
+    for (const item of rows) {
+      if (!years.has(item.year)) years.set(item.year, []);
+      years.get(item.year).push(item);
     }
+    const summary = (label, items, held = false) => {
+      const parts = [label];
+      if (held) {
+        parts.push('em revisão');
+      } else {
+        const cents = items.reduce((total, item) => total + (item.type === 'gastos' && !item.held ? item.cents : 0), 0);
+        const votes = items.filter(item => item.type === 'votos').length;
+        const bills = items.filter(item => item.type === 'projetos').length;
+        if (cents) parts.push(compact(cents));
+        if (votes) parts.push(`${number(votes)} ${votes === 1 ? 'votação' : 'votações'}`);
+        if (bills) parts.push(`${number(bills)} ${bills === 1 ? 'projeto' : 'projetos'}`);
+      }
+      return esc(parts.join(' · ')) + (items.some(isNew) ? ' <span class="follow-new">novo</span>' : '');
+    };
+    const html = [...years].map(([year, items], yearIndex) => {
+      const monthGroups = new Map();
+      for (const item of items) {
+        const month = item.month ?? (item.type === 'votos' ? Number(item.sort.slice(5, 7)) || 0 : 0);
+        if (!monthGroups.has(month)) monthGroups.set(month, []);
+        monthGroups.get(month).push(item);
+      }
+      const groups = [...monthGroups].sort(([a], [b]) => b - a).map(([month, group], monthIndex) => {
+        const label = month ? FULL_MONTHS[month - 1] : 'No ano';
+        const body = group.map(item => `<div class="timeline-item" data-type="${item.type}"><b>${esc(item.title)}${isNew(item) ? ' <span class="follow-new">novo</span>' : ''}</b>${item.lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>`).join('');
+        return `<details class="timeline-month"${yearIndex === 0 && monthIndex === 0 ? ' open' : ''}><summary>${summary(label, group, group.some(item => item.held))}</summary>${body}</details>`;
+      }).join('');
+      return `<details class="timeline-year-group"${yearIndex === 0 ? ' open' : ''}><summary class="timeline-year">${summary(year, items)}</summary>${groups}</details>`;
+    }).join('');
     const notes = [...data.failed.map(y => `Ano ${y}: indisponível.`), ...(data.activityFailed ? ['Votações e projetos: indisponível.'] : [])];
-    return `${html || '<p class="p-small">Nenhum item publicado para este filtro.</p>'}${rows.length > shown.length ? `<button type="button" class="outline-button timeline-more" data-p="timeline-more">Mostrar mais ${Math.min(TIMELINE_STEP, rows.length - shown.length)}</button>` : ''}${notes.map(n => `<p class="p-small">${esc(n)}</p>`).join('')}`;
+    return `${html || '<p class="p-small">Nenhum item publicado para este filtro.</p>'}${notes.map(n => `<p class="p-small">${esc(n)}</p>`).join('')}`;
   }
   function renderTimeline() { const box = $('#timeline-list'); if (box) box.innerHTML = timeline(); }
   let timelineRun = 0;
@@ -919,7 +948,6 @@
       case 'clear-projects':state.topic='Todos';state.stage='Todos';state.projectQuery='';renderPart('projetos',projectSection);watchMotion();break;
       case 'clear-directory':state.rosterQuery='';state.rosterUF='Todos';state.rosterParty='Todos';renderPart('pessoas',directory);$('#roster-query')?.focus();break;
       case 'timeline-type':{const type=b.dataset.type;if(state.timelineTypes.has(type))state.timelineTypes.delete(type);else state.timelineTypes.add(type);state.timelineLimit=TIMELINE_STEP;document.querySelectorAll('[data-p=timeline-type]').forEach(x=>x.setAttribute('aria-pressed',state.timelineTypes.has(x.dataset.type)));renderTimeline();break;}
-      case 'timeline-more':state.timelineLimit+=TIMELINE_STEP;renderTimeline();focusMatch('[data-p=timeline-more]');break;
       case 'brief':brief();break;
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
       case 'top':window.scrollTo({top:0,behavior:state.motion?'smooth':'instant'});break;

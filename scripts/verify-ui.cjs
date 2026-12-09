@@ -2071,18 +2071,22 @@ check('activity lists start at five, grow by five and can be searched', async ()
     await p.route('**/summary.json', async route => { const res = await route.fetch(), s = await res.json(); s.billsId = 'b'; s.votesId = 'v'; s.billsYears = [2025]; s.votesYears = [2025]; for (const q of s.people) { q.bills = { proposed: 25, joint: 0, coauthored: 0, norms: 0 }; q.votes = { Sim: 1 }; } await route.fulfill({ response: res, json: s }); });
     await p.route('**/atividade/*.json', route => route.fulfill({ json: { bills: Array.from({ length: 25 }, (_, i) => ({ id: i + 1, type: 'PL', number: i + 1, year: 2025, summary: i === 24 ? 'Educação indígena' : 'Assunto geral', situation: 'Aguardando Parecer', situationAt: null, norm: null, proponent: true, joint: false })), votes: [] } }));
   } });
-  const items = page.locator('#bills-rows .activity-item'), more = page.locator('#bills-rows .activity-more');
-  await items.first().waitFor();
-  assert.equal(await items.count(), 5);
-  await more.click(); assert.equal(await items.count(), 10);
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.p), 'activity-more', 'focus stays on the button');
-  for (const n of [15, 20, 25]) { await more.click(); assert.equal(await items.count(), n); }
-  assert.equal(await more.count(), 0);
-  await page.locator('#activity-search-bills').fill('educacao');
-  assert.equal(await items.count(), 1); assert.equal(await page.evaluate(() => document.activeElement.id), 'activity-search-bills', 'typing keeps focus');
-  await page.locator('#activity-search-bills').fill('zzzz'); assert.match(await text(page.locator('#bills-rows')), /Nada encontrado/);
-  assert.match(await text(page.locator('#pessoas')), /25 projetos como proponente/);
-  await page.close();
+  try {
+    const items = page.locator('#bills-rows .activity-item'), more = page.locator('#bills-rows .activity-more');
+    await items.first().waitFor();
+    assert.equal(await items.count(), 5);
+    await more.click(); assert.equal(await items.count(), 10);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.p), 'activity-more', 'focus stays on the button');
+    for (const n of [15, 20, 25]) { await more.click(); assert.equal(await items.count(), n); }
+    assert.equal(await more.count(), 0);
+    await page.locator('#activity-search-bills').fill('educacao');
+    assert.equal(await items.count(), 1); assert.equal(await page.evaluate(() => document.activeElement.id), 'activity-search-bills', 'typing keeps focus');
+    await page.locator('#activity-search-bills').fill('zzzz'); assert.match(await text(page.locator('#bills-rows')), /Nada encontrado/);
+    assert.match(await text(page.locator('#pessoas')), /25 projetos como proponente/);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.close();
+  }
 });
 
 check('every portrait fills its frame', async () => {
@@ -4120,44 +4124,78 @@ check('acompanhar: timeline shows the full history of one person', async () => {
       const json = async url => (await fetch(url)).json();
       const files = await Promise.all(years.map(async y => ({ year: y, index: await json(`${D.yearBase(y)}/index.json`), summary: await json(`${D.yearBase(y)}/summary.json`) })));
       const first = files[0], withData = new Set(first.index.scope.ids.filter(i => !(first.index.withoutData ?? []).includes(i)).map(String));
-      const candidates = C.byTotal().filter(p => !p.noExercise && withData.has(String(p.officialId)));
-      const hasHeld = p => files.some(f => f.index.scope.ids.map(String).includes(String(p.officialId)) && (f.summary.people.find(q => String(q.id) === String(p.officialId))?.heldMonths ?? []).length);
-      const person = candidates.find(hasHeld) ?? candidates.find(p => p.id !== C.byTotal()[0].id) ?? candidates[0];
-      return { years, id: person?.id, official: person && String(person.officialId), held: Boolean(person && hasHeld(person)) };
+      const laterWithData = new Set(files.slice(1).flatMap(f => f.summary.people.filter(q => q.records > 0 || q.heldMonths?.length).map(q => String(q.id))));
+      const candidates = C.byTotal().filter(p => !p.noExercise && withData.has(String(p.officialId)) && laterWithData.has(String(p.officialId)));
+      const hasHeld = p => files.some(f => f.index.scope.ids.map(String).includes(String(p.officialId)) && (f.summary.people.find(q => String(q.id) === String(p.officialId))?.heldMonths ?? []).some(m => f.index.scope.months.includes(m)));
+      const defaultId = C.byTotal()[0].id;
+      const other = candidates.filter(p => p.id !== defaultId);
+      const person = other.find(hasHeld) ?? candidates.find(hasHeld) ?? other[0] ?? candidates[0];
+      return { years, id: person?.id, defaultId, official: person && String(person.officialId), held: Boolean(person && hasHeld(person)) };
     });
-    needCase(info.years.length >= 2 && info.id, 'at least 2 published years and a person with data in the earliest one');
+    needCase(info.years.length >= 2 && info.id, 'a person with data in the earliest published year and a later year');
+    const tap = async locator => {
+      await locator.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await locator.click();
+    };
+    const headings = page.locator('#timeline-list summary.timeline-year');
     const urls = [];
-    page.on('request', request => urls.push(request.url()));
-    await page.locator('#timeline-person').selectOption(info.id);
-    await page.waitForSelector('#timeline-list .timeline-year');
-    for (let i = 0; i < 100 && await page.locator('[data-p=timeline-more]').count(); i++) await page.locator('[data-p=timeline-more]').click();
-    const heads = (await page.locator('#timeline-list .timeline-year').allTextContents()).map(Number);
-    assert.deepEqual(heads, [...heads].sort((a, b) => b - a), 'year headings are newest first');
-    assert.ok(heads.includes(info.years[0]), `earliest published year ${info.years[0]} is listed: ${heads}`);
-    assert.ok(Math.max(...heads) <= info.years.at(-1), 'no year after the latest published');
+    if (info.id !== info.defaultId) {
+      await page.locator('#timeline-person').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await headings.first().waitFor();
+      await page.waitForLoadState('networkidle');
+      page.on('request', request => urls.push(request.url()));
+      await page.locator('#timeline-person').selectOption(info.id);
+    } else {
+      page.on('request', request => urls.push(request.url()));
+      await page.locator('#timeline-person').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    }
+    await headings.first().waitFor();
     const scoped = urls.filter(url => /\/deputados\/\d+\/despesas\.json|\/atividade\/\d+\.json/.test(url));
     assert.ok(scoped.length > 0, 'the timeline fetched person files');
     for (const url of scoped) assert.ok(new RegExp(`/(?:deputados|atividade)/${info.official}(?:/|\\.json)`).test(url), `only the selected person is fetched: ${url}`);
 
+    const heads = (await headings.allTextContents()).map(heading => Number(heading.match(/^\d{4}/)?.[0]));
+    assert.deepEqual(heads, [...heads].sort((a, b) => b - a), 'year headings are newest first');
+    assert.ok(heads.includes(info.years[0]), `earliest published year ${info.years[0]} is listed: ${heads}`);
+    assert.ok(Math.max(...heads) <= info.years.at(-1), 'no year after the latest published');
+    const months = page.locator('#timeline-list details.timeline-month');
+    assert.equal(await page.locator('#timeline-list details.timeline-month[open]').count(), 1, 'only one month starts open');
+    assert.equal(await months.first().getAttribute('open'), '', 'the first month starts open');
+    const yearGroups = page.locator('#timeline-list details.timeline-year-group');
+    assert.equal(await page.locator('#timeline-list details.timeline-year-group[open]').count(), 1, 'only one year starts open');
+    assert.equal(await yearGroups.first().getAttribute('open'), '', 'the newest year starts open');
+    const closedYear = yearGroups.nth(1);
+    assert.equal(await closedYear.getAttribute('open'), null, 'the older year starts closed');
+    await tap(closedYear.locator('summary.timeline-year'));
+    assert.equal(await closedYear.getAttribute('open'), '', 'clicking the summary opens the year');
+    const olderMonths = closedYear.locator('details.timeline-month');
+    await olderMonths.first().waitFor({ state: 'visible' });
+    for (const month of await olderMonths.all()) assert.ok(await month.isVisible(), 'the older month is visible');
+
     const types = async () => new Set(await page.locator('#timeline-list .timeline-item').evaluateAll(els => els.map(el => el.dataset.type)));
     const before = await types();
-    for (const type of ['votos', 'projetos', 'presenca']) await page.locator(`[data-p=timeline-type][data-type=${type}]`).click();
+    for (const type of ['votos', 'projetos', 'presenca']) await tap(page.locator(`[data-p=timeline-type][data-type=${type}]`));
     assert.deepEqual([...await types()], ['gastos'], 'the Gastos filter hides the other types');
-    for (const type of ['votos', 'projetos', 'presenca']) await page.locator(`[data-p=timeline-type][data-type=${type}]`).click();
-    for (let i = 0; i < 100 && await page.locator('[data-p=timeline-more]').count(); i++) await page.locator('[data-p=timeline-more]').click();
+    for (const type of ['votos', 'projetos', 'presenca']) await tap(page.locator(`[data-p=timeline-type][data-type=${type}]`));
     assert.deepEqual([...await types()].sort(), [...before].sort(), 'toggling back restores the other types');
     assert.deepEqual(page.errors, []);
 
     const votes = page.locator('#timeline-list .timeline-item[data-type=votos]');
     needCase(await votes.count() > 0, 'the selected person has votes in the timeline');
-    const voteText = await text(votes.first());
+    const voteText = await votes.first().textContent();
     assert.match(voteText, /Voto:/);
     assert.match(voteText, /Aprovado|Rejeitado|resultado não publicado/);
 
     needCase(info.held, 'the data has a held month for a person with records');
-    const held = page.locator('#timeline-list .timeline-item[data-type=gastos]', { hasText: 'em revisão' });
-    assert.ok(await held.count() > 0, 'a held month reads em revisão');
-    assert.doesNotMatch(await text(held.first()), /R\$/, 'a held month shows no amount');
+    const heldYearIndex = await yearGroups.evaluateAll(els => els.findIndex(el =>
+      [...el.querySelectorAll('details.timeline-month > summary')].some(s => s.textContent.includes('em revisão'))
+    ));
+    assert.ok(heldYearIndex >= 0, 'a held month reads em revisão');
+    const heldYear = yearGroups.nth(heldYearIndex);
+    if (await heldYear.getAttribute('open') === null) await tap(heldYear.locator('summary.timeline-year'));
+    const heldSummary = heldYear.locator('details.timeline-month > summary', { hasText: 'em revisão' }).first();
+    await heldSummary.waitFor({ state: 'visible' });
+    assert.doesNotMatch(await text(heldSummary), /R\$/, 'a held month shows no amount');
     assert.deepEqual(page.errors, []);
   } finally { await page.close(); }
 });
