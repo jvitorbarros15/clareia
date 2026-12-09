@@ -17,7 +17,7 @@ test('mandate timeline groups the cached history and recomputes summaries when f
     ['/2025/presenca.json', {people: {1: {noData: true}}}],
     ['/2024/presenca.json', {people: {}}],
     ['/atividade/1.json', {
-      votes: ['2025-10-11', '2025-09-10', '2025-09-09'].map(date => ({id: date, date, category: 'Sim', description: 'Matéria'})),
+      votes: ['2025-10-11', '2025-10-10', '2025-10-09', '2025-10-08', '2025-10-07', '2025-10-06', '2025-09-10', '2025-09-09'].map(date => ({id: date, date, category: 'Sim', description: 'Matéria'})),
       bills: [{year: 2025, type: 'PL', number: 1, summary: 'Projeto'}],
     }],
   ]);
@@ -62,8 +62,8 @@ test('mandate timeline groups the cached history and recomputes summaries when f
   const summaries = () => [...html.matchAll(/<details class="timeline-(?:year-group|month)"( open)?><summary(?: class="timeline-year")?>([^<]+)<\/summary>/g)]
     .map(([, open, summary]) => [Boolean(open), summary]);
   assert.deepEqual(summaries(), [
-    [true, '2025 · R$ 41,2 mil · 3 votações · 1 projeto'],
-    [true, 'Outubro · R$ 41,2 mil · 1 votação'],
+    [true, '2025 · R$ 41,2 mil · 8 votações · 1 projeto'],
+    [true, 'Outubro · R$ 41,2 mil · 6 votações'],
     [false, 'Setembro · em revisão'],
     [false, 'No ano · 1 projeto'],
     [false, '2024 · R$ 5 mil'],
@@ -71,7 +71,8 @@ test('mandate timeline groups the cached history and recomputes summaries when f
   ]);
   assert.match(html, /Setembro · em revisão<\/summary>(?:(?!<\/details>).)*data-type="votos"/);
   assert.match(html, /Gastos: R\$ 41200/);
-  assert.doesNotMatch(html, /Mostrar mais/);
+  assert.doesNotMatch(html, /Mostrar mais|data-extra|hidden/);
+  assert.equal((html.match(/data-type="votos"/g) ?? []).length, 8);
 
   const toggle = (type: string) => {
     for (const listener of listeners.get('click') ?? []) listener({target: {
@@ -81,8 +82,8 @@ test('mandate timeline groups the cached history and recomputes summaries when f
   const loaded = requests.length;
   toggle('gastos');
   assert.deepEqual(summaries(), [
-    [true, '2025 · 3 votações · 1 projeto'],
-    [true, 'Outubro · 1 votação'],
+    [true, '2025 · 8 votações · 1 projeto'],
+    [true, 'Outubro · 6 votações'],
     [false, 'Setembro · 2 votações'],
     [false, 'No ano · 1 projeto'],
   ]);
