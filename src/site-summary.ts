@@ -41,23 +41,29 @@ const MONTH_ABBR=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','n
 // The party the site shows. Without an approved coverage the registration's party is labelled current; with one it comes from the months, and the registration's own party (partyNote says how it was found) is used only when the months give no answer and raise no doubt.
 export function partyFieldsOf(months:MonthSummary[],coverageId:string|null,current:string|null,note:string|null|undefined,year:number,cadastro?:{party:string;checkedAt:string}|null){
   const served=months.filter(m=>m.partyStatus!=='not-applicable'),doubt=served.some(m=>m.partyStatus==='review'||m.partyStatus==='conflict');
-  let party:string|null,partyBefore:string|null=null;
+  let party:string|null,partyBefore:string|null=null,reviewNote:string|null=null;
+  const ranked=(m:MonthSummary)=>m.partyStatus==='review'||m.partyStatus==='conflict'||m.partyStatus==='changed'&&m.partyValues.length>0||m.partyStatus==='single'&&Boolean(m.party);
+  const ordered=served.filter(ranked).sort((a,b)=>a.month-b.month),latest=ordered.at(-1);
+  const lastMonths=(list:MonthSummary[])=>{const out=new Map<string,number>();for(const m of list)if(m.partyStatus==='single'||m.partyStatus==='changed')for(const p of m.party?[m.party]:m.partyValues)out.set(p,m.month);return out;};
   if(!coverageId)party=current?(note?current:`${current} (atual)`):null;
-  else if(!served.length||served.some(m=>m.partyStatus==='unavailable'||m.partyStatus==='unknown'))party=note&&current&&!doubt?current:'Partido indisponível';
-  else if(doubt)party='Partido em revisão';
+  else if(!latest)party=note&&current&&!doubt?current:'Partido indisponível';
   else{
-    const ordered=served.filter(m=>Boolean(m.party)||m.partyValues.length>0).sort((a,b)=>a.month-b.month);
-    const latest=ordered.at(-1);
-    if(latest?.partyStatus==='single'&&latest.party){
-      party=latest.party;
-      const lastMonth=new Map<string,number>();
-      for(const m of ordered)for(const p of m.party?[m.party]:m.partyValues)lastMonth.set(p,m.month);
-      const earlier=[...lastMonth].filter(([p])=>p!==party).sort((a,b)=>a[1]-b[1]);
+    const earlierMonths=ordered.filter(m=>m.month<latest.month);
+    if(latest.partyStatus==='single')party=latest.party;
+    else if(latest.partyStatus==='changed'){
+      const seen=lastMonths(earlierMonths),fresh=latest.partyValues.filter(v=>!seen.has(v));
+      party=latest.partyValues.length!==2?null:fresh.length===1?fresh[0]:current&&latest.partyValues.includes(current)?current:null;
+    }else{
+      party=[...earlierMonths].reverse().find(m=>m.partyStatus==='single')?.party??null;
+      if(party)reviewNote='meses seguintes em revisão';
+    }
+    if(party){
+      const earlier=[...lastMonths(ordered)].filter(([p])=>p!==party).sort((a,b)=>a[1]-b[1]);
       if(earlier.length)partyBefore=`antes ${earlier.map(([p,mo])=>`${p}, até ${MONTH_ABBR[mo-1]}/${year}`).join('; ')}`;
-    }else party=[...new Set(served.flatMap(m=>m.party?[m.party]:m.partyValues))].join(' / ');
+    }else party='Partido em revisão';
   }
   const last=[...months].filter(m=>m.partyStatus==='single'&&m.party).sort((a,b)=>b.month-a.month)[0];
-  const base={party,partyBefore,partyNote:current&&party===current&&!months.some(m=>m.partyStatus==='single')?note??null:null,partyInReview:party==='Partido em revisão',lastConfirmedParty:last?.party??null};
+  const base={party,partyBefore,partyNote:reviewNote??(current&&party===current&&!months.some(m=>m.partyStatus==='single'||m.partyStatus==='changed'&&m.partyValues.length>0)?note??null:null),partyInReview:party==='Partido em revisão',lastConfirmedParty:last?.party??null};
   if(!cadastro)return base;
   return {...base,party:cadastro.party,partyNote:null,partyInReview:false,partyBefore:last?.party&&last.party!==cadastro.party?`antes ${last.party}, até ${MONTH_ABBR[last.month-1]}/${year}`:null,partySource:'camara-cadastro',partySourceDate:cadastro.checkedAt};
 }

@@ -33,19 +33,33 @@ test('party fields match the old browser rule on every unchanged edge case',()=>
   assert.equal(check(un,'c','PL','eventos').partyNote,'eventos');
   assert.equal(check(un,'c','PL',null).party,'Partido indisponível');
   assert.equal(check(un,'c',null,'eventos').party,'Partido indisponível');
-  assert.equal(check([m(1,'unavailable'),m(2,'review')],'c','PL','eventos').party,'Partido indisponível');
-  assert.equal(check([m(1,'unavailable'),m(2,'conflict')],'c','PL','eventos').partyInReview,false);
-  assert.equal(check([m(1,'single','PL'),m(2,'review')],'c','PL','eventos').partyInReview,true);
-  assert.equal(check([m(1,'single','PL'),m(2,'conflict')],'c','PL',null).lastConfirmedParty,'PL');
   assert.equal(check([m(1,'single','PL'),m(2,'single','PL')],'c','PL','eventos').partyNote,null);
-  assert.equal(check([m(1,'single','PL'),m(2,'changed',null,['PL','PT'])],'c','PL',null).party,'PL / PT');
   assert.equal(check([m(1,'not-applicable'),m(2,'single','PT')],'c','PT',null).party,'PT');
   assert.equal(check([m(1,'not-applicable')],'c','PT','eventos').party,'PT');
   assert.equal(check([m(1,'not-applicable')],'c',null,null).party,'Partido indisponível');
   assert.equal(check([m(1,'unavailable'),m(2,'single','PL')],'c','PL','eventos').partyNote,null);
-  assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'single','PP'),m(3,'review')],'c','PP',null,2026),{
-    party:'Partido em revisão',partyBefore:null,partyNote:null,partyInReview:true,lastConfirmedParty:'PP',
+});
+
+test('the latest month with a party status decides the label',()=>{
+  // (a) latest single wins over earlier review months
+  assert.deepEqual(partyFieldsOf([1,2,3,4,5,6,7].map(n=>m(n,'single','PT')).concat([m(8,'review'),m(9,'review'),m(10,'single','PT')]),'c','PT',null,2026),{
+    party:'PT',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:'PT',
   });
+  assert.equal(partyFieldsOf([m(1,'single','A'),m(2,'review'),m(3,'single','B')],'c','B',null,2026).partyBefore,'antes A, até jan/2026');
+  // (b) latest changed: the new party of the switch, the previous one with its last month
+  assert.deepEqual(partyFieldsOf([m(1,'single','PL'),m(2,'changed',null,['PL','PT'])],'c','PL',null,2026),{
+    party:'PT',partyBefore:'antes PL, até fev/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PL',
+  });
+  assert.equal(partyFieldsOf([m(1,'changed',null,['PL','PT']),m(2,'unavailable')],'c',null,null,2026).party,'Partido em revisão');
+  // (c) latest review: last confirmed party with a note, review only when no month is single
+  assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'single','PP'),m(3,'review')],'c','PP',null,2026),{
+    party:'PP',partyBefore:'antes UNIÃO, até jan/2026',partyNote:'meses seguintes em revisão',partyInReview:false,lastConfirmedParty:'PP',
+  });
+  assert.equal(partyFieldsOf([m(1,'single','PL'),m(2,'conflict')],'c','PL',null,2026).party,'PL');
+  assert.deepEqual(partyFieldsOf([m(1,'unavailable'),m(2,'review')],'c','PL','eventos',2026),{
+    party:'Partido em revisão',partyBefore:null,partyNote:null,partyInReview:true,lastConfirmedParty:null,
+  });
+  assert.equal(partyFieldsOf([m(1,'unavailable'),m(2,'single','PL'),m(3,'unknown')],'c','PL',null,2026).party,'PL');
 });
 
 test('all-single multi-party months show the latest month party and note earlier parties by last month',()=>{
@@ -86,11 +100,9 @@ test('a switch month with two parties uses the latest single month and notes ear
     party:'PP',partyBefore:'antes UNIÃO, até fev/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
   });
   assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'changed',null,['PP','UNIÃO']),m(3,'single','PP'),m(4,'review')],'c','PP',null,2026),{
-    party:'Partido em revisão',partyBefore:null,partyNote:null,partyInReview:true,lastConfirmedParty:'PP',
+    party:'PP',partyBefore:'antes UNIÃO, até fev/2026',partyNote:'meses seguintes em revisão',partyInReview:false,lastConfirmedParty:'PP',
   });
-  assert.deepEqual(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'changed',null,['PP','UNIÃO']),m(3,'single','PP'),m(4,'unavailable')],'c','PP',null,2026),{
-    party:'Partido indisponível',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
-  });
+  assert.equal(partyFieldsOf([m(1,'single','UNIÃO'),m(2,'changed',null,['PP','UNIÃO']),m(3,'single','PP'),m(4,'unavailable')],'c','PP',null,2026).party,'PP');
 });
 
 test('a cadastro party overrides review months and keeps the last confirmed one as the earlier party',()=>{
@@ -107,6 +119,6 @@ test('a cadastro party overrides review months and keeps the last confirmed one 
 test('without a cadastro entry the party fields are unchanged',()=>{
   const months=[m(1,'single','PT'),m(2,'review')];
   assert.deepEqual(partyFieldsOf(months,'c','PT',null,2026,null),partyFieldsOf(months,'c','PT',null,2026));
-  assert.equal(partyFieldsOf(months,'c','PT',null,2026,null).partyInReview,true);
+  assert.equal(partyFieldsOf(months,'c','PT',null,2026,null).party,'PT');
   assert.ok(!('partySource' in partyFieldsOf(months,'c','PT',null,2026)));
 });
