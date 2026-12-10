@@ -201,7 +201,7 @@ test('prerendering writes a deterministic slug map even without a sitemap',async
 });
 test('the home page gets canonical and og tags and keeps its own title',()=>{
   const html=renderHome(shell,SITE);
-  assert.ok(html.includes('<title>Clareia — o poder, em números</title>'));
+  assert.ok(html.includes('<title>Clareia: o poder, em números</title>'));
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/">`));
   assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
   assert.equal(meta(html,'og:description'),meta(html,'description'));
