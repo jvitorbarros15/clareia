@@ -1099,6 +1099,7 @@
   </section>`;
   const votePolls = new WeakMap();
   const POLL_MIN_FOR_SHARE = 30;
+  const pollVoteCount = count => `${number(count)} ${count === 1 ? 'voto' : 'votos'}`;
   const POLL_CHIPS_OPEN_MAX = 6;
   // Turnstile is loaded on the first vote, so a visit that never votes sends nothing to it.
   let turnstileScript = null;
@@ -1152,14 +1153,17 @@
       shownRevision = data.revision;
       const total = data.yes + data.no;
       const yes = data.choice === 'yes';
-      const yesTenths = Math.round(data.yes / total * 1000);
-      const small = total < POLL_MIN_FOR_SHARE;
-      const sides = [['yes', 'Sim', yesTenths, data.yes], ['no', 'Não', 1000 - yesTenths, data.no]];
-      resultBox.innerHTML = `<div class="visitor-poll-percentages${small ? ' is-small' : ''}">${sides.map(([side, label, tenths, count]) =>
-        `<div data-side="${side}"><span class="visitor-poll-side">${label}</span><strong>${number(tenths / 10)}%</strong><small>${number(count)} ${count === 1 ? 'voto' : 'votos'}</small></div>`).join('')}</div>
-        <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>
+      let split = '';
+      if (total >= POLL_MIN_FOR_SHARE) {
+        const yesTenths = Math.round(data.yes / total * 1000);
+        const sides = [['yes', 'Sim', yesTenths, data.yes], ['no', 'Não', 1000 - yesTenths, data.no]];
+        split = `<div class="visitor-poll-percentages">${sides.map(([side, label, tenths, count]) =>
+          `<div data-side="${side}"><span class="visitor-poll-side">${label}</span><strong>${number(tenths / 10)}%</strong><small>${pollVoteCount(count)}</small></div>`).join('')}</div>
+          <div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${yesTenths / 10}%"></div>`;
+      }
+      resultBox.innerHTML = `${split}
         <p class="visitor-poll-tally">Seu voto foi ${yes ? 'Sim' : 'Não'}.</p>
-        ${small ? '<p class="visitor-poll-sample">Poucos votos: percentuais ainda instáveis.</p>' : ''}
+        ${total < POLL_MIN_FOR_SHARE ? `<p class="visitor-poll-total">${pollVoteCount(total)} até agora. O resultado aparece a partir de ${number(POLL_MIN_FOR_SHARE)} votos.</p>` : ''}
         <div class="visitor-poll-parties" hidden></div>
         ${canVote ? `<button type="button" class="text-button visitor-poll-change" value="${yes ? 'no' : 'yes'}">Trocar meu voto para ${yes ? 'Não' : 'Sim'}</button>` : ''}`;
       controls.hidden = true;
@@ -1187,7 +1191,12 @@
       if (data?.choice !== null || ![data.yes, data.no].every(count => Number.isSafeInteger(count) && count >= 0)) return;
       const total = data.yes + data.no, prompt = controls.querySelector('.visitor-poll-prompt');
       if (!total) { prompt.textContent = 'Ninguém votou ainda. Seja o primeiro.'; return; }
-      prompt.innerHTML = `<strong>${number(total)} ${total === 1 ? 'voto' : 'votos'} até agora</strong> <span aria-hidden="true">·</span> <span data-side="yes">Sim ${number(data.yes)}</span> <span aria-hidden="true">·</span> <span data-side="no">Não ${number(data.no)}</span>`;
+      const totalLabel = `<strong>${pollVoteCount(total)} até agora</strong> <span aria-hidden="true">·</span>`;
+      if (total < POLL_MIN_FOR_SHARE) {
+        prompt.innerHTML = `${totalLabel} o resultado aparece a partir de ${number(POLL_MIN_FOR_SHARE)} votos`;
+        return;
+      }
+      prompt.innerHTML = `${totalLabel} <span data-side="yes">Sim ${number(data.yes)}</span> <span aria-hidden="true">·</span> <span data-side="no">Não ${number(data.no)}</span>`;
       prompt.insertAdjacentHTML('afterend', `<div class="visitor-poll-bar" aria-hidden="true" style="--yes-share:${Math.round(data.yes / total * 1000) / 10}%"></div>`);
     };
     votePolls.set(box, {id, showResult});
