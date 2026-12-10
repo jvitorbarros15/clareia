@@ -107,12 +107,7 @@
     if (!D.ceiling) return `<span class="ceiling-pill is-muted">limite de ${state.year} em conferência</span>`;
     if (!usable(p)) return `<span class="ceiling-pill is-muted" title="${p.use.missing?.length ? 'O exercício ou a UF de algum mês não foi confirmado' : 'Nenhum mês completo de exercício entrou na conta'}">% não confirmado</span>`;
     const note = D.ceiling.note;
-    if (!note) {
-      const referenceNote = p.use.tenths >= 1000
-        ? '<small class="ceiling-note">Referência entre estados, não prova de que passou do limite.</small>'
-        : '';
-      return `<button class="ceiling-pill" data-action="evidence" data-id="${p.id}" data-kind="teto" aria-label="${escape(p.name)}: ${pctText(p)} do teto da cota usado. Ver o cálculo">${pctText(p)} do teto</button>${referenceNote}`;
-    }
+    if (!note) return `<button class="ceiling-pill" data-action="evidence" data-id="${p.id}" data-kind="teto" aria-label="${escape(p.name)}: ${pctText(p)} do teto da cota usado. Ver o cálculo">${pctText(p)} do teto</button>`;
     return `<button class="ceiling-pill" data-action="evidence" data-id="${p.id}" data-kind="teto" title="${escape(note)}" aria-label="${escape(p.name)}: ${pctText(p)} do teto da cota usado (${escape(note)}). Ver o cálculo">${pctText(p)} do teto*</button><small class="ceiling-note">* ${escape(note)}</small>`;
   };
   const inScope = () => all().filter(p => comparable(p) && inUF(p));
@@ -721,7 +716,7 @@
     const step = (n, text, note) => `<li class="universe-step"><strong>${n}</strong><span>${text}</span>${note ? `<small>${note}</small>` : ''}</li>`;
     const noun = n => n === 1 ? 'deputado' : 'deputados';
     const lostData = everyone.length - withData.length, lostCompared = withData.length - compared.length;
-    return `<section class="universe" id="universo" aria-labelledby="universe-title"><h2 id="universe-title" class="sr-only">Quem entra nas comparações</h2><details class="universe-details"><summary class="universe-summary">${compared.length} de ${everyone.length} deputados entram nas comparações — por quê?</summary><ol class="universe-steps">${
+    return `<section class="universe" id="universo" aria-labelledby="universe-title"><h2 id="universe-title" class="sr-only">Quem entra nas comparações</h2><details class="universe-details"><summary class="universe-summary">${compared.length} de ${everyone.length} deputados entram nas comparações. Por quê?</summary><ol class="universe-steps">${
       step(everyone.length, `${noun(everyone.length)} com mandato no recorte`, '')}${
       step(withData.length, 'com exercício confirmado ou despesas publicadas', lostData ? `${lostData} sem exercício confirmado nem despesa publicada.` : '')}${
       step(compared.length, `comparáveis: ao menos ${MIN_MONTHS} meses de exercício, sem mês em revisão`, lostCompared ? `${lostCompared} com menos meses de exercício ou algum mês em revisão.` : '')}${
