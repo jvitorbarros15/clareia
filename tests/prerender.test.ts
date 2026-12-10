@@ -483,10 +483,41 @@ test('a build writes deputy, state and home pages and rebuilds byte for byte',()
   assert.ok(sp.includes('<h2>Principais categorias de despesa</h2><ul><li>TEST: R$\u00a01,00</li></ul>'));
   assert.ok((await fs.readFile(path.join(dist,'sitemap.xml'),'utf8')).includes(`${SITE}/deputado/2-ze-avila`));
   assert.ok((await fs.readFile(path.join(dist,'robots.txt'),'utf8')).includes(`Sitemap: ${SITE}/sitemap.xml`));
+  const server=createApp(dist,0);
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
+    const address=server.address();assert.ok(address&&typeof address!=='string');
+    const logo=await fetch(`http://127.0.0.1:${address.port}/partidos/pt.webp`);
+    assert.equal(logo.status,200);
+    assert.equal(logo.headers.get('content-type'),'image/webp');
+    assert.equal(Buffer.from(await logo.arrayBuffer()).toString('ascii',8,12),'WEBP');
+  }finally{await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));}
   for(const file of ['index.html','sobre.html','metodologia.html','api.html','estado/SP.html','deputado/1-ana-souza.html'])assert.equal((await fs.readFile(path.join(dist,file),'utf8')).match(/rel="canonical"/g)?.length,1,file);
   const first=await tree(dist);
   await built({siteUrl:SITE,sitemap:true},async(again)=>{assert.deepEqual(await tree(again),first);});
 }));
+test('prerender writes party pages and sitemap entries for parties in the default year',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-parties-'));
+  try{
+    await fs.writeFile(path.join(dir,'index.html'),shell);
+    const deputies=[{...normal,party:'PT',name:'Maria & Silva'},{...normal,id:101,party:'S.PART.'}];
+    const extras=[{period:{...period,year:'2024'},deputies:[{...normal,id:102,party:'PP'}]}];
+    await writePrerendered(dir,'pub1',deputies,period,resolveOptions({siteUrl:SITE,sitemap:true}),undefined,extras);
+    assert.deepEqual(await fs.readdir(path.join(dir,'partido')),['pt.html']);
+    const html=await fs.readFile(path.join(dir,'partido','pt.html'),'utf8');
+    const title='Partido dos Trabalhadores (PT) | Clareia';
+    const description='Partido dos Trabalhadores (PT): 1 deputado, gastos da cota parlamentar somados, quem mais gastou e como o partido votou.';
+    assert.ok(html.includes(`<title>${title}</title>`));
+    assert.ok(html.includes(`<link rel="canonical" href="${SITE}/partido/pt">`));
+    assert.equal(meta(html,'description'),description);
+    assert.equal(meta(html,'og:title'),title);
+    assert.equal(meta(html,'og:url'),`${SITE}/partido/pt`);
+    assert.match(html,/<main id="main" class="boot-content">[\s\S]*<a href="\/deputado\/100-maria-silva">Maria &amp; Silva<\/a>/);
+    const sitemap=await fs.readFile(path.join(dir,'sitemap.xml'),'utf8');
+    assert.ok(sitemap.includes(`<loc>${SITE}/partido/pt</loc>`));
+    assert.doesNotMatch(sitemap,/\/partido\/(?:pp|pl|s-part)</);
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
 test('a noindex build has no sitemap and disallows everything; both flags together are refused',async()=>{
   await built({noindex:true},async dist=>{
     await assert.rejects(fs.access(path.join(dist,'sitemap.xml')));

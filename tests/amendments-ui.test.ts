@@ -25,6 +25,7 @@ function bootAppJs(opts: {
   searchName?: string;
   attendance?: boolean;
   billsApproved?: boolean;
+  withoutData?: number[];
   years?: { year: number | string; months: number[]; partial: boolean }[];
 } = {}) {
   const origin = 'https://clareia.test';
@@ -77,6 +78,7 @@ function bootAppJs(opts: {
 
   let detailHtml = '';
   let profileAmendmentsEl: MockBox | null = null;
+  let partyVotesEl: MockBox | null = null;
   let scrolledToAmendments = false;
   const syncProfileAmendments = (html: string) => {
     const m = /<section\b[^>]*id="profile-amendments"[^>]*data-amendments-run="(\d+)"[^>]*>([\s\S]*?)<\/section>/.exec(html);
@@ -103,7 +105,7 @@ function bootAppJs(opts: {
   const detailBody = makeBox();
   Object.defineProperty(detailBody, 'innerHTML', {
     get() { return detailHtml; },
-    set(v: string) { detailHtml = v; syncProfileAmendments(v); },
+    set(v: string) { detailHtml = v; syncProfileAmendments(v); partyVotesEl = v.includes('id="party-vote-history"') ? makeBox() : null; },
     enumerable: true,
     configurable: true,
   });
@@ -134,7 +136,7 @@ function bootAppJs(opts: {
 
   const people = [
     { id: '1', officialId: 1, name: 'Ana Souza', photo: null, sourceUrl: '', social: [], uf: 'SP', ufNote: null, party: 'PL', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 50000, count: 1 }], total: 50000 },
-    { id: '2', officialId: 2, name: 'Bruno Lima', photo: null, sourceUrl: '', social: [], uf: 'RJ', ufNote: null, party: 'PT', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 20000, count: 1 }], total: 20000 },
+    { id: '2', officialId: 2, name: 'Bruno Lima', photo: null, sourceUrl: '', social: [], uf: 'RJ', ufNote: null, party: 'PT', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null as number | null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 20000, count: 1 }], total: 20000 },
     { id: '3', officialId: 3, name: 'Carla Dias', photo: null, sourceUrl: '', social: [], uf: 'SP', ufNote: null, party: 'MDB', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 10000, count: 1 }], total: 10000 },
   ];
   if (opts.searchName) people[0].name = opts.searchName;
@@ -142,10 +144,10 @@ function bootAppJs(opts: {
   const includeUrls = opts.includeAmendmentsUrls !== false;
   const categories = ['TEST'];
   const clareiaData: Record<string, unknown> = {
-    minMonths: 1, ceiling: null, coverageApproved: false, billsApproved: opts.billsApproved ?? false, votesApproved: false, billsYears: [], votesYears: [],
+    minMonths: 1, ceiling: null, coverageApproved: false, billsApproved: opts.billsApproved ?? false, votesApproved: false, billsYears: opts.billsApproved ? [2023, 2024, 2025] : [], votesYears: [],
     label: (c: string) => c, dataset: () => people, categories, attendanceVersion: opts.attendance ? 'fixture' : null,
     monthNames: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
-    index: { snapshotId: 'snap1234567890', collectedAt: '2025-03-01T00:00:00Z', publishedAt: '2025-03-01T00:00:00Z', scope: { year: 2025, months: [1], ids: [1, 2, 3] }, validation: { sourceKind: 'annual', limitations: [] } },
+    index: { snapshotId: 'snap1234567890', collectedAt: '2025-03-01T00:00:00Z', publishedAt: '2025-03-01T00:00:00Z', scope: { year: 2025, months: [1], ids: [1, 2, 3] }, validation: { sourceKind: 'annual', limitations: [] }, withoutData: opts.withoutData },
     base: '/data/pub1', sharedBase: '/data/pub1', year, defaultYear: '2025', years: opts.years ?? [{ year: 2025, months: [1], partial: true }, { year: 2024, months: [1], partial: false }],
     partial: true, partialLabel: 'parcial · jan 2025', provisional: [], provisionalNote: '', ceilingPending: false, shareImages: false,
     senators: opts.senators ?? true, yearBase: () => '/data/pub1', coverage: [0],
@@ -178,6 +180,7 @@ function bootAppJs(opts: {
       if (sel === '#detail') return dialog;
       if (sel === '#scope-chip') return scopeChip;
       if (sel === '#profile-amendments') return profileAmendmentsEl;
+      if (sel === '#detail #party-vote-history') return partyVotesEl;
       return elements[sel] ?? null;
     },
     querySelectorAll() { return []; },
@@ -240,8 +243,8 @@ function bootAppJs(opts: {
       yearCollectingNote: () => string;
       methodology: () => void;
       renderPage: (name: string) => Promise<void>;
-      parseRoute: (path: string) => { type: string; id?: string };
-      openRoute: (route: { type: string; id?: string }, options?: { initial?: boolean }) => void;
+      parseRoute: (path: string) => { type: string; id?: string; slug?: string };
+      openRoute: (route: { type: string; id?: string; slug?: string }, options?: { initial?: boolean }) => void;
       scrollToSection?: (id: string) => boolean;
       landOnSection?: (id: string) => boolean;
     },
@@ -250,8 +253,92 @@ function bootAppJs(opts: {
     clickTab, clickHouse, clickAction,
     scrolledToAmendments: () => scrolledToAmendments,
     amendmentsHtml: () => profileAmendmentsEl?.innerHTML ?? '',
+    partyVotes: () => partyVotesEl,
   };
 }
+
+test('party routes normalize case and show a party-specific missing dialog', () => {
+  const app = bootAppJs({ senators: false });
+  for (const [path, slug] of [['/partido/PT', 'pt'], ['/partido/uniao', 'uniao'], ['/partido/desconhecido', 'desconhecido']]) {
+    const route = app.clareia.parseRoute(path);
+    assert.equal(route.type, 'partido');
+    assert.equal(route.slug, slug);
+  }
+  app.clareia.openRoute(app.clareia.parseRoute('/partido/desconhecido'));
+  assert.equal(app.elements['#detail-title'].textContent, 'Partido não encontrado');
+  app.clareia.openRoute(app.clareia.parseRoute('/partido/uniao'));
+  assert.equal(app.elements['#detail-title'].textContent, 'Partido não encontrado');
+  assert.match(app.elements['#detail-body'].innerHTML, /procure pela sigla na busca/);
+});
+
+test('party search prioritizes the party and opens the nationwide totals for the selected year', async () => {
+  const app = bootAppJs({ search: '?ano=2024&uf=SP&metrica=mensal', senators: false, withoutData: [3], billsApproved: true });
+  app.people[2].party = 'PT';
+  app.people[1].approved = 2;
+  const input = app.elements['#query'];
+  input.id = 'query';
+  app.document.activeElement = input;
+  for (const [query, slug, label] of [
+    ['pt', 'pt', 'PT (Partido dos Trabalhadores)'],
+    ['partido LIBERAL', 'pl', 'PL (Partido Liberal)'],
+    ['uniao', 'uniao', 'UNIÃO (União Brasil)'],
+    ['podemos', 'pode', 'PODE (Podemos)'],
+  ]) {
+    input.value = query;
+    app.document.dispatchEvent({ type: 'input', target: input });
+    assert.match(app.elements['#suggestions'].innerHTML, new RegExp(`id="search-option-0"[^>]*href="/partido/${slug}\\?ano=2024"[^>]*>Partido: ${label.replace(/[()]/g, '\\$&')}`));
+  }
+  input.value = 'ppp gastos';
+  app.document.dispatchEvent({ type: 'input', target: input });
+  assert.doesNotMatch(app.elements['#suggestions'].innerHTML, /href="\/partido\/pp\b/);
+  input.value = 'PARTIDO DOS TRABALHADORES';
+  app.document.dispatchEvent({ type: 'submit', target: { id: 'search-form' }, preventDefault() {} });
+  assert.equal(app.location.pathname + app.location.search, '/partido/pt?ano=2024');
+  assert.equal(app.document.title, 'Partido dos Trabalhadores (PT) | Clareia');
+  const html = app.elements['#detail-body'].innerHTML;
+  assert.match(html, /2 deputados no partido ao fim de 2024/);
+  assert.match(html, /Gastos da cota parlamentar · 2024/);
+  assert.match(html, /R\$\s200,00/);
+  assert.match(html, /1 deputado sem dados neste ano não entra na soma/);
+  assert.match(html, /data-action="profile" data-id="2"/);
+  assert.doesNotMatch(html, /data-action="profile" data-id="3"/);
+  assert.match(html, /2023–2025/);
+  assert.match(html, /2 projetos/);
+  assert.match(html, /1 deputado sem dados de projetos não entra na soma/);
+  await app.clareia.closeDialog();
+  assert.equal(app.location.pathname, '/');
+});
+
+test('party votes use vote details and ignore a response after the dialog is replaced', async () => {
+  const id = '123-456', index = { votes: [{ id, date: '2025-04-01', description: 'Votação <teste>' }] };
+  let finishVote!: () => void;
+  const waitVote = new Promise<void>(resolve => { finishVote = resolve; });
+  const app = bootAppJs({ senators: false, fetchImpl: async url => {
+    if (url.endsWith('/votacoes/index.json')) return { ok: true, json: async () => index };
+    if (url.endsWith(`/votacoes/${id}.json`)) {
+      await waitVote;
+      return { ok: true, json: async () => ({ id, rows: [{ party: 'PT', counts: { Sim: 4, 'Não': 2, 'Abstenção': 1, 'Obstrução': 1, semVoto: 3 } }] }) };
+    }
+    return { ok: false, json: async () => ({}) };
+  } });
+  app.clareia.ask('pt');
+  assert.match(app.elements['#detail-body'].innerHTML, /Carregando votações…/);
+  await flush();
+  const first = app.partyVotes();
+  app.clareia.ask('partido liberal');
+  const second = app.partyVotes();
+  finishVote();
+  await flush();
+  assert.equal(first?.innerHTML, '');
+  assert.match(second?.innerHTML ?? '', /Nenhuma votação-chave publicada tem dados deste partido/);
+  app.clareia.ask('pt');
+  await flush();
+  const votes = app.partyVotes();
+  assert.match(votes?.innerHTML ?? '', /Votação &lt;teste&gt;/);
+  assert.match(votes?.innerHTML ?? '', /4 Sim · 2 Não · 1 Abstenção · 1 Obstrução · 3 sem voto/);
+  assert.match(votes?.innerHTML ?? '', /href="\/votacao\/123-456"/);
+  assert.equal(app.requests.filter(url => url.endsWith(`/votacoes/${id}.json`)).length, 1);
+});
 
 test('hero search opens a full name despite a shared surname and takes the first typo suggestion on Enter', async () => {
   for (const query of ['Nikolas Ferreira', 'nicolas fereira']) {
@@ -343,7 +430,7 @@ test('hero search ranks expenses in the requested category and state', () => {
   }
 });
 
-test('hero search gives the honest fallback for an unknown question or a party without a ranking filter', () => {
+test('hero search opens an exact party via Enter and keeps the fallback for unknown queries', () => {
   const app = bootAppJs({ senators: false });
   const input = app.elements['#query'];
   input.id = 'query';
@@ -353,8 +440,9 @@ test('hero search gives the honest fallback for an unknown question or a party w
   app.document.dispatchEvent({ type: 'input', target: input });
   assert.equal(app.elements['#suggestions'].hidden, false);
   app.document.dispatchEvent({ type: 'keydown', key: 'Enter', target: input, preventDefault() {} });
-  for (const query of ['PT', 'Quem nasceu ontem?']) {
-    if (query !== 'PT') app.clareia.ask(query);
+  assert.equal(app.location.pathname, '/partido/pt');
+  for (const query of ['ppp gastos', 'Quem nasceu ontem?']) {
+    app.clareia.ask(query);
     assert.equal(app.clareia.state.answer?.type, 'unknown');
     assert.match(app.elements['#answer-slot'].innerHTML, /Não entendi a pergunta\. Tente o nome de um parlamentar, um estado, uma categoria de gasto ou “quem mais faltou”\./);
     assert.doesNotMatch(app.elements['#answer-slot'].innerHTML, /answer-row/);

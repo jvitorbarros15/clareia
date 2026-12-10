@@ -20,6 +20,7 @@ import {partyReviewItems,ufReviewItems} from './review-list.ts';
 import {deputiesOf,resolveOptions,writeImprensaPage,writePrerendered,writeStaticPages} from './prerender.ts';
 import type {Deputy,DeputyActivityBill,DeputyActivityVote,DeputyContent,DeputyYear,PartyVote,Period,Senator} from './prerender.ts';
 import type {SiteOptions} from './prerender.ts';
+import {PARTIES} from './parties.ts';
 import {readSenatorRows,writeSenatorsSite} from './senado-publication.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {isJpegBytes} from './senado-profiles.ts';
@@ -286,7 +287,9 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','search.js','key-votes.js','app.js','portal.js','styles.css','_headers','icon.svg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
   await fs.mkdir(path.join(outDir,'fonts'));
   for(const font of (await fs.readdir(path.join(PAGE,'fonts'))).filter(f=>f.endsWith('.woff2')))await fs.copyFile(path.join(PAGE,'fonts',font),path.join(outDir,'fonts',font));
-  await build({entryPoints:[path.join(import.meta.dirname,'view.ts')],bundle:true,format:'iife',globalName:'ClareiaView',outfile:path.join(outDir,'view.js'),logLevel:'silent'});
+  await fs.mkdir(path.join(outDir,'partidos'));
+  for(const {slug} of Object.values(PARTIES))await fs.copyFile(path.join(PAGE,'partidos',`${slug}.webp`),path.join(outDir,'partidos',`${slug}.webp`));
+  await build({absWorkingDir:path.dirname(PAGE),entryPoints:[path.join(import.meta.dirname,'view.ts')],bundle:true,format:'iife',globalName:'ClareiaView',outfile:path.join(outDir,'view.js'),logLevel:'silent'});
   await versionAssets(outDir);
   const deputies=deputiesOf({ids:active.scope.ids,people:active.people,summary,suppliers:supplierSummary}),period={year:String(active.scope.year),coverage:active.scope.months.map(m=>m-1),minMonths:summary.minMonths,collectedAt:active.collectedAt};
   const seen=new Set(active.scope.ids),extras:{deputies:Deputy[];period:Period}[]=[];

@@ -11,6 +11,30 @@
     MS:['Mato Grosso do Sul',4,4], MG:['Minas Gerais',8,4], ES:['Espírito Santo',10,4], SP:['São Paulo',7,5], RJ:['Rio de Janeiro',9,5],
     PR:['Paraná',5,5], SC:['Santa Catarina',6,6], RS:['Rio Grande do Sul',5,7]
   };
+  const PARTIES = {
+    PL: { slug: 'pl', name: 'Partido Liberal' },
+    PT: { slug: 'pt', name: 'Partido dos Trabalhadores' },
+    'UNIÃO': { slug: 'uniao', name: 'União Brasil' },
+    PP: { slug: 'pp', name: 'Progressistas' },
+    REPUBLICANOS: { slug: 'republicanos', name: 'Republicanos' },
+    PSD: { slug: 'psd', name: 'Partido Social Democrático' },
+    MDB: { slug: 'mdb', name: 'Movimento Democrático Brasileiro' },
+    PODE: { slug: 'pode', name: 'Podemos' },
+    PDT: { slug: 'pdt', name: 'Partido Democrático Trabalhista' },
+    PSB: { slug: 'psb', name: 'Partido Socialista Brasileiro' },
+    PSOL: { slug: 'psol', name: 'Partido Socialismo e Liberdade' },
+    PSDB: { slug: 'psdb', name: 'Partido da Social Democracia Brasileira' },
+    PCdoB: { slug: 'pcdob', name: 'Partido Comunista do Brasil' },
+    AVANTE: { slug: 'avante', name: 'Avante' },
+    PRD: { slug: 'prd', name: 'Partido Renovação Democrática' },
+    PV: { slug: 'pv', name: 'Partido Verde' },
+    SOLIDARIEDADE: { slug: 'solidariedade', name: 'Solidariedade' },
+    NOVO: { slug: 'novo', name: 'Partido Novo' },
+    REDE: { slug: 'rede', name: 'Rede Sustentabilidade' },
+    CIDADANIA: { slug: 'cidadania', name: 'Cidadania' }
+  };
+  const partyEntries = Object.entries(PARTIES);
+  const partyPath = slug => `/partido/${slug}`;
   const model = 'editorial';
   const BAR_STEP = 10;
   const initial = new URLSearchParams(location.search);
@@ -900,10 +924,26 @@
     D.loadSuppliers().then(() => openView(() => profile(id)), () => {});
   }
   let askRun = 0;
+  function matchParty(query) {
+    const key = norm(query.trim()).replace(/\s+/g, ' ');
+    return partyEntries.find(([sigla, { name }]) => key === norm(sigla) || key === norm(name));
+  }
+  function navigateParty(slug) {
+    closeSuggestions();
+    askRun++;
+    if (state.answer?.type === 'loading') {
+      state.answer = null;
+      refresh();
+    }
+    const target = withYear(partyPath(slug));
+    openView(() => openRoute(parseRoute(partyPath(slug)), { target }));
+  }
   // `fixed` holds filters the caller already decided (a shared link); they win over what the words imply. The answer is computed once, from the final state.
   function ask(query, scroll = true, fixed = {}) {
     query = query.trim();
     if (!query) { $('#query').focus(); return; }
+    const party = matchParty(query);
+    if (party) { navigateParty(party[1].slug); return; }
     const words = searchWords(query);
     const exact = all().filter(p => searchWords(p.name) === words);
     if (exact.length === 1) { deputySearchProfile(exact[0].id); return; }
@@ -1010,7 +1050,7 @@
   function showDialog(title, html, resetScroll = true, route = null) {
     const dialog = $('#detail');
     // A view opened from outside the dialog (page click, direct link, timeline) starts a new trail and can be returned to.
-    if (!navigating) { dialogTrail = []; dialogView = { render: () => showDialog(title, html, resetScroll, route), title }; } else if (dialogView) dialogView.title = title;
+    if (!navigating) { dialogTrail = []; dialogView = { render: route?.render ?? (() => showDialog(title, html, resetScroll, route)), title }; } else if (dialogView) dialogView.title = title;
     const back = dialogTrail.at(-1);
     if (back && !html.includes('data-action="back-to-list"')) html = `<button type="button" class="text-button dialog-back" data-action="dialog-back">← Voltar: ${escape(back.title)}</button>` + html;
     const opening = !dialog.open;
@@ -1099,6 +1139,7 @@
     if (parts[0] === 'deputado') { const m = parts.length === 2 ? /^(\d+)(?:-.*)?$/.exec(parts[1]) : null; return { type: 'deputado', id: m?.[1] ?? null, slug: m ? parts[1].slice(m[1].length + 1) : '' }; }
     if (parts[0] === 'senador') { const m = parts.length === 2 ? /^(\d+)(?:-.*)?$/.exec(parts[1]) : null; return { type: 'senador', id: m?.[1] ?? null, slug: m ? parts[1].slice(m[1].length + 1) : '' }; }
     if (parts[0] === 'estado' && parts.length === 2) return { type: 'estado', uf: parts[1].toUpperCase() };
+    if (parts[0].toLowerCase() === 'partido') return { type: 'partido', slug: parts.length === 2 ? parts[1].toLowerCase() : null };
     if (parts.length === 1 && parts[0] === 'votacoes') return { type: 'votacoes' };
     if (parts[0] === 'votacao') return { type: 'votacao', id: parts.length === 2 ? parts[1] : null };
     if (parts.length === 1 && ['sobre', 'correcoes', 'metodologia', 'dados-abertos', 'apoie'].includes(parts[0])) return { type: 'page', name: parts[0] };
@@ -1109,6 +1150,7 @@
     deputado: ['Deputado(a) não encontrado(a)', 'Não existe deputado(a) com este endereço nesta versão dos dados. Confira o link ou procure pelo nome na busca. Nenhum outro perfil foi exibido no lugar.'],
     senador: ['Senador(a) não encontrado(a)', 'Não existe senador(a) com este endereço nesta versão dos dados. Confira o link ou consulte o ranking do Senado. Nenhum outro perfil foi exibido no lugar.'],
     estado: ['Estado não encontrado', 'Este endereço não corresponde a nenhuma UF. Use a sigla de duas letras, como SP ou BA, ou escolha um estado no mapa.'],
+    partido: ['Partido não encontrado', 'Não há deputados deste partido no recorte carregado. Confira o endereço ou procure pela sigla na busca.'],
     votacao: ['Votação não encontrada', 'Não existe votação com este endereço nesta versão dos dados. Confira o link ou consulte a lista de votações. Nenhuma outra votação foi exibida no lugar.'],
     unknown: ['Página não encontrada', 'Este endereço não existe no Clareia. Volte ao início para ver os rankings e a busca.']
   };
@@ -1121,9 +1163,8 @@
     showDialog(title, `<p class="records-note" role="alert">${text}</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Ir para o início</button></div>`, true, { url, title: docTitle ?? `${title} — Clareia` });
   }
   let deputyRouteRun = 0;
-  function openRoute(route, { initial = false } = {}) {
+  function openRoute(route, { initial = false, target = location.pathname + location.search } = {}) {
     deputyRouteRun++;
-    const target = location.pathname + location.search;
     if (route.type === 'section') {
       if (!window.Clareia.scrollToSection) return;
       if ($('#detail').open) closeFromHistory();
@@ -1152,6 +1193,10 @@
       return;
     }
     if (initial) writeHistory('replaceState', null, '/' + location.search);
+    if (route.type === 'partido') {
+      renderPartyDialog(route.slug, target);
+      return;
+    }
     const found = route.type === 'deputado' && route.id ? person(route.id) : null;
     if (found && !D.index.withoutData?.map(String).includes(route.id)) profile(found.id, { routeHeading: true });
     else if (route.type === 'deputado' && route.id) absentDeputy(route, target, explicit && year === D.year);
@@ -1166,6 +1211,74 @@
     for (const [k, val] of Object.entries(c)) if (!STANDARD_BALLOTS.has(k)) outros += Number(val || 0);
     const total = Array.isArray(row.deputies) ? row.deputies.length : sim + nao + abst + obst + outros + semVoto;
     return { sim, nao, abst, obst, outros, semVoto, total };
+  }
+  function partyDeputyList(people, format) {
+    return `<ol class="party-deputy-ranking">${people.slice(0, 5).map(p => `<li><button type="button" data-action="profile" data-id="${escape(p.id)}">${avatar(p)}<span class="party-deputy-name"><strong>${escape(p.name)}</strong><small>${escape(p.uf)}</small></span><span class="party-deputy-value">${escape(format(p))}</span></button></li>`).join('')}</ol>`;
+  }
+  function renderPartyDialog(slug, target) {
+    const party = partyEntries.find(([, p]) => p.slug === slug);
+    const deputies = party ? all().filter(p => p.party === party[0]) : [];
+    if (!deputies.length) { notFound('partido', target); return; }
+    const [sigla, { name }] = party;
+    const noData = new Set((D.index.withoutData ?? []).map(String));
+    const spending = sortedBy(deputies.filter(p => !p.noExercise && !noData.has(p.id)), totalOf);
+    const total = spending.reduce((sum, p) => sum + totalOf(p), 0);
+    const missing = deputies.length - spending.length;
+    const members = deputies.filter(p => !p.noExercise).length;
+    const when = D.year === D.defaultYear ? 'hoje' : `ao fim de ${state.year}`;
+    const partial = spending.filter(p => p.heldMonths?.length).length;
+    const partialSpending = partial ? `<p class="records-note">${escape(number(partial))} ${partial === 1 ? 'deputado entra' : 'deputados entram'} com total parcial: há meses em revisão, fora da soma.</p>` : '';
+    const missingSpending = missing ? `<p class="records-note">${escape(number(missing))} ${missing === 1 ? 'deputado sem dados neste ano não entra' : 'deputados sem dados neste ano não entram'} na soma.</p>` : '';
+    let projects = '';
+    if (D.billsApproved) {
+      const collected = deputies.filter(p => p.approved !== null);
+      const approved = collected.reduce((sum, p) => sum + p.approved, 0);
+      const leaders = sortedBy(collected.filter(p => p.approved > 0), p => p.approved);
+      const missingBills = deputies.length - collected.length;
+      projects = `<section class="detail-section"><h3>Projetos aprovados</h3><p class="context">Projetos apresentados em ${escape(billsPeriod())}</p><p class="party-total">${escape(collected.length ? approvedText({ approved }) : pending)}</p>${missingBills ? `<p class="records-note">${escape(number(missingBills))} ${missingBills === 1 ? 'deputado sem dados de projetos não entra' : 'deputados sem dados de projetos não entram'} na soma.</p>` : ''}${leaders.length ? partyDeputyList(leaders, approvedText) : ''}</section>`;
+    }
+    const darkTile = slug === 'pcdob' || slug === 'solidariedade';
+    const body = `<div class="party-profile">
+      <header class="party-profile-head"><div class="party-logo${darkTile ? ' party-logo-dark' : ''}"><img src="/partidos/${escape(slug)}.webp" alt="Logo do ${escape(name)}" width="96" height="96" loading="lazy"></div>
+      <div><p class="party-sigla">${escape(sigla)}</p><h3>${escape(name)}</h3><p class="context">${escape(number(members))} ${members === 1 ? 'deputado' : 'deputados'} no partido ${escape(when)}</p></div></header>
+      <section class="detail-section"><h3>Gastos da cota parlamentar · ${escape(state.year)}</h3>
+      <p class="party-total">${escape(money(spending.length ? total : null))}</p>
+      <p class="records-note">Soma dos gastos de quem está no partido ${escape(when)}. Inclui despesas feitas antes de uma troca de partido; não é o gasto oficial do partido.</p>
+      <p class="context party-average">Média por deputado: <strong>${escape(money(spending.length ? total / spending.length : null))}</strong></p>${missingSpending}${partialSpending}
+      </section>
+      <section class="detail-section"><h3>Quem mais gastou</h3>${spending.length ? partyDeputyList(spending, p => money(totalOf(p))) : '<p class="records-note">Nenhum dado de gastos neste ano.</p>'}</section>
+      ${projects}
+      <section class="detail-section"><h3>Como o partido votou</h3><p class="records-note">Partido na data de cada votação.</p>
+      <div id="party-vote-history" aria-live="polite"><p class="records-note records-loading">Carregando votações…</p></div></section>
+      <footer class="detail-section"><a class="text-button" href="/metodologia" data-action="methodology">Fontes e metodologia →</a></footer>
+      </div>`;
+    showDialog(sigla, body, true, { url: target, title: `${name} (${sigla}) | Clareia`, render: () => renderPartyDialog(slug, target) });
+    void fillPartyVotes(sigla);
+  }
+  async function fillPartyVotes(sigla) {
+    const selector = '#detail #party-vote-history', slot = $(selector);
+    const active = () => slot && $('#detail').open && $(selector) === slot;
+    const unavailable = '<p class="records-note">Votações indisponíveis agora.</p>';
+    try {
+      const { votes } = await loadVotesIndex();
+      if (!active()) return;
+      const results = await Promise.allSettled(votes.filter(v => isSafeVoteId(v?.id)).map(async v => {
+        const detail = await loadVoteDetail(v.id);
+        const row = detail.rows.find(row => row?.party === sigla);
+        if (!row) return '';
+        const { sim, nao, abst, obst, outros, semVoto } = partyRowCounts(row);
+        const counts = [[sim, 'Sim'], [nao, 'Não'], [abst, 'Abstenção'], [obst, 'Obstrução'], [outros, 'outros'], [semVoto, 'sem voto']].filter(([n]) => n).map(([n, label]) => `${number(n)} ${label}`).join(' · ');
+        return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}"><strong class="party-vote-title">${escape(voteTitle(v) || voteTitle(detail))}</strong><span class="party-vote-meta">${escape(day(v.date || detail.date))}</span><span class="party-vote-meta">${escape(counts)}</span></a></li>`;
+      }));
+      if (!active()) return;
+      const items = results.map(result => result.status === 'fulfilled' ? result.value : '').join('');
+      const failed = results.some(result => result.status === 'rejected');
+      slot.innerHTML = items
+        ? `<ul class="party-votes-list">${items}</ul>${failed ? '<p class="records-note">Algumas votações estão indisponíveis agora.</p>' : ''}`
+        : failed ? unavailable : '<p class="records-note">Nenhuma votação-chave publicada tem dados deste partido.</p>';
+    } catch {
+      if (active()) slot.innerHTML = unavailable;
+    }
   }
   function renderVotesIndexDialog(data, target) {
     const votes = (data.votes || []).filter(v => isPlainObj(v) && isSafeVoteId(v.id));
@@ -1376,7 +1489,12 @@
         return { id: d.id, name: p ? p.name : `ID ${d.id}`, href: p ? deputyPath(p) : `/deputado/${encodeURIComponent(String(d.id))}`, ballot: d.category === null || d.category === undefined || d.category === '' ? 'Sem voto' : String(d.category) };
       }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || Number(a.id) - Number(b.id));
       const depHtml = deputies.map(d => `<li class="party-deputy-item"><a href="${escape(d.href)}">${escape(d.name)}</a><span class="party-deputy-ballot">${escape(d.ballot)}</span></li>`).join('');
-      return `<li class="party-vote-row${counts.total <= 3 ? ' is-small' : ''}" data-party-row="${escape(row.party ?? '__unconfirmed')}"><button type="button" class="party-vote-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="party-deputies-${i}"><span class="party-vote-head"><span class="party-vote-name"><strong class="party-vote-label">${escape(row.label)} <span class="party-vote-size">(${counts.total})</span></strong>${restText ? `<span class="party-vote-rest">${escape(restText)}</span>` : ''}</span><span class="party-vote-counts"><span class="pv-n pv-sim${counts.sim ? '' : ' is-zero'}"><b>${counts.sim}</b><span class="sr-only"> Sim</span></span><span class="pv-n pv-nao${counts.nao ? '' : ' is-zero'}"><b>${counts.nao}</b><span class="sr-only"> Não</span></span></span></span><span class="vote-bar" role="img" aria-label="${escape(barAria)}">${barSegs}</span></button><ul id="party-deputies-${i}" class="party-deputies" hidden>${depHtml}</ul></li>`;
+      const party = Object.hasOwn(PARTIES, row.party) ? PARTIES[row.party] : null;
+      const label = `${escape(row.label)} <span class="party-vote-size">(${escape(counts.total)})</span>`;
+      const partyName = party
+        ? `<a class="party-vote-label party-vote-party-link" href="${escape(withYear(partyPath(party.slug)))}" data-action="partido" data-slug="${escape(party.slug)}">${label}</a>`
+        : '';
+      return `<li class="party-vote-row${counts.total <= 3 ? ' is-small' : ''}" data-party-row="${escape(row.party ?? '__unconfirmed')}"><div class="party-vote-summary">${partyName}<button type="button" class="party-vote-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="party-deputies-${i}"${party ? ` aria-label="Votos dos deputados de ${escape(row.label)}"` : ''}><span class="party-vote-head"><span class="party-vote-name">${party ? '<strong class="party-vote-label-space" aria-hidden="true">&nbsp;</strong>' : `<strong class="party-vote-label">${label}</strong>`}${restText ? `<span class="party-vote-rest">${escape(restText)}</span>` : ''}</span><span class="party-vote-counts"><span class="pv-n pv-sim${counts.sim ? '' : ' is-zero'}"><b>${counts.sim}</b><span class="sr-only"> Sim</span></span><span class="pv-n pv-nao${counts.nao ? '' : ' is-zero'}"><b>${counts.nao}</b><span class="sr-only"> Não</span></span></span></span><span class="vote-bar" role="img" aria-label="${escape(barAria)}">${barSegs}</span></button></div><ul id="party-deputies-${i}" class="party-deputies" hidden>${depHtml}</ul></li>`;
     }).join('');
     const summary = voteSummary(v), description = voteText(v.description);
     const clamp = (cls, inner, n) => `<div class="vote-clamp-box"><p class="${cls} is-clamped" id="vote-text-${n}">${inner}</p><button type="button" class="text-button vote-more" data-action="toggle-clamp" aria-controls="vote-text-${n}" aria-expanded="false" hidden>Ler mais</button></div>`;
@@ -1553,7 +1671,7 @@
     const st = history.state;
     if (session && st?.clareia === session.id && session.views[st.d]) { await restoreView(st.d); const after = afterRestore; afterRestore = null; after?.(); return; }
     const route = parseRoute(location.pathname);
-    if (route?.type === 'deputado' || route?.type === 'senador' || route?.type === 'votacoes' || route?.type === 'votacao' || route?.type === 'section' || route?.type === 'unknown') {
+    if (route?.type === 'deputado' || route?.type === 'senador' || route?.type === 'partido' || route?.type === 'votacoes' || route?.type === 'votacao' || route?.type === 'section' || route?.type === 'unknown') {
       adopting = true;
       try { openRoute(route); } finally { adopting = false; }
     } else if ($('#detail').open) closeFromHistory();
@@ -1880,12 +1998,14 @@
   function updateSuggestions(input) {
     closeSuggestions();
     const run = searchRun, query = input.value.trim(), list = $('#suggestions');
+    const party = matchParty(query);
+    const partyOption = party && { kind: 'partido', id: party[1].slug, label: `Partido: ${party[0]} (${party[1].name})` };
     $('#search-examples').hidden = Boolean(query);
     $('.editorial-search-examples').hidden = Boolean(query);
     const groups = {
       Deputados: all().map(p => ({ kind: 'deputado', id: p.id, label: p.name })),
       Senadores: [],
-      Partidos: [...new Set(all().map(p => p.party).filter(Boolean))].map(id => ({ kind: 'party', id, label: id })),
+      Partidos: [...new Set(all().map(p => p.party).filter(id => id && id !== party?.[0]))].map(id => ({ kind: 'party', id, label: id })),
       Estados: Object.entries(UF).map(([id, [name]]) => ({ kind: 'uf', id, label: `${name} · ${id}` })),
       Projetos: [],
       Votações: []
@@ -1894,6 +2014,11 @@
       if (!query || run !== searchRun || document.activeElement !== input) return;
       const selected = searchOptions[activeSearchOption];
       const results = window.ClareiaSearch.match(query, groups);
+      if (partyOption) {
+        const group = results.findIndex(({ label }) => label === 'Partidos');
+        const items = group < 0 ? [] : results.splice(group, 1)[0].items;
+        results.unshift({ label: 'Partidos', items: [partyOption, ...items] });
+      }
       searchOptions = results.flatMap(group => group.items);
       activeSearchOption = searchOptions.indexOf(selected);
       let i = 0;
@@ -1901,6 +2026,8 @@
         const attrs = `id="search-option-${i}" role="option" aria-selected="${i++ === activeSearchOption}"`;
         return item.kind === 'bill'
           ? `<a ${attrs} href="https://www.camara.leg.br/propostas-legislativas/${encodeURIComponent(item.id)}" target="_blank" rel="noopener" tabindex="-1">${escape(item.label)}</a>`
+          : item.kind === 'partido'
+          ? `<a ${attrs} href="${escape(withYear(partyPath(item.id)))}" tabindex="-1">${escape(item.label)}</a>`
           : `<div ${attrs}>${escape(item.label)}</div>`;
       }).join('')}</div>`).join('');
       if (activeSearchOption >= 0) input.setAttribute('aria-activedescendant', `search-option-${activeSearchOption}`);
@@ -1939,6 +2066,7 @@
     const item = searchOptions[Number(option.id.slice('search-option-'.length))];
     if (!item) return;
     if (item.kind === 'deputado') { deputySearchProfile(item.id); return; }
+    if (item.kind === 'partido') { navigateParty(item.id); return; }
     closeSuggestions();
     if (item.kind === 'senador') openView(() => openSenatorRoute({ type: 'senador', id: item.id }, item.url, item.ano));
     if (item.kind === 'votacao') openView(() => openVoteRoute({ type: 'votacao', id: item.id }, `/votacao/${item.id}`));
@@ -2012,11 +2140,18 @@
   });
   document.addEventListener('click', event => {
     const option = event.target.closest('#suggestions [role="option"]');
-    if (option?.id?.startsWith('search-option-')) { selectSuggestion(option); return; }
+    if (option?.id?.startsWith('search-option-')) {
+      if (option.tagName === 'A' && searchOptions[Number(option.id.slice('search-option-'.length))]?.kind === 'partido') {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        event.preventDefault();
+      }
+      selectSuggestion(option);
+      return;
+    }
     const target = event.target.closest('[data-action],[data-house],[data-tab],[data-metric],[data-question],[data-year]');
     if (!event.target.closest('.search-wrap')) closeSuggestions();
     if (!target) return;
-    if (target.tagName === 'A' && (target.dataset.action === 'senator-profile' || target.dataset.action === 'votacoes' || target.dataset.action === 'votacao')) {
+    if (target.tagName === 'A' && ['senator-profile', 'votacoes', 'votacao', 'partido', 'methodology'].includes(target.dataset.action)) {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
       event.preventDefault();
     }
@@ -2065,6 +2200,7 @@
     }
     else if (action === 'votacoes') openView(() => openVotesIndexRoute('/votacoes'));
     else if (action === 'votacao') openView(() => openVoteRoute({ type: 'votacao', id: target.dataset.voteId || null }, `/votacao/${target.dataset.voteId || ''}`));
+    else if (action === 'partido') navigateParty(target.dataset.slug);
     else if (action === 'toggle-clamp') {
       const text = document.getElementById(target.getAttribute('aria-controls')), open = target.getAttribute('aria-expanded') === 'true';
       text.classList.toggle('is-clamped', open);
@@ -2078,7 +2214,7 @@
       if (panel) panel.hidden = expanded;
     }
     else if (action === 'copy-senator-link') copySenatorLink(target.dataset.senatorId, target);
-    else if (action === 'methodology') methodology();
+    else if (action === 'methodology') target.tagName === 'A' ? openView(methodology) : methodology();
     else if (action === 'focus-search') { if (state.house === 'senado') return; $('#query')?.focus(); $('#query')?.scrollIntoView({ block: 'center' }); }
     else if (action === 'profile-compare') { const peer = byTotal().find(o => o.id !== id); closeDialog().then(() => ask(`Compare ${person(id).name} e ${peer.name}`)); }
     else if (action === 'share') shareLink();
@@ -2141,6 +2277,7 @@
     if (event.key === 'Enter') {
       event.preventDefault();
       const index = Math.max(activeSearchOption, 0), item = searchOptions[index];
+      if (item.kind === 'partido') { navigateParty(item.id); return; }
       // An exact party query cannot filter the spending ranking. The suggestion still filters the directory on click.
       if (item.kind === 'party' && norm(input.value.trim()) === norm(item.id)) ask(input.value);
       else document.getElementById(`search-option-${index}`).click();
@@ -2179,5 +2316,5 @@
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));
-  if (state.query && state.house === 'camara') ask(state.query, false, fromURL);
+  if (state.query && state.house === 'camara' && parseRoute(location.pathname)?.type !== 'partido') ask(state.query, false, fromURL);
 })();
