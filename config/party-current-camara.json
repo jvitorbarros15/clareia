@@ -1,0 +1,32 @@
+{
+  "source": "https://dadosabertos.camara.leg.br/api/v2/deputados (siglaPartido, deputados em exercício)",
+  "checkedAt": "2026-12-09",
+  "parties": {
+    "74581": "PT",
+    "141518": "SOLIDARIEDADE",
+    "160561": "PL",
+    "160629": "PODE",
+    "175765": "PODE",
+    "178966": "REPUBLICANOS",
+    "188097": "PT",
+    "204449": "PODE",
+    "204496": "PDT",
+    "204566": "PODE",
+    "205476": "PSD",
+    "213762": "PL",
+    "220540": "PODE",
+    "220617": "PSDB",
+    "220687": "SOLIDARIEDADE",
+    "221328": "PL",
+    "221329": "PSDB",
+    "224117": "UNIÃO",
+    "224333": "PT",
+    "226075": "PL",
+    "226837": "PSD",
+    "227991": "PL",
+    "230765": "PCdoB",
+    "230767": "PL",
+    "230768": "PP",
+    "230957": "MDB"
+  }
+}

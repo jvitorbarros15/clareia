@@ -12,7 +12,7 @@ import {redactCpf,redactExpense,scanCpfs} from './cpf-scan.ts';
 import {assertCoverageMatchesVersion} from './people-publication.ts';
 import type {CoverageRow} from './people-publication.ts';
 import {buildSiteSummary,buildSupplierSummary,withSupplierLabels} from './site-summary.ts';
-import type {SupplierNames} from './site-summary.ts';
+import type {PartyCurrent,SupplierNames} from './site-summary.ts';
 import {buildLegislatureSummary} from './legislature-summary.ts';
 import {assertBillsMatchVersion,readBills} from './bills-publication.ts';
 import type {ReviewItem,ReviewNames} from './review-list.ts';
@@ -113,6 +113,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   if(!defaultEntry)throw new Error(`Ano padrão ${sitePlan.defaultYear} fora dos anos da montagem`);
   if(defaultEntry.publicationId!==activeNow.id)throw new Error('A versão ativa de despesas não é a do ano padrão');
   const entries=[...sitePlan.years].sort((a,b)=>a.year-b.year),pubs=new Map<number,Publication>();
+  // The cadastro party is the current one, so it only applies to the latest year.
+  const partyCurrent:PartyCurrent=JSON.parse(await fs.readFile(path.join(import.meta.dirname,'..','config','party-current-camara.json'),'utf8'));
   for(const e of entries){const p=await approvedPublication(db,e.publicationId,e.year);await assertServedIsAudited(db,p);pubs.set(e.year,p);}
   const domains:Record<string,{version:string;coverage:unknown;collectedAt:string;publishedAt:string}>={};
   for(const domain of DOMAINS){
@@ -178,7 +180,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     if(allRecords.some(r=>r.receipt!==null&&LABELS.has(r.supplier)))throw new Error('Link de recibo em fornecedor sem identificação');
     if(redacted.n)console.error(`CPF omitido em ${redacted.n} valores de despesas`);
     const yearCoverageId=e.coverageId??peopleVersion?.id??null;
-    const summary=buildSiteSummary({publicationId:active.id,scope:active.scope,people:active.people,records:allRecords,expectedTotalCents:active.validation.totalCents,coverageId:yearCoverageId,coverage:yearCoverageId?coverageOf.get(yearCoverageId)!:[],billsId:billsVersion?.id??null,billsYears:billsVersion?(billsVersion.scope as unknown as {years:number[]}).years:[],bills:billRows,votesId:votesVersion?.id??null,votesYears:votesVersion?(votesVersion.scope as unknown as {years:number[]}).years:[],votes:voteTotals,votesHeld,held:active.validation.heldCompetences??[],ceiling:e.ceiling});
+    const summary=buildSiteSummary({publicationId:active.id,scope:active.scope,people:active.people,records:allRecords,expectedTotalCents:active.validation.totalCents,coverageId:yearCoverageId,coverage:yearCoverageId?coverageOf.get(yearCoverageId)!:[],billsId:billsVersion?.id??null,billsYears:billsVersion?(billsVersion.scope as unknown as {years:number[]}).years:[],bills:billRows,votesId:votesVersion?.id??null,votesYears:votesVersion?(votesVersion.scope as unknown as {years:number[]}).years:[],votes:voteTotals,votesHeld,held:active.validation.heldCompetences??[],ceiling:e.ceiling,partyCurrent:e.year===entries.at(-1)!.year?partyCurrent:undefined});
     await fs.mkdir(ydir,{recursive:true});
     const withoutData:number[]=[],recordsOf=new Map<number,ReturnType<typeof withSupplierLabels>>();for(const r of withSupplierLabels(allRecords,supplierNames)){const list=recordsOf.get(r.personId);if(list)list.push(r);else recordsOf.set(r.personId,[r]);}
     for(const id of active.scope.ids){

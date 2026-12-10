@@ -37,7 +37,7 @@ test('deputy and state noscript show the period collection date or the fallback'
   t.mock.timers.enable({apis:['Date'],now:new Date('2026-06-01T12:00:00Z')});
   const shell='<title>Clareia</title><meta name="description" content="Clareia"><noscript>Clareia</noscript>';
   const site='https://example.test';
-  const deputy:Deputy={id:1,name:'Maria da Silva',uf:'SP',ufNote:null,party:null,partyNote:null,partyInReview:false,lastConfirmedParty:null,sourceUrl:'',exercisedMonths:3,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:true,cents:100,hasCells:true,projects:null};
+  const deputy:Deputy={id:1,name:'Maria da Silva',uf:'SP',ufNote:null,party:null,partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:null,sourceUrl:'',exercisedMonths:3,noExercise:false,heldMonths:[],exerciseReviewMonths:[],comparable:true,cents:100,hasCells:true,projects:null};
   const period:Period={year:'2025',coverage:[0,1,2],minMonths:3};
   const withCollection={...period,collectedAt};
   for(const [html,expected] of [
