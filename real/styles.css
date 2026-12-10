@@ -1034,6 +1034,11 @@ body[data-model=editorial] .directory-stats small.held-tag{position:static;width
 /* First paint: a static shell replaced by the app, and the waits for the supplier file. */
 .boot-shell{max-width:1080px;margin:auto;padding:0 44px;min-height:calc(100vh - 70px)}.boot-head{display:flex;align-items:center;height:70px;border-bottom:1px solid var(--line)}.boot-brand{font:700 30px/1 Arial,Helvetica,sans-serif;letter-spacing:-1.5px}.boot-tagline{margin:56px 0 0;font:400 clamp(44px,8vw,96px)/1.02 "Newsreader",Georgia,serif;color:var(--ink)}.boot-status,.loading-note{margin:16px 0 0;color:var(--muted);font-size:14px}.supplier-pending{padding:48px 0}
 @media(max-width:700px){.boot-shell{padding:0 19px}}
+.boot-shell:has(.boot-content) .boot-tagline{display:none}
+.boot-content{max-width:72ch;padding:32px 0 48px;color:var(--ink);line-height:1.5}
+.boot-content h1{font:400 clamp(32px,6vw,56px)/1.05 "Newsreader",Georgia,serif;margin:0 0 16px}
+.boot-content h2{font-size:18px;margin:28px 0 8px}
+.boot-content table{border-collapse:collapse}.boot-content td,.boot-content th{padding:4px 12px 4px 0;text-align:left}
 
 /* Phone hero: the portrait sits beside the figure it describes; the chips and the note follow. */
 @media (max-width:600px){

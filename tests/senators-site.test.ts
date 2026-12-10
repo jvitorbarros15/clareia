@@ -72,7 +72,8 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
   assert.equal(meta(html,'description'),meta(html,'og:description'));
   assert.ok(senatorDescription(senator).includes('Senador(a) · GO.'));
   assert.ok(senatorDescription(senator).includes('1 lançamento sem tipo de despesa fica fora dos totais.'));
-  assert.ok(html.includes('<noscript><main id="main"><h1>Vanderlan Cardoso</h1>'));
+  assert.ok(html.includes('<main id="main" class="boot-content"><h1>Vanderlan Cardoso</h1>'));
+  assert.ok(html.includes('<noscript>Ative o JavaScript para explorar os dados.</noscript>'));
   assert.equal(scanCpfs(html,new Set()),0);
 
   const escaped=renderSenator(shell,{...senator,name:'A $& <script>"\'B'},SITE);
@@ -115,8 +116,8 @@ test('real/pages.js has the Senado methodology section and prerendered metodolog
     await fs.writeFile(path.join(dir,'index.html'),shell);
     await writeStaticPages(dir,resolveOptions({siteUrl:SITE}));
     const html=await fs.readFile(path.join(dir,'metodologia.html'),'utf8');
-    const noscript=/<noscript>[\s\S]*<\/noscript>/.exec(html)?.[0]??'';
-    assert.match(noscript,/Senado Federal \(CEAPS\)/);
+    const content=/<main id="main" class="boot-content">[\s\S]*?<\/main>/.exec(html)?.[0]??'';
+    assert.match(content,/Senado Federal \(CEAPS\)/);
   }finally{
     await fs.rm(dir,{recursive:true,force:true});
   }

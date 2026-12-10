@@ -103,7 +103,7 @@ test('without a portrait the page uses the site icon and no portrait tags',()=>{
   assert.equal(meta(withPortrait,'og:locale'),'pt_BR');
   assert.equal(meta(withPortrait,'twitter:card'),'summary');
   assert.equal(meta(withPortrait,'description'),meta(withPortrait,'og:description'));
-  assert.ok(withPortrait.includes('<noscript><main id="main"><h1>Maria da Silva</h1>'));
+  assert.ok(withPortrait.includes('<main id="main" class="boot-content"><h1>Maria da Silva</h1>'));
   assert.ok(withPortrait.includes('href="https://www.camara.leg.br/deputados/100"'));
 });
 test('state pages are factual and cover all 27 UFs',()=>{
@@ -209,8 +209,10 @@ test('the home page gets canonical and og tags and keeps its own title',()=>{
 const jsonLd=(html:string)=>{const m=/<script type="application\/ld\+json">([^<]*)<\/script>/.exec(html);return m?JSON.parse(m[1]):null;};
 test('without JavaScript the home links every state and the fixed pages, under one h1',()=>{
   const html=renderHome(shell,SITE);
-  const noscript=/<noscript>[\s\S]*<\/noscript>/.exec(html)![0];
-  assert.equal(noscript.match(/<h1>/g)?.length,1);
+  const noscript=/<main id="main" class="boot-content">[\s\S]*?<\/main>/.exec(html)![0];
+  assert.equal(html.match(/<h1>/g)?.length,1);
+  assert.ok(!html.includes('Carregando dados oficiais'));
+  assert.ok(html.includes('<noscript>Ative o JavaScript para explorar os dados.</noscript>'));
   for(const uf of Object.keys(UFS))assert.ok(noscript.includes(`<a href="/estado/${uf}">${UFS[uf]}</a>`),uf);
   for(const route of ['sobre','metodologia','dados-abertos','correcoes','apoie','api','imprensa'])assert.ok(noscript.includes(`href="/${route}"`),route);
 });
@@ -272,7 +274,7 @@ test('a state sums only its listed deputies’ categories and shows the top five
 });
 test('an empty state keeps its description and omits both lists',()=>{
   const html=renderState(shell,'RN',[{...normal,categories:[{category:'Viagens',cents:100}]}],period,SITE);
-  const noscript=/<noscript>(.*?)<\/noscript>/.exec(html)?.[1]??'';
+  const noscript=/<main id="main" class="boot-content">(.*?)<\/main>/.exec(html)?.[1]??'';
   assert.match(noscript,/<p>Rio Grande do Norte: nenhum deputado neste recorte\. Indisponível não significa zero\.<\/p>/);
   assert.doesNotMatch(noscript,/<h2>|<ul>/);
 });
@@ -472,7 +474,8 @@ test('static pages are prerendered at their own route, with the same meta tags a
       assert.ok(html.includes(`<link rel="canonical" href="${SITE}/${route}">`));
       assert.ok(html.includes(`<meta property="og:url" content="${SITE}/${route}">`));
       assert.match(html,/<meta name="description" content="[^"]+">/);
-      assert.ok(html.includes('<noscript><main id="main">'));
+      assert.ok(html.includes('<main id="main" class="boot-content">'));
+      assert.doesNotMatch(/<main id="main" class="boot-content">[\s\S]*?<\/main>/.exec(html)![0],/Ative o JavaScript/,route);
     }
     const apoie=await fs.readFile(path.join(dir,'apoie.html'),'utf8');
     assert.ok(apoie.includes('<title>Apoie o Clareia</title>'));
@@ -602,7 +605,7 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
   assert.ok(indexHtml.includes('<title>Votações por partido — Clareia</title>'));
   assert.ok(indexHtml.includes(`<link rel="canonical" href="${SITE}/votacoes">`));
   assert.match(indexHtml,/<meta name="description" content="[^"]+">/);
-  assert.ok(indexHtml.includes('<noscript><main id="main"><h1>Votações por partido</h1>'));
+  assert.ok(indexHtml.includes('<main id="main" class="boot-content"><h1>Votações por partido</h1>'));
   assert.ok(!indexHtml.includes('<script>"&teste'));
   assert.ok(indexHtml.includes('href="/votacao/2481234-5">PL 10/2025 &lt;script&gt;&quot;&amp;teste</a> — 20/11/2025 — Aprovado 318 a 135'));
   assert.ok(indexHtml.includes('href="/votacao/v_2.0">Rejeitado &lt;req&gt; &quot;urgência&quot;</a> — 05/03/2025 — Rejeitado 100 a 250'));
@@ -614,7 +617,7 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
   assert.equal(meta(detailHtml,'og:url'),`${SITE}/votacao/2481234-5`);
   assert.ok(meta(detailHtml,'description')!.includes('PL 10/2025 &lt;script&gt;&quot;&amp;teste'));
   assert.ok(!detailHtml.includes('<script>"&teste'));
-  assert.ok(detailHtml.includes('<noscript><main id="main"><h1>PL 10/2025 &lt;script&gt;&quot;&amp;teste</h1>'));
+  assert.ok(detailHtml.includes('<main id="main" class="boot-content"><h1>PL 10/2025 &lt;script&gt;&quot;&amp;teste</h1>'));
   assert.ok(detailHtml.includes('20/11/2025'));
   assert.ok(detailHtml.includes('Aprovado 318 a 135'));
   assert.ok(detailHtml.includes('href="/votacao/v_2.0"'));

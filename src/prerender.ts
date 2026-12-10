@@ -123,9 +123,18 @@ function headTags(shell:string,m:Meta,ld?:object):string{
   if(shell.includes('rel="canonical"'))throw new Error('Esqueleto já tem canonical: use o index.html antes da pré-renderização');
   return swap(shell,DESCRIPTION,`<meta name="description" content="${esc(m.description)}">\n  ${metaTags(m)}${ld?`\n  ${ldJson(ld)}`:''}`);
 }
+const BOOT_STATUS=/<p class="boot-status">[^<]*<\/p>/,JS_HINT='Ative o JavaScript para explorar os dados.';
+// Google renders with JavaScript and skips <noscript>; a snapshot taken before the data loads saw only "Carregando…"
+// and was flagged as a soft 404. The page text goes where the loading line was; the app replaces it once it starts.
+function place(html:string,noscript:string):string{
+  const inner=/^<noscript><main id="main">([\s\S]*)<\/main><\/noscript>$/.exec(noscript)?.[1];
+  if(inner===undefined||!BOOT_STATUS.test(html))return swap(html,NOSCRIPT,noscript);
+  const content=inner.replace(`<p>${JS_HINT}</p>`,'').replace(JS_HINT,'');
+  return swap(swap(html,BOOT_STATUS,`<main id="main" class="boot-content">${content}</main>`),NOSCRIPT,`<noscript>${JS_HINT}</noscript>`);
+}
 function page(shell:string,m:Meta,noscript?:string,ld?:object):string{
   const html=headTags(swap(shell,TITLE,`<title>${esc(m.title)}</title>`),m,ld);
-  return noscript?swap(html,NOSCRIPT,noscript):html;
+  return noscript?place(html,noscript):html;
 }
 const icon=(siteUrl:string):Image=>({url:siteUrl+ICON,width:512,height:512,alt:'Clareia'});
 // Same pages as NAV in real/pages.js; a test keeps the two in step.
@@ -140,7 +149,7 @@ export function renderHome(shell:string,siteUrl:string):string{
   const fixed=FIXED_PAGES.map(([route,name])=>`<li><a href="/${route}">${name}</a></li>`).join('');
   const noscript=`<noscript><main id="main"><h1>O poder, em números</h1><p>${description}</p><p>Ative o JavaScript para explorar os dados.</p><nav aria-label="Deputados por estado"><h2>Deputados por estado</h2><ul>${states}</ul></nav><nav aria-label="Sobre o Clareia"><ul>${fixed}</ul></nav></main></noscript>`;
   const ld={'@graph':[{'@type':'WebSite',name:'Clareia',url:siteUrl+'/',inLanguage:'pt-BR',description},{'@type':'Organization',name:'Projeto Clareia',url:siteUrl+'/',logo:siteUrl+ICON}]};
-  return swap(headTags(shell,{title,description,url:siteUrl+'/',type:'website',image:icon(siteUrl)},ld),NOSCRIPT,noscript);
+  return place(headTags(shell,{title,description,url:siteUrl+'/',type:'website',image:icon(siteUrl)},ld),noscript);
 }
 const CEILING_EXCLUDED_NOTE='Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.';
 function deputyYearRow(y:DeputyYear):string{
@@ -457,7 +466,7 @@ export async function writeStaticPages(outDir:string,options:ResolvedOptions):Pr
   const published=await readOpenData(outDir);
   for(const name of FIXED_PAGES.map(([route])=>route).filter((route):route is Exclude<FixedRoute,'api'|'imprensa'>=>route!=='api'&&route!=='imprensa')){
     const entry=pages.pages[name];
-    const inner=name==='sobre'?pages.pages.sobre.body():name==='apoie'?pages.pages.apoie.body():name==='correcoes'?pages.pages.correcoes.body(corrections,pages.CONTACT_EMAIL):name==='dados-abertos'?pages.pages['dados-abertos'].body(published?.manifest??null,published?.base??''):pages.layout('metodologia','Metodologia',`Metodologia`,esc(entry.description),`<p>Ative o JavaScript para ler a metodologia completa e os números desta versão.</p><p>Para senadores, os dados vêm da API de dados abertos do Senado Federal (CEAPS); lançamentos sem tipo de despesa ficam fora dos totais.</p>`);
+    const inner=name==='sobre'?pages.pages.sobre.body():name==='apoie'?pages.pages.apoie.body():name==='correcoes'?pages.pages.correcoes.body(corrections,pages.CONTACT_EMAIL):name==='dados-abertos'?pages.pages['dados-abertos'].body(published?.manifest??null,published?.base??''):pages.layout('metodologia','Metodologia',`Metodologia`,esc(entry.description),`<p>Para senadores, os dados vêm da API de dados abertos do Senado Federal (CEAPS); lançamentos sem tipo de despesa ficam fora dos totais.</p>`);
     const noscript=`<noscript><main id="main">${inner}</main></noscript>`;
     // Same rule as the deputy pages: <route>.html, so the route answers without a redirect.
     await fs.writeFile(path.join(outDir,`${name}.html`),page(shell,{title:entry.title,description:entry.description,url:options.siteUrl+`/${name}`,type:'website',image:icon(options.siteUrl)},noscript));
