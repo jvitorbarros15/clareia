@@ -11,7 +11,7 @@ const threeYears=()=>({...base(),expenseYears:{'2024':['a24'],'2025':['a'],'2026
 test('the checked-in config keeps 2025 and 2026 on the top-level coverage pair and 2023 and 2024 on their own',async()=>{
   const raw=JSON.parse(await fs.readFile('config/full-site.json','utf8'));
   const config=parseFullSiteConfig(raw);
-  assert.equal(config.defaultYear,2025);assert.deepEqual(Object.keys(config.expenseYears),['2023','2024','2025','2026']);
+  assert.equal(config.defaultYear,2026);assert.deepEqual(Object.keys(config.expenseYears),['2023','2024','2025','2026']);
   assert.deepEqual(Object.keys(config.coverageRuns),['2023','2024']);
   const {historyRun,legacyRun}=config;
   for(const year of [2025,2026])assert.deepEqual(coverageOf(config,year),{historyRun,legacyRun});
