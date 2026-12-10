@@ -1311,6 +1311,7 @@
   const route=C.parseRoute(location.pathname);
   if(route?.type==='page'){C.renderPage(route.name);fillFooter();return;}
   if(route?.type==='senador'){fillFooter();C.openRoute(route,{initial:true});}
+  if(route?.type==='partido'&&!$('#detail').open)C.openRoute(route,{initial:true});
   if(route?.type==='estado'&&UF[route.uf])state.mapUF=route.uf;
   function syncHouse() {
     const senado=C.state.house==='senado';
@@ -1336,6 +1337,6 @@
     if(currentRoute?.type!=='section'&&location.hash)afterLayout(()=>landOnSection(location.hash.slice(1)));
     if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>scrollToSection('atlas'));}
     else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
-    else if(currentRoute&&currentRoute.type!=='senador')C.openRoute(currentRoute,{initial:true});
+    else if(currentRoute&&currentRoute.type!=='senador'&&currentRoute.type!=='partido')C.openRoute(currentRoute,{initial:true});
   },()=>{});
 })();
