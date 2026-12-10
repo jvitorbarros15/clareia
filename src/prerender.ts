@@ -96,11 +96,18 @@ export function deputyDescription(p:Deputy,period:Period):string{
   return [`${who}.`,spend,note,p.projects===null?'':`Projetos como proponente: ${p.projects.toLocaleString('pt-BR',{maximumFractionDigits:1})}.`,'Dados oficiais da Câmara dos Deputados.'].filter(Boolean).join(' ');
 }
 export function inState(deputies:Deputy[],uf:string):Deputy[]{return deputies.filter(p=>!p.noExercise&&p.uf===uf);}
-export function stateDescription(uf:string,deputies:Deputy[],period:Period):string{
+export function stateOverview(uf:string,deputies:Deputy[],period:Period){
   const people=inState(deputies,uf);
-  if(!people.length)return `${UFS[uf]}: nenhum deputado neste recorte. Indisponível não significa zero.`;
+  return {people,name:UFS[uf],span:spanOf(period),total:people.length?money(people.reduce((n,p)=>n+p.cents,0)):'indisponível'};
+}
+export function stateDescription(uf:string,deputies:Deputy[],period:Period):string{
+  const {people,name,span,total}=stateOverview(uf,deputies,period);
+  if(!people.length)return `${name}: nenhum deputado neste recorte. Indisponível não significa zero.`;
+  return [`${name}: ${people.length} ${people.length===1?'deputado':'deputados'} neste recorte.`,`Cota total em ${span}: ${total} (valor exato).`,...stateCaveats(people),'Dados oficiais da Câmara dos Deputados.'].join(' ');
+}
+export function stateCaveats(people:Deputy[]):string[]{
   const partial=people.filter(p=>p.heldMonths.length).length,unconfirmed=people.filter(p=>p.ufNote).length;
-  return [`${UFS[uf]}: ${people.length} ${people.length===1?'deputado':'deputados'} neste recorte.`,`Cota total em ${spanOf(period)}: ${money(people.reduce((n,p)=>n+p.cents,0))} (valor exato).`,partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:'',unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:'','Dados oficiais da Câmara dos Deputados.'].filter(Boolean).join(' ');
+  return [partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:'',unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:''].filter(Boolean);
 }
 
 type Image={url:string;width?:number;height?:number;alt:string;large?:boolean};
@@ -137,6 +144,8 @@ function page(shell:string,m:Meta,noscript?:string,ld?:object):string{
   return noscript?place(html,noscript):html;
 }
 const icon=(siteUrl:string):Image=>({url:siteUrl+ICON,width:512,height:512,alt:'Clareia'});
+type Share={url:string;alt:string};
+const shareImage=(share:Share):Image=>({...share,width:SHARE_WIDTH,height:SHARE_HEIGHT,large:true});
 // Same pages as NAV in real/pages.js; a test keeps the two in step.
 export const FIXED_PAGES=[['sobre','Sobre'],['metodologia','Metodologia'],['dados-abertos','Dados abertos'],['correcoes','Correções'],['apoie','Apoie'],['api','API'],['imprensa','Para a imprensa']] as const;
 type FixedRoute=typeof FIXED_PAGES[number][0];
@@ -242,7 +251,7 @@ export function renderDeputy(shell:string,p:Deputy,period:Period,siteUrl:string,
   const ld={'@type':'Person',name:p.name,jobTitle:'Deputado(a) federal',url,...portrait?{image:portrait.url}:{},...official||p.social?.length?{sameAs:[...official?[p.sourceUrl]:[],...(p.social??[]).map(l=>l.url)]}:{}};
   return page(shell,{title,description,url,type:'profile',image},noscript,ld);
 }
-export function renderState(shell:string,uf:string,deputies:Deputy[],period:Period,siteUrl:string):string{
+export function renderState(shell:string,uf:string,deputies:Deputy[],period:Period,siteUrl:string,share:Share|null=null):string{
   const description=stateDescription(uf,deputies,period),title=`${UFS[uf]} — Clareia`;
   const people=[...inState(deputies,uf)].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   const amount=(p:Deputy)=>p.heldMonths.length&&!p.hasCells?'Em revisão':`${money(p.cents)}${p.heldMonths.length?' (total parcial)':''}`;
@@ -252,7 +261,7 @@ export function renderState(shell:string,uf:string,deputies:Deputy[],period:Peri
   const top=[...sums].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).slice(0,5);
   const categories=top.length?`<h2>Principais categorias de despesa</h2><ul>${top.map(([name,cents])=>`<li>${esc(name)}: ${esc(money(cents))}</li>`).join('')}</ul>`:'';
   const noscript=`<noscript><main id="main"><h1>${esc(UFS[uf])}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.</p>${list}${categories}${homeLink}</main></noscript>`;
-  return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:icon(siteUrl)},noscript);
+  return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:share?shareImage(share):icon(siteUrl)},noscript);
 }
 
 export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publicationId:string):string{
@@ -349,6 +358,7 @@ const voteContext=(v:PartyVote)=>{
 };
 const voteDate=(value:string)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(value||'');return m?`${m[3]}/${m[2]}/${m[1]}`:value;};
 const voteResult=(v:PartyVote)=>`${v.approved==='1'||v.approved===true?'Aprovado':'Rejeitado'} ${v.declared.yes} a ${v.declared.no}`;
+export const voteDetails=(v:PartyVote)=>({name:plain(voteTitle(v)),date:voteDate(v.date),result:voteResult(v)});
 const voteListHtml=(votes:PartyVote[])=>votes.length?`<ul>${votes.map(v=>`<li><a href="${votePath(v.id)}">${esc(voteTitle(v))}</a> — ${esc(voteDate(v.date))} — ${esc(voteResult(v))}${voteContext(v)?`<p>${esc(voteContext(v))}</p>`:''}</li>`).join('')}</ul>`:'';
 
 export function renderVotesIndex(shell:string,votes:PartyVote[],siteUrl:string):string{
@@ -367,13 +377,13 @@ function renderSectionPage(shell:string,siteUrl:string,kind:SectionPage):string{
   const noscript=`<noscript><main id="main"><h1>${esc(heading)}</h1><p>${esc(description)}</p><p>Ative o JavaScript para explorar os dados.</p>${homeLink}</main></noscript>`;
   return page(shell,{title,description,url:`${siteUrl}/${kind}`,type:'website',image:icon(siteUrl)},noscript);
 }
-export function renderVote(shell:string,v:PartyVote,siteUrl:string,votes:PartyVote[]=[]):string{
-  const url=siteUrl+votePath(v.id),name=plain(voteTitle(v)),date=voteDate(v.date),result=voteResult(v);
+export function renderVote(shell:string,v:PartyVote,siteUrl:string,votes:PartyVote[]=[],share:Share|null=null):string{
+  const url=siteUrl+votePath(v.id),{name,date,result}=voteDetails(v);
   const title=`${name} — Clareia`,description=`${name}. ${date}. ${result}. Votação por partido na Câmara dos Deputados, com dados oficiais.`;
   const list=voteListHtml(votes.length?votes:[v]);
   const context=voteContext(v);
   const noscript=`<noscript><main id="main"><h1>${esc(name)}</h1><p>${esc(date)} · ${esc(result)}</p>${context?`<p>${esc(context)}</p>`:''}<p>Ative o JavaScript para explorar os dados.</p>${list}<p><a href="/votacoes">Votações por partido</a></p>${homeLink}</main></noscript>`;
-  return page(shell,{title,description,url,type:'website',image:icon(siteUrl)},noscript);
+  return page(shell,{title,description,url,type:'website',image:share?shareImage(share):icon(siteUrl)},noscript);
 }
 
 export function jpegSize(b:Buffer):{width:number;height:number}|null{
@@ -491,7 +501,8 @@ async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deput
   for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
 }
 
-export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>,senatorShares:Map<number,{name:string;alt:string}>=new Map(),hasAttendance=false):Promise<void>{
+type PageShares={states?:ReadonlyMap<string,{name:string;alt:string}>;votes?:ReadonlyMap<string,{name:string;alt:string}>};
+export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>,senatorShares:Map<number,{name:string;alt:string}>=new Map(),hasAttendance=false,pageShares:PageShares={}):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   const keyVoteIds=votes.length?new Set(votes.map(v=>v.id)):undefined;
   const groups=[{deputies,period},...extras];
@@ -519,7 +530,8 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
   }
   for(const uf of Object.keys(UFS)){
     await fs.mkdir(path.join(outDir,'estado'),{recursive:true});
-    await fs.writeFile(path.join(outDir,'estado',`${uf}.html`),renderState(shell,uf,deputies,period,options.siteUrl));
+    const share=pageShares.states?.get(uf);
+    await fs.writeFile(path.join(outDir,'estado',`${uf}.html`),renderState(shell,uf,deputies,period,options.siteUrl,share?{url:`${options.siteUrl}/estado/share/${share.name}.jpg`,alt:share.alt}:null));
   }
   await writeEmbedPages(outDir,publicationId,deputies,period);
   for(const kind of sectionPages(hasAttendance)){
@@ -529,7 +541,8 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
     await fs.writeFile(path.join(outDir,'votacoes.html'),renderVotesIndex(shell,votes,options.siteUrl));
     await fs.mkdir(path.join(outDir,'votacao'),{recursive:true});
     for(const v of votes){
-      await fs.writeFile(path.join(outDir,'votacao',`${safeVoteId(v.id)}.html`),renderVote(shell,v,options.siteUrl,votes));
+      const share=pageShares.votes?.get(v.id);
+      await fs.writeFile(path.join(outDir,'votacao',`${safeVoteId(v.id)}.html`),renderVote(shell,v,options.siteUrl,votes,share?{url:`${options.siteUrl}/votacao/share/${share.name}.jpg`,alt:share.alt}:null));
     }
   }
   await fs.writeFile(path.join(outDir,'index.html'),renderHome(shell,options.siteUrl));
