@@ -1025,7 +1025,11 @@
   // Every dialog is one history entry, and each view opened inside it is another, so Back and Forward walk the same trail as the buttons.
   let session = null, sessionSeq = 0, restoring = false, adopting = false, afterRestore = null;
   const pageTitle = { value: document.title };
-  const writeHistory = (method, state, url) => { try { history[method](state, '', url); } catch { /* file previews may restrict history */ } };
+  const writeHistory = (method, state, url) => {
+    const pathname = location.pathname;
+    try { history[method](state, '', url); } catch { /* file previews may restrict history */ }
+    if (location.pathname !== pathname) document.dispatchEvent(new CustomEvent('clareia:route'));
+  };
   function recordView(title, html, resetScroll, route, opening) {
     if (restoring) { if (route) document.title = route.title; return; }
     if (opening || !session) {
