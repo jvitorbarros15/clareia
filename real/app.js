@@ -941,7 +941,7 @@
         $('#query').value = query;
         closeSuggestions();
         refresh();
-        const link = $('.section-dock a[href="#presenca"]');
+        const link = $('.section-dock a[href="/presenca"]');
         if (link) link.click(); else location.hash = '#presenca';
         return;
       }
@@ -1098,6 +1098,7 @@
     if (parts.length === 1 && parts[0] === 'votacoes') return { type: 'votacoes' };
     if (parts[0] === 'votacao') return { type: 'votacao', id: parts.length === 2 ? parts[1] : null };
     if (parts.length === 1 && ['sobre', 'correcoes', 'metodologia', 'dados-abertos', 'apoie'].includes(parts[0])) return { type: 'page', name: parts[0] };
+    if (parts.length === 1 && (parts[0] === 'rankings' || parts[0] === 'presenca')) return { type: 'section', id: parts[0] };
     return { type: 'unknown' };
   }
   const NOT_FOUND = {
@@ -1119,6 +1120,16 @@
   function openRoute(route, { initial = false } = {}) {
     deputyRouteRun++;
     const target = location.pathname + location.search;
+    if (route.type === 'section') {
+      if (!window.Clareia.scrollToSection) return;
+      if ($('#detail').open) closeFromHistory();
+      if (!(initial ? window.Clareia.landOnSection : window.Clareia.scrollToSection)(route.id)) {
+        const wasAdopting = adopting;
+        adopting = true;
+        try { notFound('unknown', target); } finally { adopting = wasAdopting; }
+      }
+      return;
+    }
     const year = new URLSearchParams(location.search).get('ano');
     const explicit = /^\d{4}$/.test(year);
     if (route.type === 'senador') {
@@ -1547,7 +1558,7 @@
     const st = history.state;
     if (session && st?.clareia === session.id && session.views[st.d]) { await restoreView(st.d); const after = afterRestore; afterRestore = null; after?.(); return; }
     const route = parseRoute(location.pathname);
-    if (route?.type === 'deputado' || route?.type === 'senador' || route?.type === 'votacoes' || route?.type === 'votacao' || route?.type === 'unknown') {
+    if (route?.type === 'deputado' || route?.type === 'senador' || route?.type === 'votacoes' || route?.type === 'votacao' || route?.type === 'section' || route?.type === 'unknown') {
       adopting = true;
       try { openRoute(route); } finally { adopting = false; }
     } else if ($('#detail').open) closeFromHistory();
