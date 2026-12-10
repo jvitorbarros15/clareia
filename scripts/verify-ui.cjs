@@ -77,7 +77,7 @@ function published() {
     for (const p of people) for (const r of p.records) categories[r.category] = (categories[r.category] || 0) + r.cents;
     return {
       manifest, index, summary, people, categories, withoutData: [...withoutData], byId: new Map(people.map(p => [p.id, p])),
-      total: people.reduce((n, p) => n + p.records.reduce((m, r) => m + r.cents, 0), 0), months: index.scope.months, domains: Object.keys(manifest.domains),
+      total: people.reduce((n, p) => n + p.records.reduce((m, r) => m + r.cents, 0), 0), months: index.scope.months, domains: Object.keys(manifest.domains), year: index.scope.year,
     };
   })();
 }
@@ -199,7 +199,7 @@ check('scope labels follow the coverage', async () => {
   let body = clean(await page.evaluate(() => document.body.innerText));
   // A deputy may be called "Brasil" (e.g. "Marco Brasil · PR"), so published names are taken out before looking for the banned label.
   for (const name of data.index.people.map(p => p.name).filter(n => /Brasil/.test(n))) body = body.split(name).join('');
-  for (const banned of ['Brasil ·', 'totais anuais', '· 2025 ·', 'jan–Fev']) assert.ok(!body.includes(banned), `body has "${banned}"`);
+  for (const banned of ['Brasil ·', 'totais anuais', `· ${data.year} ·`, 'jan–Fev']) assert.ok(!body.includes(banned), `body has "${banned}"`);
   assert.ok(body.includes(span), `body has ${span}`);
   assert.match(body, new RegExp(String.raw`Panorama de \d+ ${counted}\s?deputados · ${span}`), `Panorama counts ${counted} deputados · ${span}: ${body.match(/Panorama de \d+.{0,80}/)}`);
   await page.close();
@@ -1153,24 +1153,24 @@ const rangeLabel = async page => clean(await page.locator((await page.locator('#
 
 check('month click scopes every label to the selected month', async () => {
   const page = await at(1440);
-  const data = await published(page);
+  const data = await published(page), year = data.year;
   const jan = data.people.reduce((n, p) => n + (monthSums(p)[1] || 0), 0), whole = await page.evaluate(() => window.Clareia.span().replace(/ \d+$/, ''));
   await page.locator('#despesas [data-p-month="1"]').click();
   const section = clean(await page.locator('#despesas').innerText());
   assert.ok(!/Jan–Jan/.test(section), 'no "Jan–Jan"');
   assert.ok(!section.includes(whole), `full period next to January-only data: ${section.match(new RegExp(`.{30}${whole}.{10}`))}`);
-  assert.equal(await rangeLabel(page), data.months.length < 3 ? 'Por mês · Jan 2025' : 'Jan → Jan');
-  assert.equal(clean(await page.locator('.donut-hole span').innerText()), 'Jan 2025');
+  assert.equal(await rangeLabel(page), data.months.length < 3 ? `Por mês · Jan ${year}` : 'Jan → Jan');
+  assert.equal(clean(await page.locator('.donut-hole span').innerText()), `Jan ${year}`);
   assert.equal(clean(await page.locator('.donut-hole strong').innerText()), clean(brlCompact(jan)), 'donut total is January only');
   await page.locator('#despesas .donut-caption [data-p=spend-evidence]').click();
   await recordsShown(page);
   const note = clean(await page.locator('#detail .records-note').first().innerText());
-  assert.ok(note.includes('Jan 2025') && !note.includes(whole), `dialog scope: ${note}`);
+  assert.ok(note.includes(`Jan ${year}`) && !note.includes(whole), `dialog scope: ${note}`);
   assert.equal(clean(await page.locator('#detail .calculation-result').innerText()).split(' Soma')[0], clean(brl(jan)), 'dialog total is January only');
   await page.keyboard.press('Escape');
   await page.locator('.metric-toggle [data-metric=mensal]').click();
   await page.locator('#scope-chip [data-action=reset]').click();
-  assert.equal(await rangeLabel(page), data.months.length < 3 ? `Por mês · ${whole} 2025` : whole.replace('–', ' → '), 'Limpar resets the month');
+  assert.equal(await rangeLabel(page), data.months.length < 3 ? `Por mês · ${whole} ${year}` : whole.replace('–', ' → '), 'Limpar resets the month');
   assert.equal(await page.locator('.p-mini-bars button.included').count(), data.months.length, 'every month included again');
   await page.close();
 });
@@ -1638,13 +1638,14 @@ check('map with net-negative totals shades by the largest positive value and str
 });
 
 check('spending footnote follows the month slider', async () => {
+  const { year } = await published();
   const page = await at(1440, { before: stub({ months: [1, 2, 3] }) });
   await page.evaluate(() => document.querySelector('#despesas').scrollIntoView());
   const note = () => page.locator('.spend-details > .p-small').last().innerText().then(clean);
-  assert.ok((await note()).includes('Jan–Mar 2025'), await note());
+  assert.ok((await note()).includes(`Jan–Mar ${year}`), await note());
   await page.locator('#spend-range').evaluate(el => { el.value = 2; el.dispatchEvent(new Event('input', { bubbles: true })); });
   const after = await note();
-  assert.ok(after.includes('Jan–Fev 2025') && !after.includes('Jan–Mar'), `footnote after dragging to Fev: ${after}`);
+  assert.ok(after.includes(`Jan–Fev ${year}`) && !after.includes('Jan–Mar'), `footnote after dragging to Fev: ${after}`);
   await page.close();
 });
 
@@ -1675,18 +1676,19 @@ check('unanswerable question clears filters, says so, and resets portal state', 
 });
 
 check('charts and sliders follow a coverage that does not start in January', async () => {
+  const { year } = await published();
   const months = [2, 3, 4];
   const page = await at(1440, { before: stub({ months }) });
   const data = await reshaped({ months });
   const top = [...data.people].sort((a, b) => sumOf(b) - sumOf(a)).slice(0, 2);
   const names = months.map(m => MON[m - 1]);
   assert.equal(await page.locator('#despesas output').innerText().then(clean), `${names[0]} → ${names.at(-1)}`, 'spending slider label');
-  assert.equal(await page.locator('#spend-range').getAttribute('aria-valuetext'), `${FULL[months[0] - 1]} a ${FULL[months.at(-1) - 1]} de 2025`, 'spending aria-valuetext');
+  assert.equal(await page.locator('#spend-range').getAttribute('aria-valuetext'), `${FULL[months[0] - 1]} a ${FULL[months.at(-1) - 1]} de ${year}`, 'spending aria-valuetext');
   assert.deepEqual(await page.locator('.month-markers span').allInnerTexts(), names, 'month markers');
   assert.deepEqual(await page.locator('.p-mini-bars small').allInnerTexts(), names, 'mini bars');
   await page.locator('#despesas [data-p-month="3"]').click();
   assert.equal(await page.locator('#despesas output').innerText().then(clean), `${names[0]} → ${names[1]}`, 'label after choosing a month');
-  assert.equal(await page.locator('#spend-range').getAttribute('aria-valuetext'), `${FULL[months[0] - 1]} a ${FULL[months[1] - 1]} de 2025`, 'aria-valuetext after choosing a month');
+  assert.equal(await page.locator('#spend-range').getAttribute('aria-valuetext'), `${FULL[months[0] - 1]} a ${FULL[months[1] - 1]} de ${year}`, 'aria-valuetext after choosing a month');
   assert.ok(clean(await page.locator('.donut-hole span').innerText()).startsWith(`${names[0]}–${names[1]}`), 'donut period');
   await page.locator('#comparacao').scrollIntoViewIfNeeded();
   const axis = await page.locator('.linked-lines .x-label').evaluateAll(els => els.map(el => el.textContent));
@@ -1703,14 +1705,14 @@ check('charts and sliders follow a coverage that does not start in January', asy
   const min = Number(await page.locator('#linked-from').getAttribute('min'));
   await page.locator('#linked-from').evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, min + 1);
   assert.equal(await page.locator('#linked-from-label').innerText(), names[1], 'label after moving the start');
-  assert.ok(clean(await page.locator('.linked-chart-body .records-note').innerText()).startsWith(`${names[1]}–${names[2]} 2025`), 'note scope');
+  assert.ok(clean(await page.locator('.linked-chart-body .records-note').innerText()).startsWith(`${names[1]}–${names[2]} ${year}`), 'note scope');
   const expectedA = top[0].records.filter(r => r.month >= months[1]).reduce((n, r) => n + r.cents, 0);
   assert.equal(clean(await page.locator('.linked-totals strong').first().innerText()), clean(brl(expectedA)), 'total of the first person for the chosen range');
   assert.ok(!(await page.locator('.linked-lines').innerHTML()).match(/NaN|undefined/), 'no NaN after moving');
   await page.close();
   const real = await at(1440);
   const publishedMonths = (await published()).months;
-  assert.ok(clean(await real.locator('.linked-chart-body .records-note').innerText()).startsWith(`${MON[publishedMonths[0] - 1]}–${MON[publishedMonths.at(-1) - 1]} 2025`), 'the published months unchanged');
+  assert.ok(clean(await real.locator('.linked-chart-body .records-note').innerText()).startsWith(`${MON[publishedMonths[0] - 1]}–${MON[publishedMonths.at(-1) - 1]} ${year}`), 'the published months unchanged');
   assert.deepEqual(await real.locator('.linked-lines .x-label').evaluateAll(els => els.map(el => el.textContent)), publishedMonths.map(m => MON[m - 1]));
   await real.close();
 });
@@ -2129,7 +2131,7 @@ check('someone without confirmed exercise shows no zero and leaves the spending 
   const target = data.summary.people.find(q => data.withoutData.includes(q.id) && q.months.every(m => ['unknown', 'outside', 'conflict'].includes(m.exercise)) && q.records === 0).id;
   const page = await at(1440);
   const card = await revealCard(page, target);
-  assert.match(await text(card), /Sem exercício confirmado em 2025/); assert.doesNotMatch(await text(card), /R\$ 0,00/);
+  assert.match(await text(card), new RegExp(`Sem exercício confirmado em ${data.year}`)); assert.doesNotMatch(await text(card), /R\$ 0,00/);
   assert.equal(await page.evaluate(id => window.Clareia.ranking ? window.Clareia.ranking('gastos').some(p => p.officialId === id) : false, target), false);
   assert.equal(await page.locator(`.editorial-rank [data-id="${target}"]`).count(), 0, 'not in the ranking');
   assert.equal(await page.locator(`.bar-row[data-id="${target}"]`).count(), 0, 'no bar');
