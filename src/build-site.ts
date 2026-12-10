@@ -45,7 +45,13 @@ const STAGING='.staging';
 // The data folder is served immutable, so its name must change whenever any published byte does, not only when a domain version does.
 export async function dataFolderId(dir:string):Promise<string>{
   const files=(await listFiles(dir)).map(f=>path.relative(dir,f).split(path.sep).join('/')).sort();
-  return hash(canonical(await Promise.all(files.map(async f=>[f,hash(await fs.readFile(path.join(dir,f)))])))).slice(0,12);
+  return hash(canonical(await inBatches(files,async f=>[f,hash(await fs.readFile(path.join(dir,f)))]))).slice(0,12);
+}
+// One Promise.all over thousands of files opens them all at once and hits EMFILE on Windows.
+export async function inBatches<T,R>(items:T[],fn:(item:T)=>Promise<R>,size=64):Promise<R[]>{
+  const out:R[]=[];
+  for(let i=0;i<items.length;i+=size)out.push(...await Promise.all(items.slice(i,i+size).map(fn)));
+  return out;
 }
 export function checkLimits(files:number,largest:number):void{
   if(files>=MAX_FILES)throw new Error(`Site com ${files} arquivos, acima do limite de ${MAX_FILES}`);
@@ -368,7 +374,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   await writeStaticPages(outDir,siteOptions);
   await writeImprensaPage(outDir,publicationId,deputies,share?.facts,period,siteOptions);
   await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names);
-  const files=await listFiles(outDir),sizes=await Promise.all(files.map(async f=>(await fs.stat(f)).size));
+  const files=await listFiles(outDir),sizes=await inBatches(files,async f=>(await fs.stat(f)).size);
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));
   await fs.rm(finalDir,{recursive:true,force:true});

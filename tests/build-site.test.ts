@@ -7,7 +7,7 @@ import {gzipSync} from 'node:zlib';
 import {openDB} from '../src/store.ts';
 import type {DB} from '../src/store.ts';
 import {publishDomain,recordDomainAudit} from '../src/publications.ts';
-import {billSearchIndex,buildSite,checkLimits,dataFolderId} from '../src/build-site.ts';
+import {billSearchIndex,buildSite,checkLimits,dataFolderId,inBatches} from '../src/build-site.ts';
 import {snapshotId} from '../src/model.ts';
 import type {Expense,Snapshot} from '../src/model.ts';
 import {storePeopleCoverage} from '../src/people-publication.ts';
@@ -120,6 +120,12 @@ test('dataFolderId depends on every file path and byte',async()=>{
     await fs.writeFile(path.join(dir,'sub','b.json'),'2');const changed=await dataFolderId(dir);assert.notEqual(changed,base);
     await fs.rename(path.join(dir,'sub','b.json'),path.join(dir,'sub','c.json'));assert.notEqual(await dataFolderId(dir),changed);
   }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+test('inBatches keeps order and never runs more than the batch size at once',async()=>{
+  let open=0,peak=0;
+  const out=await inBatches([...Array(200).keys()],async i=>{open++;peak=Math.max(peak,open);await new Promise(r=>setImmediate(r));open--;return i*2;},64);
+  assert.deepEqual(out,[...Array(200).keys()].map(i=>i*2));
+  assert.equal(peak,64);
 });
 test('fails above 15000 files or with a file above 10 MiB',()=>{
   assert.throws(()=>checkLimits(15000,1),/arquivos/);
