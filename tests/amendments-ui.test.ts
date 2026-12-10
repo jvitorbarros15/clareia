@@ -23,6 +23,7 @@ function bootAppJs(opts: {
   fetchImpl?: AppFetch;
   portal?: boolean;
   searchName?: string;
+  attendance?: boolean;
   billsApproved?: boolean;
   years?: { year: number | string; months: number[]; partial: boolean }[];
 } = {}) {
@@ -64,6 +65,7 @@ function bootAppJs(opts: {
     setAttribute(k: string, v: string) { this.attrs[k] = String(v); },
     removeAttribute(k: string) { delete this.attrs[k]; },
     closest() { return null; },
+    matches() { return false; },
     focus(_opts?: unknown) {},
     scrollIntoView(_opts?: unknown) {},
     before() {},
@@ -138,9 +140,10 @@ function bootAppJs(opts: {
   if (opts.searchName) people[0].name = opts.searchName;
 
   const includeUrls = opts.includeAmendmentsUrls !== false;
+  const categories = ['TEST'];
   const clareiaData: Record<string, unknown> = {
     minMonths: 1, ceiling: null, coverageApproved: false, billsApproved: opts.billsApproved ?? false, votesApproved: false, billsYears: [], votesYears: [],
-    label: (c: string) => c, dataset: () => people, categories: ['TEST'],
+    label: (c: string) => c, dataset: () => people, categories, attendanceVersion: opts.attendance ? 'fixture' : null,
     monthNames: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
     index: { snapshotId: 'snap1234567890', collectedAt: '2025-03-01T00:00:00Z', publishedAt: '2025-03-01T00:00:00Z', scope: { year: 2025, months: [1], ids: [1, 2, 3] }, validation: { sourceKind: 'annual', limitations: [] } },
     base: '/data/pub1', sharedBase: '/data/pub1', year, defaultYear: '2025', years: opts.years ?? [{ year: 2025, months: [1], partial: true }, { year: 2024, months: [1], partial: false }],
@@ -178,6 +181,12 @@ function bootAppJs(opts: {
       return elements[sel] ?? null;
     },
     querySelectorAll() { return []; },
+    getElementById(id: string) {
+      if (!elements['#suggestions'].innerHTML.includes(`id="${id}"`)) return null;
+      const option = { id, closest: (selector: string) => selector === '#suggestions [role="option"]' ? option : null,
+        click: () => this.dispatchEvent({ type: 'click', target: option }) };
+      return option;
+    },
     addEventListener(type: string, fn: (ev: unknown) => void) {
       const list = docListeners.get(type) ?? []; list.push(fn); docListeners.set(type, list);
     },
@@ -222,7 +231,8 @@ function bootAppJs(opts: {
 
   return {
     clareia: win.Clareia as {
-      state: { house: string; tab: string; uf: string; year: string };
+      state: { house: string; tab: string; uf: string; year: string; category: string; metric: string; answer: { type: string; ids?: string[] } | null };
+      ask: (query: string, scroll?: boolean) => void;
       profile: (id: string) => void;
       evidence: (id: string, opts?: { kind?: string }) => void;
       closeDialog: () => Promise<void>;
@@ -231,13 +241,117 @@ function bootAppJs(opts: {
       methodology: () => void;
       renderPage: (name: string) => Promise<void>;
     },
-    dialog, elements, requests, downloads, location: loc,
+    dialog, elements, requests, downloads, location: loc, people, categories,
     document: doc,
     clickTab, clickHouse, clickAction,
     scrolledToAmendments: () => scrolledToAmendments,
     amendmentsHtml: () => profileAmendmentsEl?.innerHTML ?? '',
   };
 }
+
+test('hero search opens a full name despite a shared surname and takes the first typo suggestion on Enter', async () => {
+  for (const query of ['Nikolas Ferreira', 'nicolas fereira']) {
+    const app = bootAppJs({ senators: false, searchName: 'Nikolas Ferreira' });
+    app.people[1].name = 'Bruno Ferreira';
+    app.people[2].name = 'Nikolas Ferreira Neto';
+    const input = app.elements['#query'];
+    input.id = 'query';
+    input.value = query;
+    app.document.activeElement = input;
+    if (query === 'Nikolas Ferreira') {
+      app.document.dispatchEvent({ type: 'submit', target: { id: 'search-form' }, preventDefault() {} });
+    } else {
+      app.document.dispatchEvent({ type: 'input', target: input });
+      assert.equal(app.elements['#suggestions'].hidden, false);
+      assert.match(app.elements['#suggestions'].innerHTML, /id="search-option-0"[^>]*>Nikolas Ferreira/);
+      assert.match(app.elements['#suggestions'].innerHTML, /id="search-option-1"[^>]*>Nikolas Ferreira Neto/);
+      let handled = false;
+      app.document.dispatchEvent({ type: 'keydown', key: 'Enter', target: input, preventDefault() { handled = true; } });
+      assert.equal(handled, true);
+    }
+    await flush();
+    assert.equal(app.location.pathname, '/deputado/1-nikolas-ferreira');
+    assert.equal(app.dialog.open, true);
+    assert.equal(app.clareia.state.answer, null);
+  }
+});
+
+test('hero search routes attendance terms through the presence link', () => {
+  const app = bootAppJs({ attendance: true, senators: false });
+  const link = app.elements['.section-dock a[href="#presenca"]'] = { ...app.elements['#query'] };
+  let clicks = 0;
+  link.click = () => { clicks++; };
+  for (const [i, query] of ['quem mais faltou', 'faltou', 'faltas', 'falta', 'presença', 'ausência'].entries()) {
+    app.clareia.ask('Quem mais gastou?');
+    app.clareia.ask(query);
+    assert.equal(clicks, i + 1, query);
+    assert.equal(app.clareia.state.answer, null);
+    assert.equal(app.elements['#answer-slot'].innerHTML, '');
+  }
+});
+
+test('hero search ranks expenses in the requested category and state', () => {
+  const app = bootAppJs({ senators: false });
+  const fuel = 'COMBUSTÍVEIS E LUBRIFICANTES.';
+  app.categories.push(fuel);
+  for (const [i, amount] of [100, 1000, 300].entries()) {
+    const p = app.people[i];
+    Object.assign(p, { fullExercise: true });
+    p.cells.push({ ...p.cells[0], category: fuel, amount });
+  }
+  app.people[0].name = 'Paulo Souza';
+  app.people[1].name = 'Bruno Combustível';
+  for (const [query, uf, category, tab, ids] of [
+    ['Quem mais gastou com combustível em São Paulo?', 'SP', fuel, 'gastos', '3,1'],
+    ['Quem gastou menos com combustivel em sp?', 'SP', fuel, 'menos', '1,3'],
+    ['Quem mais gastou em SP?', 'SP', 'Todas', 'gastos', '1,3'],
+    ['Quem mais gastou para manter o mandato?', 'Brasil', 'Todas', 'gastos', '1,2,3'],
+    ['combustível', 'Brasil', fuel, 'gastos', '2,3,1'],
+    ['combustiveis e lubrificantes', 'Brasil', fuel, 'gastos', '2,3,1'],
+    ['combustível em São Paulo', 'SP', fuel, 'gastos', '3,1'],
+  ]) {
+    app.clareia.state.uf = 'Brasil';
+    app.clareia.ask(query);
+    assert.equal(app.clareia.state.uf, uf, query);
+    assert.equal(app.clareia.state.category, category, query);
+    assert.equal(app.clareia.state.tab, tab, query);
+    assert.equal(app.clareia.state.answer?.type, 'rank', query);
+    assert.equal(app.clareia.state.answer.ids?.join(','), ids, query);
+  }
+});
+
+test('hero search gives the honest fallback for an unknown question or a party without a ranking filter', () => {
+  const app = bootAppJs({ senators: false });
+  const input = app.elements['#query'];
+  input.id = 'query';
+  app.document.activeElement = input;
+  app.clareia.ask('Quem mais gastou?');
+  input.value = 'PT';
+  app.document.dispatchEvent({ type: 'input', target: input });
+  assert.equal(app.elements['#suggestions'].hidden, false);
+  app.document.dispatchEvent({ type: 'keydown', key: 'Enter', target: input, preventDefault() {} });
+  for (const query of ['PT', 'Quem nasceu ontem?']) {
+    if (query !== 'PT') app.clareia.ask(query);
+    assert.equal(app.clareia.state.answer?.type, 'unknown');
+    assert.match(app.elements['#answer-slot'].innerHTML, /Não entendi a pergunta\. Tente o nome de um parlamentar, um estado, uma categoria de gasto ou “quem mais faltou”\./);
+    assert.doesNotMatch(app.elements['#answer-slot'].innerHTML, /answer-row/);
+  }
+});
+
+test('hero search still handles the expense and comparison examples', () => {
+  const app = bootAppJs({ senators: false });
+  for (const [query, type] of [
+    ['Ana gastou mais que Bruno?', 'compare'],
+    ['Compare Ana Souza e Bruno Lima', 'compare'],
+    ['Quem mais gastou?', 'rank'],
+    ['Quem mais gastou por mês?', 'rank'],
+  ]) {
+    app.clareia.ask(query);
+    assert.equal(app.clareia.state.answer?.type, type, query);
+    assert.equal(app.clareia.state.answer.ids?.join(','), type === 'compare' ? '1,2' : '1,2,3', query);
+  }
+  assert.equal(app.clareia.state.metric, 'mensal');
+});
 
 test('unified search renders names as text and discards late results after dismissal or a new query', async () => {
   for (const dismiss of ['Escape', 'blur', 'submit', 'new query']) {
