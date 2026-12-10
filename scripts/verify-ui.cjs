@@ -4160,7 +4160,12 @@ check('acompanhar: timeline shows the full history of one person', async () => {
     assert.ok(Math.max(...heads) <= info.years.at(-1), 'no year after the latest published');
     const months = page.locator('#timeline-list details.timeline-month');
     assert.equal(await page.locator('#timeline-list details.timeline-month[open]').count(), 1, 'only one month starts open');
-    assert.equal(await months.first().getAttribute('open'), '', 'the first month starts open');
+    const openIndex = await months.evaluateAll(els => {
+      const first = els[0].closest('details.timeline-year-group');
+      const dated = els.filter(el => el.closest('details.timeline-year-group') === first && !el.querySelector('summary').textContent.startsWith('No ano'));
+      return { open: dated.length ? els.indexOf(dated.at(-1)) : els.indexOf(els[0]), actual: els.findIndex(el => el.hasAttribute('open')) };
+    });
+    assert.equal(openIndex.actual, openIndex.open, 'the newest month of the newest year starts open');
     const yearGroups = page.locator('#timeline-list details.timeline-year-group');
     assert.equal(await page.locator('#timeline-list details.timeline-year-group[open]').count(), 1, 'only one year starts open');
     assert.equal(await yearGroups.first().getAttribute('open'), '', 'the newest year starts open');
