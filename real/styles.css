@@ -1390,3 +1390,4 @@ body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
 .timeline-item{padding:10px 0 10px 14px;border-left:2px solid var(--line);overflow-wrap:anywhere}
 .timeline-item b{display:block;font-size:14px;line-height:1.4}
 .timeline-item p{margin:2px 0 0;font-size:13px;line-height:1.45;color:var(--muted)}
+.p-year{color:var(--accent);font-weight:700}
