@@ -118,14 +118,7 @@
     motion: !reduced.matches,
     compareMode: 'percent'
   };
-  const UF = {
-    AC: ['Acre',2,2], RO:['Rondônia',4,2], AM:['Amazonas',3,1], RR:['Roraima',4,0], PA:['Pará',5,1], AP:['Amapá',6,0],
-    MT:['Mato Grosso',3,3], TO:['Tocantins',6,2], MA:['Maranhão',7,1], PI:['Piauí',8,2], CE:['Ceará',9,1], RN:['Rio Grande do Norte',11,1],
-    PB:['Paraíba',12,2], PE:['Pernambuco',10,2], AL:['Alagoas',11,3], SE:['Sergipe',9,3], BA:['Bahia',7,3], GO:['Goiás',5,3], DF:['Distrito Federal',6,4],
-    MS:['Mato Grosso do Sul',4,4], MG:['Minas Gerais',8,4], ES:['Espírito Santo',10,4], SP:['São Paulo',7,5], RJ:['Rio de Janeiro',9,5],
-    PR:['Paraná',5,5], SC:['Santa Catarina',6,6], RS:['Rio Grande do Sul',5,7]
-  };
-  C.setSearchStates?.(UF);
+  const { UF } = C;
   const color = ['var(--accent)','#c2731a','var(--chart3)'];
   const lab = C.label;
   // catText and scopeText return HTML-safe text: every use is inside innerHTML.
@@ -887,7 +880,7 @@
     }).join('');
   }
   function assistant() {C.showDialog('Sua investigação começa aqui',`<div class="assistant-intro"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><h3>Qual número você quer entender?</h3><p>Escolha uma pergunta ou escreva a sua. A busca consulta os registros oficiais desta versão, sem IA conectada.</p></div><form id="assistant-form"><label class="sr-only" for="assistant-query">Sua pergunta</label><textarea id="assistant-query" placeholder="Ex.: quem mais gastou por mês?" maxlength="300" required></textarea><button class="p-primary" type="submit">Investigar ${icon('arrow')}</button></form><div class="assistant-examples">${['Quem mais gastou por mês?','Quem mais gastou com passagens?','Quem gastou menos?'].map(q=>`<button data-p-ask="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div><p class="p-small">Cobertura: ${C.all().length} deputados, despesas de ${C.span()}.</p>`);setTimeout(()=>$('#assistant-query')?.focus(),30);}
-  function runAsk(q) {C.closeDialog().then(()=>{C.ask(q);$('#answer-slot').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'center'});});}
+  function runAsk(q) {C.closeDialog().then(()=>{C.ask(q);if(C.state.answer)$('#answer-slot').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'center'});});}
   C.portalActive=()=>state.month!==COVER||state.highlightCategory!==null||state.othersOpen||state.mapUF!==null||state.mapMetric!=='total'||state.from!==1||state.to!==COVERAGE.length;
   const homeTitle=document.title;
   const syncEstado=()=>C.setPath(state.mapUF?`/estado/${state.mapUF}`:'/',state.mapUF?`${UF[state.mapUF][0]} — Clareia`:homeTitle);
@@ -1078,6 +1071,7 @@
     C.filterDirectory();
     updateFollowCount();
     syncHouse();
+    if(location.hash==='#presenca')$('#presenca')?.scrollIntoView({block:'start'});
     if(route?.type==='estado'&&UF[route.uf]){syncEstado();(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>$('#atlas')?.scrollIntoView({block:'start'})));}
     else if(route&&route.type!=='senador')C.openRoute(route,{initial:true});
   },()=>{});

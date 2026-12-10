@@ -18,6 +18,7 @@ test('map evidence shows the sum and count of only comparable profiles in averag
   runInNewContext(source, {
     window:{
       Clareia:{
+        UF:{SP:['São Paulo',7,5], RJ:['Rio de Janeiro',9,5]},
         all:()=>people, byTotal:()=>people, comparable:(p:typeof people[number])=>p.comparable,
         cells:(p:typeof people[number])=>p.cells, sum:(cells:number[])=>cells.reduce((a,b)=>a+b,0), money,
         state:{category:'Todas'}, span:()=>'Jan 2025', parseRoute:()=>null,

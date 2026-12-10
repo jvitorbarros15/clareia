@@ -4,6 +4,13 @@
   // Wordmark outlines (Arial Black, -1.5px tracking at 30px) so it renders the same without the font.
   const logo = '<svg class="logo-mark" viewBox="0 0 128.83 30" role="img" aria-label="Clareia"><path d="M13.4 20.79 19.07 21.44Q18.6 23.21 17.53 24.5Q16.46 25.8 14.8 26.52Q13.14 27.24 10.58 27.24Q8.1 27.24 6.45 26.77Q4.8 26.31 3.62 25.28Q2.43 24.25 1.76 22.86Q1.08 21.46 1.08 19.16Q1.08 16.76 1.9 15.17Q2.5 13.99 3.54 13.06Q4.58 12.13 5.68 11.68Q7.43 10.96 10.15 10.96Q13.96 10.96 15.96 12.32Q17.96 13.69 18.76 16.31L13.15 17.06Q12.89 16.06 12.19 15.55Q11.5 15.05 10.33 15.05Q8.85 15.05 7.93 16.11Q7.02 17.17 7.02 19.33Q7.02 21.25 7.92 22.24Q8.83 23.24 10.24 23.24Q11.41 23.24 12.21 22.64Q13.01 22.04 13.4 20.79ZM20.52 5.4H26.49V26.87H20.52ZM34.24 16.35 28.54 15.75Q28.86 14.26 29.47 13.4Q30.08 12.54 31.22 11.91Q32.04 11.46 33.47 11.21Q34.91 10.96 36.58 10.96Q39.26 10.96 40.89 11.26Q42.51 11.56 43.6 12.51Q44.36 13.17 44.8 14.38Q45.24 15.59 45.24 16.69V23.56Q45.24 24.66 45.38 25.28Q45.52 25.9 45.98 26.87H40.39Q40.05 26.27 39.95 25.95Q39.85 25.64 39.74 24.97Q38.57 26.09 37.42 26.58Q35.83 27.22 33.74 27.22Q30.96 27.22 29.51 25.93Q28.07 24.64 28.07 22.75Q28.07 20.98 29.11 19.84Q30.15 18.7 32.95 18.14Q36.3 17.47 37.3 17.19Q38.29 16.92 39.41 16.48Q39.41 15.39 38.95 14.95Q38.5 14.51 37.36 14.51Q35.89 14.51 35.16 14.98Q34.59 15.34 34.24 16.35ZM39.41 19.49Q38.18 19.93 36.84 20.26Q35.03 20.75 34.54 21.22Q34.05 21.7 34.05 22.31Q34.05 23.02 34.54 23.46Q35.03 23.91 35.98 23.91Q36.98 23.91 37.83 23.43Q38.69 22.94 39.05 22.25Q39.41 21.55 39.41 20.44ZM47.37 11.31H52.95V13.86Q53.76 12.21 54.61 11.58Q55.47 10.96 56.73 10.96Q58.05 10.96 59.62 11.78L57.77 16.03Q56.72 15.59 56.1 15.59Q54.93 15.59 54.28 16.56Q53.36 17.92 53.36 21.66V26.87H47.37ZM76.4 20.57H64.44Q64.61 22.01 65.22 22.71Q66.08 23.72 67.48 23.72Q68.36 23.72 69.15 23.28Q69.63 23 70.19 22.3L76.06 22.84Q74.71 25.19 72.81 26.2Q70.9 27.22 67.34 27.22Q64.25 27.22 62.48 26.35Q60.71 25.48 59.54 23.58Q58.38 21.68 58.38 19.12Q58.38 15.47 60.72 13.22Q63.05 10.96 67.17 10.96Q70.51 10.96 72.44 11.97Q74.38 12.98 75.39 14.9Q76.4 16.82 76.4 19.9ZM70.33 17.71Q70.16 15.99 69.4 15.24Q68.65 14.49 67.42 14.49Q66 14.49 65.15 15.62Q64.61 16.32 64.46 17.71ZM77.86 5.4H83.82V9.45H77.86ZM77.86 11.31H83.82V26.87H77.86ZM91.56 16.35 85.86 15.75Q86.19 14.26 86.79 13.4Q87.4 12.54 88.54 11.91Q89.36 11.46 90.8 11.21Q92.24 10.96 93.91 10.96Q96.59 10.96 98.21 11.26Q99.84 11.56 100.92 12.51Q101.68 13.17 102.12 14.38Q102.56 15.59 102.56 16.69V23.56Q102.56 24.66 102.7 25.28Q102.84 25.9 103.31 26.87H97.71Q97.38 26.27 97.27 25.95Q97.17 25.64 97.07 24.97Q95.9 26.09 94.74 26.58Q93.16 27.22 91.06 27.22Q88.28 27.22 86.84 25.93Q85.39 24.64 85.39 22.75Q85.39 20.98 86.43 19.84Q87.47 18.7 90.27 18.14Q93.63 17.47 94.62 17.19Q95.62 16.92 96.73 16.48Q96.73 15.39 96.28 14.95Q95.82 14.51 94.68 14.51Q93.22 14.51 92.48 14.98Q91.91 15.34 91.56 16.35ZM96.73 19.49Q95.5 19.93 94.17 20.26Q92.35 20.75 91.87 21.22Q91.37 21.7 91.37 22.31Q91.37 23.02 91.86 23.46Q92.35 23.91 93.3 23.91Q94.3 23.91 95.16 23.43Q96.01 22.94 96.37 22.25Q96.73 21.55 96.73 20.44Z"/><path class="brand-rays" d="M108.83 8 111.83 3M113.83 13l8-3M114.83 19l9 2M109.83 23l4 5"/></svg>';
   const { categories, monthNames, index, base, label } = D;
+  const UF = {
+    AC: ['Acre',2,2], RO:['Rondônia',4,2], AM:['Amazonas',3,1], RR:['Roraima',4,0], PA:['Pará',5,1], AP:['Amapá',6,0],
+    MT:['Mato Grosso',3,3], TO:['Tocantins',6,2], MA:['Maranhão',7,1], PI:['Piauí',8,2], CE:['Ceará',9,1], RN:['Rio Grande do Norte',11,1],
+    PB:['Paraíba',12,2], PE:['Pernambuco',10,2], AL:['Alagoas',11,3], SE:['Sergipe',9,3], BA:['Bahia',7,3], GO:['Goiás',5,3], DF:['Distrito Federal',6,4],
+    MS:['Mato Grosso do Sul',4,4], MG:['Minas Gerais',8,4], ES:['Espírito Santo',10,4], SP:['São Paulo',7,5], RJ:['Rio de Janeiro',9,5],
+    PR:['Paraná',5,5], SC:['Santa Catarina',6,6], RS:['Rio Grande do Sul',5,7]
+  };
   const model = 'editorial';
   const BAR_STEP = 10;
   const initial = new URLSearchParams(location.search);
@@ -681,6 +688,7 @@
     if (!state.answer) return '';
     const answer = state.answer;
     if (answer.type === 'loading') return '<section class="answer" aria-live="polite"><p class="loading-note">Carregando…</p></section>';
+    if (answer.type === 'unknown') return `<section class="answer" aria-label="Resposta da investigação"><div class="answer-message"><p>${escape(answer.message)}</p></div></section>`;
     if (answer.type === 'message') return `<section class="answer" aria-label="Resposta da investigação"><p class="eyebrow">Busca por regras locais</p><div class="answer-message"><h3>${escape(answer.title)}</h3><p>${escape(answer.message)}</p>${answer.switchYear ? `<p><button type="button" class="outline-button primary" data-year="${escape(answer.switchYear)}">Ver ${escape(answer.switchYear)}</button></p>` : ''}<div class="answer-next"><span>Tente:</span>${examples().slice(0, 2).map(q => `<button type="button" class="outline-button" data-question="${escape(q)}">${escape(q)}</button>`).join('')}</div></div></section>`;
     const ppl = answer.ids.map(person).filter(p => p && comparable(p));
     if (!ppl.length || ppl.length < answer.ids.length && answer.ids.length === 2) {
@@ -844,12 +852,48 @@
     'TELEFONIA': ['telefon'],
     'COMPLEMENTAÇÃO DO AUXÍLIO-MORADIA': ['auxilio', 'moradia']
   };
-  const categoryFor = q => categories.find(c => (categoryTerms[c] || []).some(term => new RegExp(`\\b${term}`).test(q)));
+  const searchWords = text => norm(text).match(/[a-z0-9]+/g)?.join(' ') || '';
+  const containsPhrase = (words, phrase) => ` ${words} `.includes(` ${phrase} `);
+  function categoryFor(q) {
+    const named = categories.flatMap(category => [label(category), category].map(name => ({ category, phrase: searchWords(name) })))
+      .filter(({ phrase }) => phrase && containsPhrase(q, phrase))
+      .sort((a, b) => b.phrase.length - a.phrase.length)[0];
+    if (named) return named;
+    return { category: categories.find(c => (categoryTerms[c] || []).some(term => new RegExp(`\\b${term}`).test(q))) };
+  }
+  function stateFor(words, query) {
+    // In a sentence, unaccented "para" also needs a location cue.
+    const named = Object.entries(UF).filter(([uf, [name]]) => containsPhrase(words, searchWords(name)) &&
+      (uf !== 'PA' || words === 'para' || /\b(?:em|no|do) para\b/.test(words) || /\bpará(?=$|[^\p{L}])/iu.test(query)))
+      .sort((a, b) => b[1][0].length - a[1][0].length)[0];
+    if (named) return named[0];
+    return Object.keys(UF).find(uf => words === norm(uf) || words.endsWith(` ${norm(uf)}`) || (
+      containsPhrase(words, norm(uf)) && (new RegExp(`\\b${uf}\\b`).test(query) ||
+        new RegExp(`\\b(?:em|no|na|de|do|da) ${norm(uf)}\\b`).test(words))
+    ));
+  }
+  const comparisonQuestion = q => /\b(?:compar\w*|mais que|menos que|versus|vs)\b/.test(q);
+  const asksAboutExpenses = q => /\b(?:gast\w*|despes\w*)\b/.test(q);
+  const expenseRanking = q => (asksAboutExpenses(q) && /\b(?:mais|menos|maiores?|menores?)\b/.test(q)) ||
+    /^(?:gastos|despesas|quem gastou)$/.test(q);
+  function deputySearchProfile(id) {
+    closeSuggestions();
+    askRun++;
+    if (state.answer?.type === 'loading') {
+      state.answer = null;
+      refresh();
+    }
+    D.loadSuppliers().then(() => openView(() => profile(id)), () => {});
+  }
   let askRun = 0;
   // `fixed` holds filters the caller already decided (a shared link); they win over what the words imply. The answer is computed once, from the final state.
   function ask(query, scroll = true, fixed = {}) {
-    state.query = query.trim();
-    if (!state.query) { $('#query').focus(); return; }
+    query = query.trim();
+    if (!query) { $('#query').focus(); return; }
+    const words = searchWords(query);
+    const exact = all().filter(p => searchWords(p.name) === words);
+    if (exact.length === 1) { deputySearchProfile(exact[0].id); return; }
+    state.query = query;
     if (state.house === 'senado') state.house = 'camara';
     // The category order and the monthly cells come from fornecedores.json, so an answer waits for it.
     if (!D.suppliersLoaded()) {
@@ -877,29 +921,54 @@
     const asked = years?.find(y => y !== state.year), askedPublished = asked && otherYears().includes(asked);
     if (askedPublished) message = ['Período de outro ano', `A pergunta cita ${asked}, mas você está vendo ${span()}.`, asked];
     else if (asked) message = ['Período fora desta versão', `Esta versão contém ${span()}. Outros períodos ainda não foram publicados.`];
-    else if (/projet|propost|votou|votaram|votac|reforma|corrup|roub|honest|melhor|pior|patrimon|emenda|salario|president|senador|partido/.test(q)) message = ['A busca responde só sobre a cota parlamentar', window.ClareiaData.billsApproved || window.ClareiaData.votesApproved ? 'A busca responde só sobre despesas da cota parlamentar. Projetos e votações aprovados ficam nas seções de atividade, e emendas individuais ficam no perfil do deputado e na aba Emendas; o que não está lá ainda não foi conferido.' : 'A busca responde só sobre despesas da cota parlamentar. Emendas individuais ficam no perfil do deputado e na aba Emendas; projetos, votações, eleições e patrimônio ainda não foram coletados e conferidos.'];
+    else if (/\b(?:faltou|faltas?|presenca|ausencia)\b/.test(words)) {
+      if (D.attendanceVersion) {
+        state.answer = null;
+        $('#query').value = query;
+        closeSuggestions();
+        refresh();
+        const link = $('.section-dock a[href="#presenca"]');
+        if (link) link.click(); else location.hash = '#presenca';
+        return;
+      }
+      message = ['Presença no plenário', `Os dados de presença de ${state.year} ainda não foram publicados nesta versão.`];
+    } else if (/projet|propost|votou|votaram|votac|reforma|corrup|roub|honest|melhor|pior|patrimon|emenda|salario|president|senador|partido/.test(q)) message = ['A busca responde só sobre a cota parlamentar', window.ClareiaData.billsApproved || window.ClareiaData.votesApproved ? 'A busca responde só sobre despesas da cota parlamentar. Projetos e votações aprovados ficam nas seções de atividade, e emendas individuais ficam no perfil do deputado e na aba Emendas; o que não está lá ainda não foi conferido.' : 'A busca responde só sobre despesas da cota parlamentar. Emendas individuais ficam no perfil do deputado e na aba Emendas; projetos, votações, eleições e patrimônio ainda não foram coletados e conferidos.'];
     if (!message) {
-      const hits = p => p.name.split(' ').filter((word, i) => (word.length > 2 || i === 0) && new RegExp(`\\b${norm(word)}\\b`).test(q));
-      let matches = all().filter(p => hits(p).length);
+      const { category, phrase } = categoryFor(words);
+      const uf = stateFor(phrase ? ` ${words} `.replace(` ${phrase} `, ' ').trim() : words, query);
+      const compare = comparisonQuestion(words);
+      const rank = expenseRanking(words) || (!compare && (
+        (category && (uf || words === phrase || !words.includes(' '))) ||
+        (uf && [norm(uf), searchWords(UF[uf][0])].includes(words))
+      ));
+      const hits = p => searchWords(p.name).split(' ').filter((word, i) => (word.length > 2 || i === 0) && containsPhrase(words, word));
+      let matches = rank && !compare ? [] : all().filter(p => hits(p).length);
+      if (!compare && !asksAboutExpenses(words) && !words.split(' ').every(word =>
+        matches.some(p => containsPhrase(searchWords(p.name), word)))) matches = [];
       // "Gabriel Mota" also hits every other Gabriel: keep whoever matched more words or a word only they have.
       if (matches.length > 2) { const owners = w => matches.filter(p => hits(p).includes(w)).length, narrowed = matches.filter(p => hits(p).length > 1 || hits(p).some(w => owners(w) === 1)); if (narrowed.length === 2) matches = narrowed; }
-      if (matches.length === 1 && /compar|\bmais que\b|\bmenos que\b|\bversus\b/.test(q)) message = ['Qual é o outro representante?', `Neste recorte, você pode comparar ${all().map(p => p.name).join(', ')}.`];
+      if (matches.length === 1 && compare) message = ['Qual é o outro representante?', `Neste recorte, você pode comparar ${all().map(p => p.name).join(', ')}.`];
       else if (matches.length > 2) message = ['Escolha duas pessoas para comparar', `Experimente: “${examples()[0]}”.`];
-      else if (!matches.length && !/\bquem\b|maiores gastos|menores gastos|^(gastos|despesas)$/.test(q)) message = ['Vamos delimitar a investigação', `Não identifiquei uma pergunta compatível ou uma pessoa deste recorte. Experimente “${examples()[0]}” ou “Quem mais gastou por mês?”. A busca usa regras locais, sem IA conectada.`];
+      else if (!matches.length && (!rank || compare)) message = ['', 'Não entendi a pergunta. Tente o nome de um parlamentar, um estado, uma categoria de gasto ou “quem mais faltou”.'];
       else {
-        Object.assign(state, { metric: /por mes|mensal|media/.test(q) ? 'mensal' : 'total', category: categoryFor(q) || 'Todas', tab: /quem.*menos|menor gasto/.test(q) ? 'menos' : 'gastos' }, fixed);
+        const least = matches.length ? /quem.*menos|menor gasto/.test(q) : /\b(?:menos|menores?)\b/.test(words);
+        Object.assign(state, { metric: /por mes|mensal|media/.test(q) ? 'mensal' : 'total', category: category || 'Todas', tab: least ? 'menos' : 'gastos' }, rank && !compare && uf ? { uf } : {}, fixed);
         if (matches.length === 2) {
           matches.sort((a, b) => q.indexOf(norm(first(a))) - q.indexOf(norm(first(b))));
           state.answer = { type: 'compare', ids: matches.map(p => p.id), kind: 'gastos' };
-        } else if (matches.length === 1) state.answer = { type: 'profile', ids: [matches[0].id], kind: 'gastos' };
-        else state.answer = { type: 'rank', ids: ranking('gastos').slice(0, 3).map(p => p.id), kind: 'gastos' };
+        } else if (matches.length === 1) {
+          state.answer = null;
+          refresh();
+          deputySearchProfile(matches[0].id);
+          return;
+        } else state.answer = { type: 'rank', ids: ranking('gastos').slice(0, 3).map(p => p.id), kind: 'gastos' };
       }
     }
     if (message) {
       const cleared = state.uf !== 'Brasil' || state.category !== 'Todas' || state.metric !== 'total' || state.tab !== 'gastos' || Boolean(window.Clareia.portalActive?.());
       document.dispatchEvent(new CustomEvent('clareia:reset'));
       state.uf = 'Brasil'; state.category = 'Todas'; state.metric = 'total'; state.tab = 'gastos';
-      state.answer = { type: 'message', title: message[0], message: cleared ? `${message[1]} Os filtros ativos foram limpos.` : message[1], switchYear: message[2] };
+      state.answer = message[0] ? { type: 'message', title: message[0], message: cleared ? `${message[1]} Os filtros ativos foram limpos.` : message[1], switchYear: message[2] } : { type: 'unknown', message: message[1] };
     }
     $('#query').value = state.query;
     closeSuggestions(); refresh();
@@ -1770,8 +1839,7 @@
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(shared.href); toast('Link com a investigação e os filtros copiado.'); }
     catch { showDialog('Compartilhar investigação', `<div class="manual-share"><p>Copie este link. Os filtros e a pergunta serão preservados.</p><label for="share-link">Link da consulta</label><input id="share-link" readonly value="${escape(shared.href)}"></div>`); $('#share-link').select(); }
   }
-  let searchRun = 0, searchOptions = [], activeSearchOption = -1, billSearchPromise, renderSearch;
-  let searchStates = [];
+  let searchRun = 0, searchOptions = [], activeSearchOption = -1, billSearchPromise;
   function closeSuggestions(keepExamples = false) {
     searchRun++;
     const input = $('#query'), list = $('#suggestions'), examples = $('#search-examples');
@@ -1781,7 +1849,6 @@
     if (activeSearchOption >= 0) input?.removeAttribute('aria-activedescendant');
     searchOptions = [];
     activeSearchOption = -1;
-    renderSearch = null;
   }
   function updateSuggestions(input) {
     closeSuggestions();
@@ -1792,13 +1859,12 @@
       Deputados: all().map(p => ({ kind: 'deputado', id: p.id, label: p.name })),
       Senadores: [],
       Partidos: [...new Set(all().map(p => p.party).filter(Boolean))].map(id => ({ kind: 'party', id, label: id })),
-      Estados: [],
+      Estados: Object.entries(UF).map(([id, [name]]) => ({ kind: 'uf', id, label: `${name} · ${id}` })),
       Projetos: [],
       Votações: []
     };
     function render() {
       if (!query || run !== searchRun || document.activeElement !== input) return;
-      groups.Estados = searchStates;
       const selected = searchOptions[activeSearchOption];
       const results = window.ClareiaSearch.match(query, groups);
       searchOptions = results.flatMap(group => group.items);
@@ -1815,7 +1881,6 @@
       list.hidden = !searchOptions.length;
       input.setAttribute('aria-expanded', String(!list.hidden));
     }
-    renderSearch = render;
     render();
     if (D.senators) loadSenatorsIndex().then(index => {
       for (const year of new Set([Number(state.year), ...index.years.map(entry => entry.year)])) {
@@ -1846,8 +1911,8 @@
   function selectSuggestion(option) {
     const item = searchOptions[Number(option.id.slice('search-option-'.length))];
     if (!item) return;
+    if (item.kind === 'deputado') { deputySearchProfile(item.id); return; }
     closeSuggestions();
-    if (item.kind === 'deputado') D.loadSuppliers().then(() => openView(() => profile(item.id)), () => {});
     if (item.kind === 'senador') openView(() => openSenatorRoute({ type: 'senador', id: item.id }, item.url, item.ano));
     if (item.kind === 'votacao') openView(() => openVoteRoute({ type: 'votacao', id: item.id }, `/votacao/${item.id}`));
     if (item.kind === 'uf' || item.kind === 'party') {
@@ -2039,9 +2104,12 @@
     if (event.target.matches('.chart-point') && ['Enter', ' '].includes(event.key)) { event.preventDefault(); event.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
     if (event.target.id !== 'query' || event.isComposing || !searchOptions.length) return;
     const input = event.target;
-    if (event.key === 'Enter' && activeSearchOption >= 0) {
+    if (event.key === 'Enter') {
       event.preventDefault();
-      document.getElementById(input.getAttribute('aria-activedescendant')).click();
+      const index = Math.max(activeSearchOption, 0), item = searchOptions[index];
+      // An exact party query cannot filter the spending ranking. The suggestion still filters the directory on click.
+      if (item.kind === 'party' && norm(input.value.trim()) === norm(item.id)) ask(input.value);
+      else document.getElementById(`search-option-${index}`).click();
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -2073,13 +2141,9 @@
   markTab(false);
   scopeChip();
   document.fonts?.ready.then(() => markTab(false));
-  window.Clareia = { yearSelector, yearCollectingNote, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, votePollMarkup, mountVotePoll, voteTitle, voteContext, voteResult, voteMajorityNote, day, isSafeVoteId, loadPatrimony, patrimonyDeclarations, attendanceRanking,
+  window.Clareia = { yearSelector, yearCollectingNote, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, votePollMarkup, mountVotePoll, voteTitle, voteContext, voteResult, voteMajorityNote, day, isSafeVoteId, loadPatrimony, patrimonyDeclarations, attendanceRanking, UF,
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));
-  window.Clareia.setSearchStates = states => {
-    searchStates = Object.entries(states).map(([id, [name]]) => ({ kind: 'uf', id, label: `${name} · ${id}` }));
-    renderSearch?.();
-  };
   if (state.query && state.house === 'camara') ask(state.query, false, fromURL);
 })();
