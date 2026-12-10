@@ -322,6 +322,15 @@
     const options = D.years.map(y => `<option value="${y.year}"${String(y.year) === D.year ? ' selected' : ''}>${y.year}${y.partial ? ' (parcial)' : ''}</option>`).join('');
     return `<label class="year-select"><select data-year-select aria-label="Ano"${note ? ` title="${escape(note)}"` : ''}>${options}</select></label>`;
   }
+  function ufSelector() {
+    const options = [
+      `<option value="Brasil"${state.uf === 'Brasil' ? ' selected' : ''}>Todos os estados</option>`,
+      ...Object.entries(UF)
+        .sort((a, b) => a[1][0].localeCompare(b[1][0], 'pt-BR'))
+        .map(([uf, [name]]) => `<option value="${uf}"${state.uf === uf ? ' selected' : ''}>${escape(name)} · ${uf}</option>`)
+    ].join('');
+    return `<label class="uf-select" for="ranking-uf"><span>Estado</span><select id="ranking-uf">${options}</select></label>`;
+  }
   async function switchYear(year) {
     syncURL();
     const url = new URL(location.href);
@@ -676,13 +685,16 @@
       const count = excluded === 0 ? 'Nenhum deputado ficou de fora.' : excluded === 1 ? '1 deputado ficou de fora.' : `${excluded} deputados ficaram de fora.`;
       menosRule = `<p class="menos-rule">Além dessa base, só entram deputados que exerceram o mandato em todos os meses do período, com exercício confirmado nas fontes oficiais. Quem ficou poucos meses no cargo, como suplentes, gasta menos por estar menos tempo, não por economizar. ${count}</p>`;
     }
+    const ufCeilingHint = state.uf === 'Brasil' && (state.tab === 'gastos' || state.tab === 'menos')
+      ? '<p class="ranking-uf-hint">Estados com teto maior aparecem no topo. Escolha seu estado para comparar com quem tem o mesmo teto.</p>'
+      : '';
     const noMetric = state.tab === 'projetos' || state.tab === 'emendas';
     const periodLabel = state.tab === 'projetos' && D.billsApproved && D.billsYears.length
       ? `Projetos apresentados em ${billsPeriod()}`
       : state.tab === 'emendas'
         ? `Emendas individuais · ano ${escape(state.year)}`
         : span();
-    return `<section class="editorial-rank" id="rankings" aria-labelledby="editorial-rank-title"><h2 id="editorial-rank-title" class="sr-only">Deputados de ${state.year}</h2>${tabs()}<div class="editorial-controls"><div class="selects">${yearSelector()}<span class="real-year">${periodLabel}</span><p class="context cutoff">${cutoff()}</p></div>${noMetric ? '' : metricToggle()}</div><div class="cards">${cards()}</div><p class="ranking-context">${rankNote()}</p>${menosRule}${barSection()}${editorialFollowUp()}</section>`;
+    return `<section class="editorial-rank" id="rankings" aria-labelledby="editorial-rank-title"><h2 id="editorial-rank-title" class="sr-only">Deputados de ${state.year}</h2>${tabs()}<div class="editorial-controls"><div class="selects">${yearSelector()}${ufSelector()}<span class="real-year">${periodLabel}</span><p class="context cutoff">${cutoff()}</p></div>${noMetric ? '' : metricToggle()}</div><div class="cards">${cards()}</div>${ufCeilingHint}<p class="ranking-context">${rankNote()}</p>${menosRule}${barSection()}${editorialFollowUp()}</section>`;
   }
   function answerHTML() {
     if (!state.answer) return '';
@@ -815,6 +827,7 @@
     state.popover = null;
     const focused = document.activeElement;
     const focusKey = focused?.dataset?.house ? ['house', focused.dataset.house] : focused?.dataset?.metric ? ['metric', focused.dataset.metric] : focused?.dataset?.tab ? ['tab', focused.dataset.tab] : null;
+    const focusId = focused?.id === 'ranking-uf' ? 'ranking-uf' : null;
     const before = new Map([...document.querySelectorAll('.rank-card')].map(el => [el.dataset.person, el.getBoundingClientRect()]));
     const isSenado = state.house === 'senado';
     // Menos ranks only full exercise, so a featured deputy picked under another tab or by a search must still be eligible.
@@ -831,6 +844,7 @@
     if (!isSenado && state.answer?.type === 'rank') state.answer.ids = ranking('gastos').slice(0, 3).map(p => p.id);
     if (!isSenado) $('#answer-slot').innerHTML = answerHTML();
     if (focusKey) document.querySelector(`[data-${focusKey[0]}="${focusKey[1]}"]`)?.focus({ preventScroll: true });
+    else if (focusId) $(`#${focusId}`)?.focus({ preventScroll: true });
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches && document.body.dataset.motion !== 'off') document.querySelectorAll('.rank-card').forEach(el => {
       const old = before.get(el.dataset.person), now = el.getBoundingClientRect();
       if (old) el.animate([{ transform: `translate(${old.left - now.left}px,${old.top - now.top}px)`, opacity: .65 }, { transform: 'none', opacity: 1 }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -2096,7 +2110,14 @@
     span.textContent = initialsOf(name);
     wrap.replaceWith(span);
   }, true);
-  document.addEventListener('change', event => { if (event.target.matches?.('[data-year-select]')) switchYear(event.target.value); });
+  document.addEventListener('change', event => {
+    if (event.target.matches?.('[data-year-select]')) switchYear(event.target.value);
+    else if (event.target.id === 'ranking-uf') {
+      const next = event.target.value;
+      state.uf = next === 'Brasil' || Object.hasOwn(UF, next) ? next : 'Brasil';
+      refresh();
+    }
+  });
   document.addEventListener('submit', event => { if (event.target.id === 'search-form') { event.preventDefault(); closeSuggestions(); ask($('#query').value); } });
   document.addEventListener('focusin', event => { if (event.target.id === 'query') updateSuggestions(event.target); });
   document.addEventListener('input', event => { if (event.target.id === 'query') updateSuggestions(event.target); });
