@@ -107,12 +107,7 @@
     if (!D.ceiling) return `<span class="ceiling-pill is-muted">limite de ${state.year} em conferência</span>`;
     if (!usable(p)) return `<span class="ceiling-pill is-muted" title="${p.use.missing?.length ? 'O exercício ou a UF de algum mês não foi confirmado' : 'Nenhum mês completo de exercício entrou na conta'}">% não confirmado</span>`;
     const note = D.ceiling.note;
-    if (!note) {
-      const referenceNote = p.use.tenths >= 1000
-        ? '<small class="ceiling-note">Referência entre estados, não prova de que passou do limite.</small>'
-        : '';
-      return `<button class="ceiling-pill" data-action="evidence" data-id="${p.id}" data-kind="teto" aria-label="${escape(p.name)}: ${pctText(p)} do teto da cota usado. Ver o cálculo">${pctText(p)} do teto</button>${referenceNote}`;
-    }
+    if (!note) return `<button class="ceiling-pill" data-action="evidence" data-id="${p.id}" data-kind="teto" aria-label="${escape(p.name)}: ${pctText(p)} do teto da cota usado. Ver o cálculo">${pctText(p)} do teto</button>`;
     return `<button class="ceiling-pill" data-action="evidence" data-id="${p.id}" data-kind="teto" title="${escape(note)}" aria-label="${escape(p.name)}: ${pctText(p)} do teto da cota usado (${escape(note)}). Ver o cálculo">${pctText(p)} do teto*</button><small class="ceiling-note">* ${escape(note)}</small>`;
   };
   const inScope = () => all().filter(p => comparable(p) && inUF(p));
