@@ -716,12 +716,12 @@
     const step = (n, text, note) => `<li class="universe-step"><strong>${n}</strong><span>${text}</span>${note ? `<small>${note}</small>` : ''}</li>`;
     const noun = n => n === 1 ? 'deputado' : 'deputados';
     const lostData = everyone.length - withData.length, lostCompared = withData.length - compared.length;
-    return `<section class="universe" id="universo" aria-labelledby="universe-title"><h2 id="universe-title" class="universe-title">Quem entra nas comparações</h2><ol class="universe-steps">${
+    return `<section class="universe" id="universo" aria-labelledby="universe-title"><h2 id="universe-title" class="sr-only">Quem entra nas comparações</h2><details class="universe-details"><summary class="universe-summary">${compared.length} de ${everyone.length} deputados entram nas comparações — por quê?</summary><ol class="universe-steps">${
       step(everyone.length, `${noun(everyone.length)} com mandato no recorte`, '')}${
       step(withData.length, 'com exercício confirmado ou despesas publicadas', lostData ? `${lostData} sem exercício confirmado nem despesa publicada.` : '')}${
       step(compared.length, `comparáveis: ao menos ${MIN_MONTHS} meses de exercício, sem mês em revisão`, lostCompared ? `${lostCompared} com menos meses de exercício ou algum mês em revisão.` : '')}${
       D.ceiling ? ceilingStep(everyone, step) : D.ceilingPending ? step('—', `limite de ${state.year} em conferência`, 'A porcentagem do teto da cota ainda não é mostrada para este ano.') : ''
-    }</ol><button type="button" class="text-button" data-action="methodology">Como chegamos nisso? →</button></section>`;
+    }</ol><button type="button" class="text-button" data-action="methodology">Como chegamos nisso? →</button></details></section>`;
   }
   function syncHouseElements() {
     const isSenado = state.house === 'senado';
@@ -734,7 +734,7 @@
   function layout() {
     document.body.dataset.model = model;
     const senate = state.house === 'senado' ? senatorFeature() : null;
-    const main = `<section class="editorial-hero"><h1 class="editorial-title">O poder,<em>em números.</em></h1><div class="editorial-left"><p class="editorial-subtitle">Dados públicos para uma sociedade mais informada.</p>${searchForm()}<div class="editorial-search-examples" aria-label="Perguntas para experimentar"><span>Experimente:</span><button type="button" data-question="Quem mais gastou?">Quem mais gastou? ↗︎</button><button type="button" data-question="${escape(examples()[0])}">${escape(examples()[0])} ↗︎</button></div></div><div class="hero-portrait" id="hero-portrait">${senate?.portrait ?? photo(person(state.featured), false, 'lg')}</div>${handwrittenNote()}<div class="editorial-feature" id="editorial-feature">${senate?.html ?? editorialFeature()}</div></section>${universe()}<div id="answer-slot" aria-live="polite">${answerHTML()}</div><div id="rank-slot">${rankingSection()}</div>`;
+    const main = `<section class="editorial-hero"><h1 class="editorial-title">O poder,<em>em números.</em></h1><div class="editorial-left"><p class="editorial-subtitle">Dados públicos para uma sociedade mais informada.</p>${searchForm()}<div class="editorial-search-examples" aria-label="Perguntas para experimentar"><span>Experimente:</span><button type="button" data-question="Quem mais gastou?">Quem mais gastou? ↗︎</button><button type="button" data-question="${escape(examples()[0])}">${escape(examples()[0])} ↗︎</button></div></div><div class="hero-portrait" id="hero-portrait">${senate?.portrait ?? photo(person(state.featured), false, 'lg')}</div>${handwrittenNote()}<div class="editorial-feature" id="editorial-feature">${senate?.html ?? editorialFeature()}</div></section><div id="answer-slot" aria-live="polite">${answerHTML()}</div>${universe()}<div id="rank-slot">${rankingSection()}</div>`;
     $('#app').innerHTML = `<div class="site">${header()}<main id="main">${main}</main><footer class="footer"></footer></div>`;
     syncHouseElements();
   }

@@ -760,6 +760,7 @@ check('no "reembols" in the interface', async () => {
     await page.keyboard.press('Escape');
     await page.locator('.portrait-button').first().click(); await page.waitForSelector('#detail[open]'); await look('profile');
     await page.keyboard.press('Escape');
+    await page.locator('#universo summary').click();
     for (const sel of ['[data-p-summary=expenses]', '#despesas [data-p=spend-evidence]', '[data-p=map-evidence]', '[data-p=compare-evidence]', '[data-action=methodology]']) {
       await page.locator(sel).first().click(); await page.waitForSelector('#detail[open]'); await look(sel); await page.keyboard.press('Escape');
     }
@@ -2481,6 +2482,7 @@ check('the comparisons block counts the deputies with a confirmed % of the ceili
   const s = await page.evaluate(async () => { const m = await (await fetch('/manifest.json')).json(); return (await fetch(`/${m.base}/summary.json`)).json(); });
   if (!s.ceiling) { await page.close(); return; }
   const noCeiling = new Set(s.ceiling.noCeilingMonths ?? []), ok = s.people.filter(p => { const months = p.months.filter(m => !noCeiling.has(m.month)); if (months.some(reviewOutside)) return false; const c = months.filter(m => !m.held && (m.exercise !== 'outside' || m.records > 0) && m.exercise !== 'partial'); return c.length && c.every(m => m.exercise === 'full' && m.ufStatus === 'single' && s.ceiling.byUf[m.uf]?.[m.month - 1]); }).length;
+  await page.locator('#universo summary').click();
   const step = page.locator('.universe-step').filter({ hasText: 'com % do teto da cota confirmada' });
   assert.equal(await step.count(), 1);
   assert.equal(await text(step.locator('strong')), String(ok));
