@@ -9,7 +9,7 @@ import {ceilingUse,ufStandings} from '../src/ceiling-use.ts';
 import type {CeilingUse} from '../src/ceiling-use.ts';
 import {PORTAL_2026_NOTE} from '../src/cota-ceiling-2026-portal.ts';
 import {buildSiteCeiling} from '../src/ceiling-site.ts';
-import {ceilingLine,DISCLAIMER,FORMATS,SENATOR_SOURCE,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,stateShareFactOf,valueSize} from '../src/share-facts.ts';
+import {ceilingLine,DISCLAIMER,FORMATS,SENATOR_SOURCE,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,stateShareFactOf,valueSize,voteShareFactOf} from '../src/share-facts.ts';
 import {generateSenatorShareImages,generateShareImages,generateVoteShareImages,loadShareAssets,openRenderer,shareBody,shareDocument} from '../src/share-images.ts';
 import {jpegSize} from '../src/prerender.ts';
 import type {Renderer} from '../src/share-images.ts';
@@ -35,14 +35,27 @@ const jpeg=Buffer.from([0xff,0xd8,0xff,0xd9]);
 
 test('the state share fact uses the exact total and period printed on the state page',()=>{
   const deputies=[normal,partial,{...normal,id:103,uf:'RJ'},{...none,cents:8000}];
-  const fact=stateShareFactOf('SP',deputies,period);
+  const fact=stateShareFactOf('SP',deputies,period)!;
   const html=renderState(shell,'SP',deputies,period,'https://example.test');
   assert.ok(html.includes(`Cota total em Jan–Dez 2025: ${fact.value} (valor exato).`));
   assert.equal(fact.value,'R$\u00a01.234.517,89');
   assert.equal(fact.context,'2 deputados federais · Jan–Dez 2025');
-  assert.deepEqual(fact.notes,[DISCLAIMER]);
+  const caveat='Inclui 1 deputado com total parcial; meses em revisão ficam fora da soma.';
+  assert.ok(html.includes(caveat));
+  assert.deepEqual(fact.notes,[caveat,DISCLAIMER]);
+  assert.equal(fact.status,'partial');
+  assert.ok(fact.alt.includes(caveat));
+  assert.deepEqual(stateShareFactOf('RJ',deputies,period)!.notes,[DISCLAIMER]);
   assert.match(shareBody(fact,'wide',assets,null),/class="mono"[^>]*>SP<\/div>/);
-  assert.equal(stateShareFactOf('AC',deputies,period).value,'indisponível');
+  assert.equal(stateShareFactOf('AC',deputies,period),null);
+});
+
+test('votes without a result or rejected with more Sim than Não get no share card',()=>{
+  const base:PartyVote={id:'v1',date:'2025-11-20',description:'PEC 1/2025',objects:[{billId:1,title:'PEC 1/2025'}],declared:{yes:300,no:150,other:0},approved:'1',matchesDeclared:true};
+  assert.equal(voteShareFactOf(base)!.value,'Aprovado 300 a 150');
+  assert.equal(voteShareFactOf({...base,approved:'0'}),null);
+  assert.equal(voteShareFactOf({...base,approved:null}),null);
+  assert.equal(voteShareFactOf({...base,approved:'0',declared:{yes:100,no:300,other:0}})!.value,'Rejeitado 100 a 300');
 });
 
 test('the fact of a normal deputy states the period and the exact total',()=>{
@@ -454,15 +467,15 @@ test('buildSite keeps deputy and senator share caches separate and never reads a
     const plan={defaultYear:2025,years:[{year:2025,publicationId:dep.id,ceiling:null}],senators:{publicationId:senVer.id}};
     await buildSite(db,dist,portraits,{siteUrl:'https://example.test',shareImages:true,approvedNames:[]},plan,renderer);
 
-    assert.equal(jobs.length,6+27*2);
+    assert.equal(jobs.length,6+1*2,'3 people and the one state with deputies, in both formats; empty states keep the icon');
     assert.deepEqual(jobs.filter(j=>j.source===undefined&&j.id===1).map(j=>j.hasPortrait),[true,true],'deputy 1 uses its portrait');
     assert.deepEqual(jobs.filter(j=>j.source===SENATOR_SOURCE&&j.id===1).map(j=>j.hasPortrait),[false,false],'senator 1 never reads deputy 1 portrait');
     assert.deepEqual(jobs.filter(j=>j.source===SENATOR_SOURCE&&j.id===5899).map(j=>j.hasPortrait),[true,true],'senator 5899 uses its senator portrait');
 
     assert.equal((await fs.readdir(dist+'.share-cache')).length,2,'deputy cache keeps its 2 JPEGs');
     assert.equal((await fs.readdir(dist+'.share-cache-senadores')).length,4,'senator cache keeps its 4 JPEGs');
-    assert.equal((await fs.readdir(dist+'.share-cache-estados')).length,27*2);
-    assert.equal(jobs.filter(j=>j.source===SOURCE&&!j.hasPortrait).length,27*2);
+    assert.equal((await fs.readdir(dist+'.share-cache-estados')).length,1*2);
+    assert.equal(jobs.filter(j=>j.source===SOURCE&&!j.hasPortrait).length,1*2);
     const state=await fs.readFile(path.join(dist,'estado','SP.html'),'utf8');
     assert.match(state,/<meta property="og:image" content="https:\/\/example\.test\/estado\/share\/SP-[a-f0-9]{12}\.jpg">/);
     await checkShareImages(dist);

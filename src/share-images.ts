@@ -191,11 +191,11 @@ export async function generateSenatorShareImages(o:{outDir:string;senators:Senat
 }
 
 export async function generateStateShareImages(o:ShareOutput&{outDir:string;deputies:Deputy[];period:Period}):Promise<ShareResult<string>>{
-  const items=Object.keys(UFS).map(id=>({id,fact:stateShareFactOf(id,o.deputies,o.period)}));
+  const items=Object.keys(UFS).flatMap(id=>{const fact=stateShareFactOf(id,o.deputies,o.period);return fact?[{id,fact}]:[];});
   return renderShareSet({...o,dir:path.join(o.outDir,'estado','share'),items});
 }
 
 export async function generateVoteShareImages(o:ShareOutput&{outDir:string;votes:PartyVote[]}):Promise<ShareResult<string>>{
-  const items=o.votes.map(v=>({id:safeVoteId(v.id),fact:voteShareFactOf(v)}));
+  const items=o.votes.flatMap(v=>{const fact=voteShareFactOf(v);return fact?[{id:safeVoteId(v.id),fact}]:[];});
   return renderShareSet({...o,dir:path.join(o.outDir,'votacao','share'),items});
 }

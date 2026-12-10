@@ -103,8 +103,11 @@ export function stateOverview(uf:string,deputies:Deputy[],period:Period){
 export function stateDescription(uf:string,deputies:Deputy[],period:Period):string{
   const {people,name,span,total}=stateOverview(uf,deputies,period);
   if(!people.length)return `${name}: nenhum deputado neste recorte. Indisponível não significa zero.`;
+  return [`${name}: ${people.length} ${people.length===1?'deputado':'deputados'} neste recorte.`,`Cota total em ${span}: ${total} (valor exato).`,...stateCaveats(people),'Dados oficiais da Câmara dos Deputados.'].join(' ');
+}
+export function stateCaveats(people:Deputy[]):string[]{
   const partial=people.filter(p=>p.heldMonths.length).length,unconfirmed=people.filter(p=>p.ufNote).length;
-  return [`${name}: ${people.length} ${people.length===1?'deputado':'deputados'} neste recorte.`,`Cota total em ${span}: ${total} (valor exato).`,partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:'',unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:'','Dados oficiais da Câmara dos Deputados.'].filter(Boolean).join(' ');
+  return [partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:'',unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:''].filter(Boolean);
 }
 
 type Image={url:string;width?:number;height?:number;alt:string;large?:boolean};

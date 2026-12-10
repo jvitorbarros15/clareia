@@ -447,7 +447,10 @@ for(const shareImages of [true,false])test(`the build serves /imprensa with shar
       assert.ok(html.includes('ano padrão do site (2025)'));
       assert.doesNotMatch(html,/<script|<link rel="preload"[^>]*as="(?:script|font)"/);
       assert.equal(html.includes('Os fatos para a imprensa estão indisponíveis nesta versão do site.'),!shareImages);
-      assert.deepEqual(rendered,new Set(shareImages?[1,2,...Object.keys(UFS)]:[]));
+      const states=[...rendered].filter((x):x is string=>typeof x==='string');
+      assert.deepEqual([...rendered].filter(x=>typeof x==='number'),shareImages?[1,2]:[]);
+      assert.ok(states.every(uf=>uf in UFS)&&states.length<Object.keys(UFS).length,'only states with deputies get a card');
+      assert.equal(states.length>0,shareImages);
       const state=await fs.readFile(path.join(dist,'estado','SP.html'),'utf8');
       if(shareImages)assert.match(meta(state,'og:image')!,/\/estado\/share\/SP-[a-f0-9]{12}\.jpg$/);
       else assert.equal(meta(state,'og:image'),`${SITE}/icon-512.png`);

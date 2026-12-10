@@ -1,5 +1,5 @@
 import {canonical,hash} from './model.ts';
-import {exclusionNote,money,partyText,senatorParty,senatorUf,spanOf,stateOverview,voteDetails} from './prerender.ts';
+import {exclusionNote,money,partyText,senatorParty,senatorUf,spanOf,stateCaveats,stateOverview,voteDetails} from './prerender.ts';
 import type {Deputy,PartyVote,Period,Senator} from './prerender.ts';
 import type {CeilingUse,Standing} from './ceiling-use.ts';
 
@@ -50,13 +50,18 @@ export function senatorShareFactOf(s:Senator):ShareFact{
   return {deputyId:s.senatorId,name,context,status:'full',label,value,ceiling:'',notes:emptyNote?[emptyNote]:[],alt:`Imagem de compartilhamento de ${name}. ${label}: ${value}. ${DISCLAIMER}.`,source:SENATOR_SOURCE};
 }
 
-export function stateShareFactOf(uf:string,deputies:Deputy[],period:Period):ShareFact<string>{
+export function stateShareFactOf(uf:string,deputies:Deputy[],period:Period):ShareFact<string>|null{
   const {people,name,span,total}=stateOverview(uf,deputies,period);
-  const alt=`Em ${name}, o total da cota parlamentar em ${span} ${people.length?`foi ${total}`:`está ${total}`}.`;
-  return {deputyId:uf,name,context:`${people.length} ${people.length===1?'deputado federal':'deputados federais'} · ${span}`,status:'full',label:'Cota parlamentar gasta',value:total,ceiling:'',notes:[DISCLAIMER],source:SOURCE,badge:uf,alt};
+  if(!people.length)return null;
+  const caveats=stateCaveats(people);
+  const alt=[`Em ${name}, o total da cota parlamentar em ${span} foi ${total}.`,...caveats,`${DISCLAIMER}.`].join(' ');
+  return {deputyId:uf,name,context:`${people.length} ${people.length===1?'deputado federal':'deputados federais'} · ${span}`,status:caveats.length?'partial':'full',label:'Cota parlamentar gasta',value:total,ceiling:'',notes:[...caveats,DISCLAIMER],source:SOURCE,badge:uf,alt};
 }
 
-export function voteShareFactOf(v:PartyVote):ShareFact<string>{
+// A rejection with more Sim than Não needs the quorum note the page gives, and a missing result has no headline, so those votes keep the site icon.
+export function voteShareFactOf(v:PartyVote):ShareFact<string>|null{
+  const approved=v.approved==='1'||v.approved===true;
+  if(v.approved===null||v.approved===undefined||(!approved&&v.declared.yes>v.declared.no))return null;
   const {name,date,result}=voteDetails(v);
   return {deputyId:v.id,name,context:`${date} · Câmara dos Deputados`,status:'full',label:'Resultado',value:result,ceiling:'',notes:[],source:SOURCE,badge:`Sim ${v.declared.yes}\nNão ${v.declared.no}`,clampName:true,alt:`${name} — votação de ${date}, com resultado: ${result}.`};
 }
