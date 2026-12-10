@@ -925,7 +925,7 @@ test('senatorDescription and renderSenator include distinct parties and photo me
   };
   assert.equal(senatorParty(base.months),'MDB');
   assert.equal(senatorPartyNote(base.months,2025),'antes PSD, até jan/2025');
-  assert.ok(senatorDescription(base).startsWith('Senador(a) · MDB (antes PSD, até jan/2025) · GO.'));
+  assert.ok(senatorDescription(base).startsWith('Senador(a) · MDB · GO.'));
   const unsortedMonths=[
     {month:7,exercise:'full' as const,uf:'GO',party:'C',codigoMandato:'538',participation:'Titular'},
     {month:1,exercise:'full' as const,uf:'GO',party:'A',codigoMandato:'538',participation:'Titular'},
@@ -934,7 +934,7 @@ test('senatorDescription and renderSenator include distinct parties and photo me
   ];
   assert.equal(senatorParty(unsortedMonths),'C');
   assert.equal(senatorPartyNote(unsortedMonths,2024),'antes A, até mar/2024; B, até jun/2024');
-  assert.ok(senatorDescription({...base,year:2024,months:unsortedMonths}).startsWith('Senador(a) · C (antes A, até mar/2024; B, até jun/2024) · GO.'));
+  assert.ok(senatorDescription({...base,year:2024,months:unsortedMonths}).startsWith('Senador(a) · C · GO.'));
   assert.equal(senatorPartyNote([{month:1,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'}],2025),null);
   assert.ok(senatorDescription({...base,months:[{month:1,exercise:'full',uf:'GO',party:null,codigoMandato:'538',participation:'Titular'}]}).startsWith('Senador(a) · GO.'));
   assert.ok(senatorDescription({...base,months:[{month:1,exercise:'full',uf:null,party:'PSD',codigoMandato:'538',participation:'Titular'}]}).startsWith('Senador(a) · PSD.'));
@@ -1014,7 +1014,7 @@ test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wir
     assert.equal(meta(html5899,'og:image'),`${SITE}/senadores/portraits/5899.jpg`);
     assert.equal(meta(html5899,'og:image:width'),'300');
     assert.equal(meta(html5899,'og:image:height'),'400');
-    assert.ok(meta(html5899,'description')?.startsWith('Senador(a) · MDB (antes PSD, até jan/2025) · GO.'));
+    assert.ok(meta(html5899,'description')?.startsWith('Senador(a) · MDB · GO.'));
     const ld5899=JSON.parse(/<script type="application\/ld\+json">([^<]*)<\/script>/.exec(html5899)![1]);
     assert.equal(ld5899.image,`${SITE}/senadores/portraits/5899.jpg`);
 
@@ -1098,7 +1098,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
 
   const rankHtml=app.elements['#rank-slot'].innerHTML;
   assert.match(rankHtml,/<span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-sm.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="240" height="320" loading="lazy"><\/picture>/);
-  assert.ok(rankHtml.includes('Senador(a) · MDB (antes PSD, até jan/2025) · GO'));
+  assert.match(rankHtml,/Senador\(a\) · <button [^>]*>MDB<\/button><span [^>]*> Era PSD até jan\/2025\. Agora MDB\.<\/span> · GO/);
   assert.ok(rankHtml.includes('Senador(a) · PE'));
   assert.ok(rankHtml.includes('class="initials" aria-label="Fernando Dueire — sem retrato">FD</span>'));
 
@@ -1107,7 +1107,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   await flush();
   const detailHtml=app.elements['#detail-body'].innerHTML;
   assert.match(detailHtml,/<div class="profile-head"><span class="avatar"><span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-lg.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="640" height="853" loading="lazy"><\/picture>/);
-  assert.ok(detailHtml.includes('Senador(a) · MDB (antes PSD, até jan/2025) · GO'));
+  assert.match(detailHtml,/Senador\(a\) · <button [^>]*>MDB<\/button><span [^>]*> Era PSD até jan\/2025\. Agora MDB\.<\/span> · GO/);
   assert.ok(detailHtml.includes('<strong>Janeiro · PSD · GO</strong>'));
   assert.ok(detailHtml.includes('<strong>Julho · MDB · GO</strong>'));
   assert.ok(detailHtml.includes('<strong>Agosto</strong>'));
@@ -1563,13 +1563,14 @@ test('real/app.js renders deputy partyBefore on cards and profile, keeps partyNo
     },
   });
   const homeHtml=app.elements['#app'].innerHTML;
-  assert.ok(homeHtml.includes('SP · PP (antes UNIÃO, até mar/2026)'));
+  assert.match(homeHtml,/SP · <button type="button" class="party-detail-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="party-detail-\d+">PP<\/button><span class="party-detail-text" id="party-detail-\d+" hidden> Era UNIÃO até mar\/2026\. Agora PP\.<\/span>/);
+  assert.ok(!homeHtml.includes('antes UNIÃO'));
   assert.ok(homeHtml.includes('RJ · PT (último confirmado)'));
   assert.ok(!homeHtml.includes('PT (último confirmado) (antes'));
 
   app.clareia.openRoute({type:'deputado',id:'1',slug:'ana-souza'});
   await flush();
-  assert.ok(app.elements['#detail-body'].innerHTML.includes('Deputado(a) federal • SP · PP (antes UNIÃO, até mar/2026)'));
+  assert.match(app.elements['#detail-body'].innerHTML,/Deputado\(a\) federal • SP · <button [^>]*>PP<\/button><span [^>]*> Era UNIÃO até mar\/2026\. Agora PP\.<\/span>/);
   app.clareia.openRoute({type:'deputado',id:'2',slug:'bruno-lima'});
   await flush();
   assert.ok(app.elements['#detail-body'].innerHTML.includes('Deputado(a) federal • RJ · Partido em revisão'));
@@ -1583,8 +1584,8 @@ test('real/app.js renders deputy partyBefore on cards and profile, keeps partyNo
 
   app.clickHouse('senado');
   await flush();
-  assert.ok(app.elements['#rank-slot'].innerHTML.includes('Senador(a) · MDB (antes PSD, até mar/2025) · GO'));
+  assert.match(app.elements['#rank-slot'].innerHTML,/Senador\(a\) · <button [^>]*aria-expanded="false"[^>]*>MDB<\/button><span [^>]*> Era PSD até mar\/2025\. Agora MDB\.<\/span> · GO/);
   app.clareia.openRoute({type:'senador',id:'5899',slug:'vanderlan-cardoso'});
   await flush();
-  assert.ok(app.elements['#detail-body'].innerHTML.includes('Senador(a) · MDB (antes PSD, até mar/2025) · GO'));
+  assert.match(app.elements['#detail-body'].innerHTML,/Senador\(a\) · <button [^>]*>MDB<\/button><span [^>]*> Era PSD até mar\/2025\. Agora MDB\.<\/span> · GO/);
 });

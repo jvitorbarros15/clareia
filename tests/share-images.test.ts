@@ -42,8 +42,8 @@ test('the fact of a normal deputy states the period and the exact total',()=>{
   assert.deepEqual(f.notes,[]);
   assert.ok(deputyDescription(normal,period).includes(`${f.label}: ${f.value}.`));
   const switched:Deputy={...normal,party:'PP',partyBefore:'antes UNIÃO, até mar/2026'};
-  assert.equal(shareFactOf(switched,period).context,'Deputado(a) federal · SP · PP (antes UNIÃO, até mar/2026)');
-  assert.ok(deputyDescription(switched,period).startsWith('Deputado(a) federal · SP · PP (antes UNIÃO, até mar/2026).'));
+  assert.equal(shareFactOf(switched,period).context,'Deputado(a) federal · SP · PP');
+  assert.ok(deputyDescription(switched,period).startsWith('Deputado(a) federal · SP · PP.'));
 });
 test('a partial total carries the exclusion note of the page and a negative value keeps its sign',()=>{
   const f=shareFactOf(partial,period);
@@ -284,7 +284,7 @@ test('senator share fact matches senatorDescription, uses the Senado source, kee
   const f=senatorShareFactOf(senator);
   assert.equal(f.deputyId,5899);
   assert.equal(f.name,'Vanderlan Cardoso');
-  assert.equal(f.context,'Senador(a) · MDB (antes PSD, até jan/2025) · GO');
+  assert.equal(f.context,'Senador(a) · MDB · GO');
   assert.equal(f.label,'Despesas da CEAPS em 2025');
   assert.equal(f.value,'R$\u00a09.133,83');
   assert.equal(f.ceiling,'');
@@ -297,7 +297,7 @@ test('senator share fact matches senatorDescription, uses the Senado source, kee
   assert.equal(senatorShareFactOf({...senator,year:2024,months:[
     {month:7,exercise:'partial',uf:'GO',party:'MDB',codigoMandato:'538',participation:'Titular'},
     {month:2,exercise:'full',uf:'GO',party:'PSD',codigoMandato:'538',participation:'Titular'},
-  ]}).context,'Senador(a) · MDB (antes PSD, até fev/2024) · GO');
+  ]}).context,'Senador(a) · MDB · GO');
   assert.equal(senatorShareFactOf({...senator,months:[{month:1,exercise:'full',uf:'GO',party:'MDB',codigoMandato:'538',participation:'Titular'}]}).context,'Senador(a) · MDB · GO');
 
   assert.deepEqual(senatorShareFactOf({...senator,review:{...senator.review,'empty-type':0}}).notes,[]);

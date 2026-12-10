@@ -515,10 +515,10 @@ test('a party taken from the events is shown with its note',()=>{
   assert.match(deputyDescription({...normal,party:'PP',partyNote:'partido dos eventos da legislatura'},period),/PP \(partido dos eventos da legislatura\)/);
 });
 
-test('partyText shows earlier parties in a note unless partyNote or partyInReview applies',async()=>{
+test('partyText shows only the current party; partyNote and partyInReview keep their rules',async()=>{
   const switched:Deputy={...normal,party:'PP',partyBefore:'antes UNIÃO, até mar/2026'};
-  assert.equal(partyText(switched),'PP (antes UNIÃO, até mar/2026)');
-  assert.ok(deputyDescription(switched,period).startsWith('Deputado(a) federal · SP · PP (antes UNIÃO, até mar/2026).'));
+  assert.equal(partyText(switched),'PP');
+  assert.ok(deputyDescription(switched,period).startsWith('Deputado(a) federal · SP · PP.'));
   assert.equal(partyText({...normal,party:'PP'}),'PP');
   assert.equal(partyText({...switched,partyNote:'partido dos eventos da legislatura'}),'PP (partido dos eventos da legislatura)');
   assert.equal(partyText({...switched,party:'Partido em revisão',partyInReview:true,lastConfirmedParty:'PT'}),'PT (último confirmado)');

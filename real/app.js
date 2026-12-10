@@ -76,8 +76,21 @@
   const partialNote = p => `Total parcial: ${p.heldMonths.length === 1 ? `${months[p.heldMonths[0]].toLowerCase()} de ${state.year} está em revisão` : `${p.heldMonths.length} meses em revisão`} e fora da soma. Não entra em rankings nem comparações.`;
   // Party comes from the approved monthly coverage; partyNote marks one taken from the legislature's events, partyBefore earlier parties in the year.
   const partyLabel = (party, note) => party && note ? `${party} (${note})` : party || '';
-  const context = p => [p.uf, p.ufNote, partyLabel(p.party, p.partyInReview ? null : p.partyNote || p.partyBefore)].filter(Boolean).join(' · ') || 'Deputado(a) federal';
+  const context = p => [p.uf, p.ufNote, partyLabel(p.party, p.partyInReview ? null : p.partyNote)].filter(Boolean).join(' · ') || 'Deputado(a) federal';
   const cardContext = p => p.partyInReview ? [p.uf, p.ufNote, p.lastConfirmedParty && `${p.lastConfirmedParty} (último confirmado)`].filter(Boolean).join(' · ') || 'Deputado(a) federal' : context(p);
+  // The label shows only the current party; a click opens the earlier one and the source.
+  let partyDetailSeq = 0;
+  const partyDetailText = (party, before, source, sourceDate) => [before && `Era ${before.replace(/^antes /, '').replace(/, até /g, ' até ')}. Agora ${party}.`, source === 'camara-cadastro' && sourceDate && `Conforme cadastro da Câmara em ${sourceDate.split('-').reverse().join('/')}.`].filter(Boolean).join(' ');
+  const partyToggle = (label, detail) => {
+    if (!label || !detail) return escape(label);
+    const id = `party-detail-${++partyDetailSeq}`;
+    return `<button type="button" class="party-detail-toggle" data-action="toggle-party" aria-expanded="false" aria-controls="${id}">${escape(label)}</button><span class="party-detail-text" id="${id}" hidden> ${escape(detail)}</span>`;
+  };
+  const contextHtml = (p, card) => {
+    if (card && p.partyInReview) return escape(cardContext(p));
+    const party = partyToggle(partyLabel(p.party, p.partyInReview ? null : p.partyNote), p.partyInReview ? '' : partyDetailText(p.party, p.partyNote ? null : p.partyBefore, p.partySource, p.partySourceDate));
+    return [p.uf, p.ufNote].filter(Boolean).map(escape).concat(party ? [party] : []).join(' · ') || 'Deputado(a) federal';
+  };
   function value(p, kind = state.tab) {
     if (kind === 'projetos') return null;
     if (kind === 'emendas') return amendmentPaid(p);
@@ -216,7 +229,7 @@
       if (!ranked.length) return `<div class="empty-state"><b>Nenhum deputado com emendas individuais ligadas para ${escape(state.year)}${state.uf === 'Brasil' ? '' : ` em ${escape(state.uf)}`}.</b><p>Deputados sem emendas individuais ligadas neste ano não aparecem com zero.</p><button class="outline-button" data-tab="gastos">Ver gastos</button></div>`;
       return ranked.slice(0, 3).map((p, i) => `<article class="rank-card editorial-card" data-person="${p.id}">
       <button class="portrait-button" data-action="profile" data-id="${p.id}" aria-label="Abrir perfil de ${escape(p.name)}">${photo(p)}<span class="rank-number">0${i + 1}</span></button>
-      <div class="card-info"><h3 class="person-name">${escape(p.name)}</h3><p class="editorial-person-context">${escape(cardContext(p))}</p><button class="value-button" data-action="evidence" data-id="${p.id}" aria-label="${escape(p.name)}: ${money(amendmentPaid(p))}. Como chegamos nisso?">${compact(amendmentPaid(p))}</button>
+      <div class="card-info"><h3 class="person-name">${escape(p.name)}</h3><p class="editorial-person-context">${contextHtml(p, true)}</p><button class="value-button" data-action="evidence" data-id="${p.id}" aria-label="${escape(p.name)}: ${money(amendmentPaid(p))}. Como chegamos nisso?">${compact(amendmentPaid(p))}</button>
       <p class="card-caption">Emendas individuais pagas · ano ${escape(state.year)}</p><div class="card-proofs"><button class="editorial-proof" data-action="evidence" data-id="${p.id}">Como chegamos nisso? →</button></div></div></article>`).join('');
     }
     const projects = state.tab === 'projetos' && window.ClareiaData.billsApproved;
@@ -226,7 +239,7 @@
     if (state.tab === 'menos' && !ranked.length) return '<div class="empty-state"><b>Nenhum deputado com exercício completo e confirmado neste recorte.</b></div>';
     return ranked.slice(0, 3).map((p, i) => `<article class="rank-card editorial-card" data-person="${p.id}">
       <button class="portrait-button" data-action="profile" data-id="${p.id}" aria-label="Abrir perfil de ${escape(p.name)}">${photo(p)}<span class="rank-number">0${i + 1}</span></button>
-      <div class="card-info"><h3 class="person-name">${escape(p.name)}</h3><p class="editorial-person-context">${escape(cardContext(p))}</p><button class="value-button" data-action="evidence" data-id="${p.id}" aria-label="${escape(p.name)}: ${projects ? approvedText(p) : money(value(p))}. Como chegamos nisso?">${formatted(p)}</button>
+      <div class="card-info"><h3 class="person-name">${escape(p.name)}</h3><p class="editorial-person-context">${contextHtml(p, true)}</p><button class="value-button" data-action="evidence" data-id="${p.id}" aria-label="${escape(p.name)}: ${projects ? approvedText(p) : money(value(p))}. Como chegamos nisso?">${formatted(p)}</button>
       <p class="card-caption">${projects ? `Projetos aprovados · ${billsPeriod()}` : caption(p)}</p><div class="card-proofs"><button class="editorial-proof" data-action="evidence" data-id="${p.id}">Como chegamos nisso? →</button>${ceilingPill(p, projects)}</div></div></article>`).join('');
   }
   function rankNote() {
@@ -326,6 +339,10 @@
     return earlier.length ? `antes ${earlier.map(([p, mo]) => `${p}, até ${monthNames[mo - 1].toLowerCase()}/${s.year}`).join('; ')}` : null;
   };
   const senatorUf = s => [...new Set((s.months || []).map(m => m.uf).filter(Boolean))].join(' / ');
+  const senatorContextHtml = s => {
+    const party = senatorParty(s), before = senatorPartyNote(s);
+    return ['Senador(a)', party && partyToggle(party, before ? partyDetailText(party, before) : ''), senatorUf(s)].map((x, i) => i === 0 || i === 2 ? x && escape(x) : x).filter(Boolean).join(' · ');
+  };
   const isPlainObj = v => typeof v === 'object' && v !== null && !Array.isArray(v);
   const isSafeNumRecord = obj => isPlainObj(obj) && Object.values(obj).every(v => typeof v === 'number' && Number.isSafeInteger(v));
   const isOptNullableStr = v => v === undefined || v === null || typeof v === 'string';
@@ -529,8 +546,8 @@
   function senatorCards(period, ranked) {
     if (!ranked.length) return `<div class="empty-state"><b>Nenhum senador neste recorte.</b><p>${state.metric === 'mensal' ? 'Nenhum senador tem mês com exercício completo ou parcial neste ano.' : 'Não há senadores listados para este ano.'}</p></div>`;
     return ranked.slice(0, 3).map(({ senator: s, value: val, exercised }, i) => {
-      const named = senatorNamed(s), name = senatorDisplayName(s), party = partyLabel(senatorParty(s), senatorPartyNote(s)), uf = senatorUf(s);
-      const ctx = ['Senador(a)', party, uf].filter(Boolean).join(' · ');
+      const named = senatorNamed(s), name = senatorDisplayName(s), uf = senatorUf(s);
+      const ctx = senatorContextHtml(s);
       const monthsPart = exercised > 0 ? ` · ${exercised} ${monthsWord(exercised)} no recorte` : '';
       const cap = `${state.metric === 'mensal' ? 'Média mensal' : 'CEAPS'} · ${period}${monthsPart}`;
       const portrait = named
@@ -554,7 +571,7 @@
         pill = `<span class="ceiling-pill" role="img" title="Teto do assento, ${monthsLabel} (titular e suplentes somados)" aria-label="${escape(name)}: ${pct} do teto do assento, ${monthsLabel} (titular e suplentes somados)">${pct} do teto</span>`;
       }
       const proof = link || pill ? `<div class="card-proofs">${link}${pill}</div>` : '';
-      return `<article class="rank-card editorial-card${named ? '' : ' is-unlinked'}" data-person="sen-${s.senatorId}">${portrait}<div class="card-info"><h3 class="person-name">${escape(name)}</h3><p class="editorial-person-context">${escape(ctx)}</p>${amountEl}<p class="card-caption">${cap}</p>${proof}</div></article>`;
+      return `<article class="rank-card editorial-card${named ? '' : ' is-unlinked'}" data-person="sen-${s.senatorId}">${portrait}<div class="card-info"><h3 class="person-name">${escape(name)}</h3><p class="editorial-person-context">${ctx}</p>${amountEl}<p class="card-caption">${cap}</p>${proof}</div></article>`;
     }).join('');
   }
   function senatorBarSection() {
@@ -1348,7 +1365,7 @@
   const EXERCISE_LABEL = { full: 'Exercício completo', partial: 'Exercício parcial', outside: 'Fora do mandato', unknown: 'Exercício não confirmado', conflict: 'Exercício em revisão' };
   function senatorProfile(s, yearData) {
     if (!senatorNamed(s)) return;
-    const name = s.name.trim(), party = partyLabel(senatorParty(s), senatorPartyNote(s)), uf = senatorUf(s), ctx = ['Senador(a)', party, uf].filter(Boolean).join(' · '), exercised = senatorExercised(s), monthly = senatorMonthly(s);
+    const name = s.name.trim(), ctx = senatorContextHtml(s), exercised = senatorExercised(s), monthly = senatorMonthly(s);
     const route = { url: senatorUrl(s), title: `${name} — Clareia` };
     const types = Object.entries(s.byType).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
     const maxType = Math.max(1, ...types.map(([, v]) => Math.abs(v)));
@@ -1380,7 +1397,7 @@
       ? `<p class="records-note" role="note">${number(emptyCount)} ${emptyCount === 1 ? 'lançamento sem tipo de despesa ficou' : 'lançamentos sem tipo de despesa ficaram'} fora dos totais desta página.</p>`
       : '<p class="records-note">Lançamentos sem tipo de despesa ficam fora dos totais.</p>';
     const cutoffHtml = yearData?.collectedAt && s.months?.length ? `<p class="context cutoff">${escape(ClareiaView.cutoffLine(s.months.map(m => m.month), s.year, yearData.collectedAt))}</p>` : '';
-    const html = `<div class="profile-head">${avatar({ name, photo: s.photo ?? null }, true, 'lg')}<div><h3>${escape(name)}</h3><p class="context">${escape(ctx)} • Código Senado ${escape(s.senatorId)}</p><p class="context">CEAPS ${escape(s.year)} • ${number(s.records)} ${s.records === 1 ? 'registro' : 'registros'}</p>${cutoffHtml}</div></div>` +
+    const html = `<div class="profile-head">${avatar({ name, photo: s.photo ?? null }, true, 'lg')}<div><h3>${escape(name)}</h3><p class="context">${ctx} • Código Senado ${escape(s.senatorId)}</p><p class="context">CEAPS ${escape(s.year)} • ${number(s.records)} ${s.records === 1 ? 'registro' : 'registros'}</p>${cutoffHtml}</div></div>` +
       `<div class="profile-stats"><div class="profile-stat"><span>Despesas em ${escape(s.year)}</span><strong>${money(s.totalCents)}</strong></div><div class="profile-stat"><span>Média por mês de exercício</span><strong>${monthly !== null ? money(monthly) : 'Sem mês de exercício'}</strong></div></div>` +
       `<p class="context">${exercised > 0 ? `${exercised} ${monthsWord(exercised)} com exercício completo ou parcial no ano.` : 'Sem exercício completo ou parcial no ano; fora do ranking por mês.'}</p>${emptyNote}` +
       `<section class="detail-section"><h3>Despesas por tipo</h3>${byTypeHtml}</section>` +
@@ -1689,7 +1706,7 @@
     const p = person(id), peer = comparable(p) ? byTotal().find(other => other.id !== id) : null;
     const route = { url: withYear(deputyPath(p)), title: `${p.name} — Clareia` };
     const run = ++amendmentsProfileRun;
-    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${escape(context(p))} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button>${D.attendanceVersion ? '<button class="profile-stat" id="profile-attendance-stat" data-action="attendance-jump" hidden></button>' : ''}</div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${attendanceSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row profile-actions">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : `<button class="outline-button primary" data-action="records" data-id="${id}">Abrir registros</button>`}<div class="profile-actions-secondary">${peer ? `<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button>` : ''}<button class="outline-button" data-action="copy-link" data-id="${id}">${icon('share')}<span>Compartilhar</span></button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}</div>${safeUrl(p.sourceUrl) ? `<a class="profile-source-link" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ${icon('external')}</a>` : ''}</div>${sourceNote()}`, true, route);
+    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><h3>${escape(p.name)}</h3><p class="context">Deputado(a) federal • ${contextHtml(p)} • ID Câmara ${escape(p.officialId)}</p>${p.party ? `<p class="context">${p.partyNote ? 'Partido sem confirmação mês a mês, dos eventos da legislatura (ver nota); UF' : window.ClareiaData.coverageApproved ? 'Partido por competência, conforme a cobertura aprovada; UF' : 'Partido atual e UF'} conforme o cadastro da Câmara consultado em ${date(p.profileFetchedAt)}.</p>` : ''}<p class="context">${D.coverage.length} meses publicados nesta versão (${span()})</p><p class="context cutoff">${cutoff()}</p>${socialLinks(p)}</div></div><div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button>${D.attendanceVersion ? '<button class="profile-stat" id="profile-attendance-stat" data-action="attendance-jump" hidden></button>' : ''}</div>${p.noExercise || p.heldMonths?.length && !p.cells.length ? '' : categoryBreakdown(p)}${provisionalSection()}${attendanceSection()}${patrimonySection()}<section class="detail-section amendments-section" id="profile-amendments" data-amendments-run="${run}"><h3>Emendas</h3><p class="records-note" role="status">Carregando…</p></section>${peer ? `<div class="editorial-follow-up"><span>Continue investigando</span><button data-p-ask="${escape(`Compare ${p.name} e ${peer.name}`)}">Como ${escape(first(p))} se compara a ${escape(first(peer))}? →</button></div>` : ''}<div class="action-row profile-actions">${peer ? `<button class="outline-button primary" data-action="profile-compare" data-id="${id}">Comparar com ${escape(first(peer))}</button>` : `<button class="outline-button primary" data-action="records" data-id="${id}">Abrir registros</button>`}<div class="profile-actions-secondary">${peer ? `<button class="outline-button" data-action="records" data-id="${id}">Abrir registros</button>` : ''}<button class="outline-button" data-action="copy-link" data-id="${id}">${icon('share')}<span>Compartilhar</span></button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}</div>${safeUrl(p.sourceUrl) ? `<a class="profile-source-link" href="${escape(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Cadastro na Câmara ${icon('external')}</a>` : ''}</div>${sourceNote()}`, true, route);
     if (!navigating && dialogView) {
       dialogView.render = () => profile(id, { focusAmendments });
       if (session?.views[session.d]) session.views[session.d].render = dialogView.render;

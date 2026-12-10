@@ -92,3 +92,21 @@ test('a switch month with two parties uses the latest single month and notes ear
     party:'Partido indisponível',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:'PP',
   });
 });
+
+test('a cadastro party overrides review months and keeps the last confirmed one as the earlier party',()=>{
+  const cadastro={party:'PL',checkedAt:'2026-12-09'};
+  assert.deepEqual(partyFieldsOf([m(1,'single','PT'),m(2,'single','PT'),m(3,'review')],'c','PT','eventos',2026,cadastro),{
+    party:'PL',partyBefore:'antes PT, até fev/2026',partyNote:null,partyInReview:false,lastConfirmedParty:'PT',partySource:'camara-cadastro',partySourceDate:'2026-12-09',
+  });
+  assert.deepEqual(partyFieldsOf([m(1,'unavailable')],'c',null,null,2026,cadastro),{
+    party:'PL',partyBefore:null,partyNote:null,partyInReview:false,lastConfirmedParty:null,partySource:'camara-cadastro',partySourceDate:'2026-12-09',
+  });
+  assert.equal(partyFieldsOf([m(1,'single','PL'),m(2,'review')],'c','PL',null,2026,cadastro).partyBefore,null);
+});
+
+test('without a cadastro entry the party fields are unchanged',()=>{
+  const months=[m(1,'single','PT'),m(2,'review')];
+  assert.deepEqual(partyFieldsOf(months,'c','PT',null,2026,null),partyFieldsOf(months,'c','PT',null,2026));
+  assert.equal(partyFieldsOf(months,'c','PT',null,2026,null).partyInReview,true);
+  assert.ok(!('partySource' in partyFieldsOf(months,'c','PT',null,2026)));
+});

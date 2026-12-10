@@ -1,5 +1,5 @@
 import {canonical,hash} from './model.ts';
-import {exclusionNote,money,partyText,senatorParty,senatorPartyNote,senatorUf,spanOf} from './prerender.ts';
+import {exclusionNote,money,partyText,senatorParty,senatorUf,spanOf} from './prerender.ts';
 import type {Deputy,Period,Senator} from './prerender.ts';
 import type {CeilingUse,Standing} from './ceiling-use.ts';
 
@@ -42,8 +42,7 @@ export function shareFactOf(p:Deputy,period:Period,standing:Standing|null=null,n
 export function senatorShareFactOf(s:Senator):ShareFact{
   const name=(s.name??'').replace(/\s+/g,' ').trim();
   if(!name)throw new Error(`Senador ${s.senatorId} sem nome`);
-  const party=senatorParty(s.months),partyNote=senatorPartyNote(s.months,s.year);
-  const context=['Senador(a)',party&&partyNote?`${party} (${partyNote})`:party,senatorUf(s.months)].filter(Boolean).join(' · ');
+  const context=['Senador(a)',senatorParty(s.months),senatorUf(s.months)].filter(Boolean).join(' · ');
   const label=`Despesas da CEAPS em ${s.year}`;
   const value=money(s.totalCents);
   const empty=s.review['empty-type']??0;
