@@ -409,7 +409,7 @@
       : intro('06','O voto e seu contexto','Como decidiram?','O objeto da votação vem antes do placar. Veja a etapa, o texto em discussão e a participação de cada pessoa.',badge('Próxima etapa'));
     return `${heading}<aside class="key-vote-home" id="votacao-chave" aria-label="Última votação-chave" hidden></aside><div id="vote-activity">${voteActivity()}</div>`;
   }
-  const presence=()=>`${intro('06','Sessões deliberativas','Presença no plenário',`Dias com ausência não justificada em sessões deliberativas do plenário em ${esc(C.state.year)}, com as ausências justificadas ao lado.`)}${C.attendanceRanking()}`;
+  const presence=()=>`${intro('06','Sessões deliberativas','Presença no plenário',`Faltas sem justificativa em sessões deliberativas do plenário em ${esc(C.state.year)}. As faltas justificadas aparecem ao lado, separadas.`)}${C.attendanceRanking()}`;
   function voteActivity() {
     if(window.ClareiaData.votesApproved){queueMicrotask(hydrateActivity);return `${activitySelect('votes')}<div id="votes-list" aria-live="polite"><p class="p-small">Carregando…</p></div>`;}
     return '<div class="empty-state real-pending"><b>Votações nominais ainda não foram coletadas.</b><p>A próxima etapa separa a votação do projeto da votação de requerimentos e destaques. Nenhum número aparece aqui antes de ser conferido com a fonte oficial.</p></div>';
