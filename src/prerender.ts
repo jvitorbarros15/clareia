@@ -60,7 +60,7 @@ export type DeputyActivityVote={id:string;date:string;description:string;matters
 export type DeputyActivityBill={id:number;type:string;number:number;year:number;summary:string};
 export type DeputyContent={years?:DeputyYear[];suppliers?:{cells:SupplierCell[];labels:string[]};months?:readonly Pick<MonthSummary,'month'|'cents'|'held'>[];attendance?:{labels:string[];person:SiteAttendancePerson}|null;votes?:DeputyActivityVote[];keyVoteIds?:ReadonlySet<string>;bills?:DeputyActivityBill[];peers?:Deputy[];peerNames?:ReadonlyMap<number,string>};
 export type SenatorYearTotal={year:number;totalCents:number;records:number};
-export type Deputy={id:number;name:string;uf:string|null;ufNote:string|null;party:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null;sourceUrl:string;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;cents:number;hasCells:boolean;projects:number|null;categories?:{category:string;cents:number}[];use?:CeilingUse;social?:{network:string;url:string}[]};
+export type Deputy={id:number;name:string;uf:string|null;ufNote:string|null;party:string|null;partyBefore:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null;partySource?:string|null;partySourceDate?:string|null;sourceUrl:string;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;cents:number;hasCells:boolean;projects:number|null;categories?:{category:string;cents:number}[];use?:CeilingUse;social?:{network:string;url:string}[]};
 export type Senator={senatorId:number;year:number;name:string|null;totalCents:number;records:number;months:SenatorYearRecord['months'];review:SenatorYearRecord['review'];collectedAt?:string|null;photo?:string|null;byType?:Record<string,number>;byMonth?:Record<string,Record<string,number>>;suppliers?:Record<string,number>;years?:SenatorYearTotal[]};
 export type PartyVote={id:string;date:string;description:string;objects:{billId:number|null;title:string|null;summary?:string|null}[];declared:{yes:number;no:number;other:number};approved:string|boolean|null;matchesDeclared:boolean};
 export type Period={year:string;coverage:number[];minMonths:number;collectedAt?:string|null};
@@ -71,7 +71,7 @@ export function deputiesOf(input:{ids:number[];people:Person[];summary:SiteSumma
   const {summary,suppliers}=input,summaryOf=new Map(summary.people.map(p=>[p.id,p]));
   return input.ids.map(id=>{
     const info=input.people.find(p=>p.id===id),own=summaryOf.get(id)!;
-    return {id,name:plain(info?.name??`ID ${id}`),uf:info?.uf??null,ufNote:info?.ufNote??null,party:own.party,partyNote:own.partyNote,partyInReview:own.partyInReview,lastConfirmedParty:own.lastConfirmedParty,sourceUrl:info?.sourceUrl??'',exercisedMonths:own.exercisedMonths,noExercise:own.noExercise,heldMonths:own.heldMonths.map(m=>m-1),exerciseReviewMonths:(own.exerciseReviewMonths??[]).map(m=>m-1),comparable:own.comparable,cents:own?.cents??0,use:ceilingUse(own?.months??[],summary.ceiling,Boolean(summary.coverageId)),hasCells:(suppliers.people[id]??[]).length>0,categories:(own.categories??[]).map(c=>({category:plain(c.category),cents:c.cents})),projects:own?.bills?.proposed??null,...info?.social?.length?{social:info.social}:{}};
+    return {id,name:plain(info?.name??`ID ${id}`),uf:info?.uf??null,ufNote:info?.ufNote??null,party:own.party,partyBefore:own.partyBefore,partyNote:own.partyNote,partyInReview:own.partyInReview,lastConfirmedParty:own.lastConfirmedParty,partySource:own.partySource??null,partySourceDate:own.partySourceDate??null,sourceUrl:info?.sourceUrl??'',exercisedMonths:own.exercisedMonths,noExercise:own.noExercise,heldMonths:own.heldMonths.map(m=>m-1),exerciseReviewMonths:(own.exerciseReviewMonths??[]).map(m=>m-1),comparable:own.comparable,cents:own?.cents??0,use:ceilingUse(own?.months??[],summary.ceiling,Boolean(summary.coverageId)),hasCells:(suppliers.people[id]??[]).length>0,categories:(own.categories??[]).map(c=>({category:plain(c.category),cents:c.cents})),projects:own?.bills?.proposed??null,...info?.social?.length?{social:info.social}:{}};
   });
 }
 
@@ -285,8 +285,16 @@ export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publi
 
 const SENATOR_PHOTO=/^\/senadores\/portraits\/\d+\.jpg$/;
 export function senatorParty(months:Senator['months']):string|null{
-  const parties=[...new Set(months.map(m=>m.party).filter((p):p is string=>Boolean(p)))];
-  return parties.length?parties.join(' / '):null;
+  const withParty=[...months].filter((m):m is Senator['months'][number]&{party:string}=>Boolean(m.party)).sort((a,b)=>a.month-b.month);
+  return withParty.at(-1)?.party??null;
+}
+export function senatorPartyNote(months:Senator['months'],year:number):string|null{
+  const withParty=[...months].filter((m):m is Senator['months'][number]&{party:string}=>Boolean(m.party)).sort((a,b)=>a.month-b.month);
+  if(!withParty.length)return null;
+  const latest=withParty.at(-1)!.party,last=new Map<string,number>();
+  for(const m of withParty)last.set(m.party,m.month);
+  const earlier=[...last].filter(([p])=>p!==latest).sort((a,b)=>a[1]-b[1]);
+  return earlier.length?`antes ${earlier.map(([p,mo])=>`${p}, até ${MONTH_ABBR[mo-1].toLowerCase()}/${year}`).join('; ')}`:null;
 }
 export function senatorUf(months:Senator['months']):string|null{
   const ufs=[...new Set(months.map(m=>m.uf).filter((u):u is string=>Boolean(u)))];
