@@ -162,7 +162,7 @@ function bootAppJs(opts: {
   win.window = win;
 
   const doc = {
-    title: 'Clareia — o poder, em números',
+    title: 'Clareia: o poder, em números',
     body: bodyEl,
     activeElement: bodyEl,
     createElement(tag?: string) {

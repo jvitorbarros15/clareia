@@ -450,7 +450,7 @@ function bootAppJs(opts:{
   win.window=win;
   const downloads:{href:string;download:string}[]=[];
   const doc={
-    title:opts.title??'Clareia — o poder, em números',
+    title:opts.title??'Clareia: o poder, em números',
     body:bodyEl,
     get activeElement(){return activeEl;},
     set activeElement(v:MockBox|null){activeEl=v;},
