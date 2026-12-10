@@ -681,7 +681,7 @@
     if (!state.answer) return '';
     const answer = state.answer;
     if (answer.type === 'loading') return '<section class="answer" aria-live="polite"><p class="loading-note">Carregando…</p></section>';
-    if (answer.type === 'message') return `<section class="answer" aria-label="Resposta da investigação"><p class="eyebrow">Busca por regras locais · sem IA conectada</p><div class="answer-message"><h3>${escape(answer.title)}</h3><p>${escape(answer.message)}</p>${answer.switchYear ? `<p><button type="button" class="outline-button primary" data-year="${escape(answer.switchYear)}">Ver ${escape(answer.switchYear)}</button></p>` : ''}<div class="answer-next"><span>Tente:</span>${examples().slice(0, 2).map(q => `<button type="button" class="outline-button" data-question="${escape(q)}">${escape(q)}</button>`).join('')}</div></div></section>`;
+    if (answer.type === 'message') return `<section class="answer" aria-label="Resposta da investigação"><p class="eyebrow">Busca por regras locais</p><div class="answer-message"><h3>${escape(answer.title)}</h3><p>${escape(answer.message)}</p>${answer.switchYear ? `<p><button type="button" class="outline-button primary" data-year="${escape(answer.switchYear)}">Ver ${escape(answer.switchYear)}</button></p>` : ''}<div class="answer-next"><span>Tente:</span>${examples().slice(0, 2).map(q => `<button type="button" class="outline-button" data-question="${escape(q)}">${escape(q)}</button>`).join('')}</div></div></section>`;
     const ppl = answer.ids.map(person).filter(p => p && comparable(p));
     if (!ppl.length || ppl.length < answer.ids.length && answer.ids.length === 2) {
       const left = answer.ids.map(person).filter(p => p && !comparable(p));
