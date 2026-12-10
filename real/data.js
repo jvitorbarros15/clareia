@@ -61,6 +61,8 @@
     }
     await load('/portal.js');
   } catch (error) {
-    app.innerHTML = `<main id="main" class="empty"><h1>Este recorte não está disponível.</h1><p>${String(error.message).replace(/[&<>"']/g, '')}</p><p>Nenhum valor foi estimado.</p></main>`;
+    // A prerendered page keeps its text: wiping it would show a crawler an empty "não está disponível" page.
+    if (app.querySelector('.boot-content')) return;
+    app.innerHTML =`<main id="main" class="empty"><h1>Este recorte não está disponível.</h1><p>${String(error.message).replace(/[&<>"']/g, '')}</p><p>Nenhum valor foi estimado.</p></main>`;
   }
 })();

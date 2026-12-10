@@ -123,9 +123,18 @@ function headTags(shell:string,m:Meta,ld?:object):string{
   if(shell.includes('rel="canonical"'))throw new Error('Esqueleto já tem canonical: use o index.html antes da pré-renderização');
   return swap(shell,DESCRIPTION,`<meta name="description" content="${esc(m.description)}">\n  ${metaTags(m)}${ld?`\n  ${ldJson(ld)}`:''}`);
 }
+const BOOT_STATUS=/<p class="boot-status">[^<]*<\/p>/,JS_HINT='Ative o JavaScript para explorar os dados.';
+// Google renders with JavaScript and skips <noscript>; a snapshot taken before the data loads saw only "Carregando…"
+// and was flagged as a soft 404. The page text goes where the loading line was; the app replaces it once it starts.
+function place(html:string,noscript:string):string{
+  const inner=/^<noscript><main id="main">([\s\S]*)<\/main><\/noscript>$/.exec(noscript)?.[1];
+  if(inner===undefined||!BOOT_STATUS.test(html))return swap(html,NOSCRIPT,noscript);
+  const content=inner.replace(`<p>${JS_HINT}</p>`,'').replace(JS_HINT,'');
+  return swap(swap(html,BOOT_STATUS,`<main id="main" class="boot-content">${content}</main>`),NOSCRIPT,`<noscript>${JS_HINT}</noscript>`);
+}
 function page(shell:string,m:Meta,noscript?:string,ld?:object):string{
   const html=headTags(swap(shell,TITLE,`<title>${esc(m.title)}</title>`),m,ld);
-  return noscript?swap(html,NOSCRIPT,noscript):html;
+  return noscript?place(html,noscript):html;
 }
 const icon=(siteUrl:string):Image=>({url:siteUrl+ICON,width:512,height:512,alt:'Clareia'});
 // Same pages as NAV in real/pages.js; a test keeps the two in step.
@@ -140,7 +149,7 @@ export function renderHome(shell:string,siteUrl:string):string{
   const fixed=FIXED_PAGES.map(([route,name])=>`<li><a href="/${route}">${name}</a></li>`).join('');
   const noscript=`<noscript><main id="main"><h1>O poder, em números</h1><p>${description}</p><p>Ative o JavaScript para explorar os dados.</p><nav aria-label="Deputados por estado"><h2>Deputados por estado</h2><ul>${states}</ul></nav><nav aria-label="Sobre o Clareia"><ul>${fixed}</ul></nav></main></noscript>`;
   const ld={'@graph':[{'@type':'WebSite',name:'Clareia',url:siteUrl+'/',inLanguage:'pt-BR',description},{'@type':'Organization',name:'Projeto Clareia',url:siteUrl+'/',logo:siteUrl+ICON}]};
-  return swap(headTags(shell,{title,description,url:siteUrl+'/',type:'website',image:icon(siteUrl)},ld),NOSCRIPT,noscript);
+  return place(headTags(shell,{title,description,url:siteUrl+'/',type:'website',image:icon(siteUrl)},ld),noscript);
 }
 const CEILING_EXCLUDED_NOTE='Meses parciais, em revisão e sem teto confirmado ficam fora do percentual. Por isso, o valor usado no percentual pode diferir do total.';
 function deputyYearRow(y:DeputyYear):string{
