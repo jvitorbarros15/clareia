@@ -3489,7 +3489,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       });
     }
   };
-  const routeVotes = async (page, { siteKey = 'test-key', voted = false, votes = indexFixture.votes } = {}) => {
+  const routeVotes = async (page, { siteKey = 'test-key', voted = false, votes = indexFixture.votes, yes = 21, no = 9 } = {}) => {
     await routeShell(page);
     // app.js may be published without a Turnstile site key, which leaves the poll read-only: the checks vote with a test key and a stand-in widget.
     await page.route(/\/app\.js(\?|$)/, async route => {
@@ -3510,7 +3510,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       return route.fulfill({ json: fixture });
     });
     await page.route('**/votacoes/index.json', route => route.fulfill({ json: { ...indexFixture, votes } }));
-    let browserToken = voted ? 'c'.repeat(64) : null, browserChoice = voted ? 'yes' : null, yes = 7, revision = 0;
+    let browserToken = voted ? 'c'.repeat(64) : null, browserChoice = voted ? 'yes' : null, revision = 0;
     await page.route('**/api/enquetes/*', async route => {
       if (!route.request().url().endsWith('/v-latest')) return route.fulfill({ status: 204 });
       const headers = route.request().headers();
@@ -3520,12 +3520,17 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
         const choice = headers['x-poll-choice'];
         assert.ok(['yes', 'no'].includes(choice));
         browserToken = headers['x-poll-token'];
-        if (browserChoice && browserChoice !== choice) yes += choice === 'yes' ? 1 : -1;
-        if (browserChoice !== choice) revision++;
+        if (browserChoice !== choice) {
+          if (browserChoice === 'yes') yes--;
+          if (browserChoice === 'no') no--;
+          if (choice === 'yes') yes++;
+          if (choice === 'no') no++;
+          revision++;
+        }
         browserChoice = choice;
       }
       return route.fulfill({ json: browserToken && browserToken === headers['x-poll-token']
-        ? { choice: browserChoice, yes, no: 10 - yes, revision } : { choice: null, yes, no: 10 - yes } });
+        ? { choice: browserChoice, yes, no, revision } : { choice: null, yes, no } });
     });
   };
 
@@ -3543,7 +3548,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await page.route('**/api/enquetes/*', async route => {
         const id = new URL(route.request().url()).pathname.split('/').pop();
         if (route.request().method() === 'POST') {
-          return route.fulfill({ json: { choice: 'yes', yes: 7, no: 3, revision: 1 } });
+          return route.fulfill({ json: { choice: 'yes', yes: 1, no: 0, revision: 1 } });
         }
         requests.push(id);
         if (id === 'v-latest') await delayedLatest;
@@ -3658,6 +3663,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await vote.click();
       const tally = slides.nth(0).locator('.visitor-poll-tally');
       await tally.waitFor();
+      assert.equal(await text(slides.nth(0).locator('.visitor-poll-total')), '1 voto até agora. O resultado aparece a partir de 30 votos.');
       const votedHeight = await height();
       const next = block.getByRole('button', { name: 'Próxima votação' });
       const previous = block.getByRole('button', { name: 'Votação anterior' });
@@ -3694,7 +3700,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await homePoll.waitFor({state: 'visible'});
       assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
       assert.equal(await homePoll.locator('.visitor-poll-people').count(), 0, `no decorative avatars at ${width}`);
-      assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), '10 votos até agora · Sim 7 · Não 3');
+      assert.equal(await text(homePoll.locator('.visitor-poll-prompt')), '30 votos até agora · Sim 21 · Não 9');
       const beforeBar = await homePoll.locator('.visitor-poll-controls .visitor-poll-bar').evaluate(el => {
         const box = el.getBoundingClientRect(), prompt = el.previousElementSibling.getBoundingClientRect(), actions = el.nextElementSibling.getBoundingClientRect();
         return { share: el.style.getPropertyValue('--yes-share'), height: box.height, width: box.width, below: box.top >= prompt.bottom, above: box.bottom < actions.top };
@@ -3719,8 +3725,12 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await homeResult.waitFor({state: 'visible'});
       assert.equal(await text(homePoll.locator('h3')), 'Como os visitantes do Clareia votaram');
       assert.equal(await homePoll.locator('.visitor-poll-prompt').isHidden(), true);
-      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%');
-      assert.equal(await text(homeResult.locator('[data-side="no"] strong')), '30%');
+      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), choice === 'Sim' ? '71%' : '67,7%');
+      assert.equal(await text(homeResult.locator('[data-side="no"] strong')), choice === 'Sim' ? '29%' : '32,3%');
+      assert.equal(await text(homeResult.locator('[data-side="yes"] small')), choice === 'Sim' ? '22 votos' : '21 votos');
+      assert.equal(await text(homeResult.locator('[data-side="no"] small')), choice === 'Sim' ? '9 votos' : '10 votos');
+      assert.equal(await homeResult.locator('.visitor-poll-bar').evaluate(el => el.style.getPropertyValue('--yes-share')), choice === 'Sim' ? '71%' : '67.7%');
+      assert.equal(await homeResult.locator('.visitor-poll-total').count(), 0);
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       assert.equal(await block.evaluate(el => {
         document.dispatchEvent(new CustomEvent('clareia:change'));
@@ -3740,7 +3750,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await openedResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor();
       assert.equal(await text(openedResult.locator('.visitor-poll-tally')), `Seu voto foi ${otherChoice}.`);
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${otherChoice}.`);
-      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), otherChoice === 'Sim' ? '80%' : '60%');
+      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), otherChoice === 'Sim' ? '71%' : '67,7%');
       assert.equal(home.turnstileLoads, 1, 'two votes load the Turnstile script once');
       await home.reload();
       await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor({state: 'attached'});
@@ -3762,7 +3772,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.deepEqual(listPage.errors, [], `/votacoes errors at ${width}`);
     } finally { await listPage.close(); }
 
-    const votePage = await at(width, { search: 'votacao/v-latest', reducedMotion: 'reduce', before: routeVotes });
+    const votePage = await at(width, { search: 'votacao/v-latest', reducedMotion: 'reduce', before: page => routeVotes(page, { yes: 1, no: 0 }) });
     try {
       await votePage.waitForSelector('#detail[open] .party-vote-rows');
       assert.ok((await text(votePage.locator('#detail .vote-context'))).endsWith(summary));
@@ -3771,25 +3781,27 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await poll.waitFor({state: 'visible'});
       assert.match(await text(poll.locator('.visitor-poll-note')), /não é pesquisa estatística nem dado oficial da Câmara/);
       assert.equal(await poll.locator('.visitor-poll-result').isHidden(), true);
-      assert.equal(await text(poll.locator('.visitor-poll-prompt')), '10 votos até agora · Sim 7 · Não 3');
+      const prompt = poll.locator('.visitor-poll-prompt');
+      assert.equal(await text(prompt), '1 voto até agora · o resultado aparece a partir de 30 votos');
+      assert.equal(await text(prompt.locator('strong')), '1 voto até agora');
+      assert.equal(await poll.locator('.visitor-poll-bar').count(), 0);
       if (process.env.VOTE_SCREENSHOTS) await votePage.locator('#detail').screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `enquete-${width}.png`) });
       await poll.getByRole('button', {name: 'Sim', exact: true}).click();
       const result = poll.locator('.visitor-poll-result');
       await result.waitFor({state: 'visible'});
-      assert.equal(await text(result.locator('[data-side="yes"] small')), '7 votos');
-      assert.equal(await text(result.locator('[data-side="no"] small')), '3 votos');
-      assert.match(await text(result), /Seu voto foi Sim/);
+      assert.equal(await result.evaluate(el => el === document.activeElement), true, `the result receives focus after voting at ${width}`);
+      assert.equal(await text(result.locator('.visitor-poll-tally')), 'Seu voto foi Sim.');
+      assert.equal(await text(result.locator('.visitor-poll-total')), '2 votos até agora. O resultado aparece a partir de 30 votos.');
+      assert.equal(await result.locator('[data-side], .visitor-poll-percentages, .visitor-poll-bar').count(), 0, `no split for a small sample at ${width}`);
       await result.locator('.visitor-poll-chips li').first().waitFor();
       assert.deepEqual((await result.locator('.visitor-poll-chips li').allInnerTexts()).map(clean), ['MDB', 'PL']);
       assert.match(await text(result.locator('.visitor-poll-parties')), /2 de 3 bancadas/);
-      assert.match(await text(result.locator('.visitor-poll-sample')), /poucos votos/i, `small sample is flagged at ${width}`);
-      assert.equal(await result.locator('.visitor-poll-percentages.is-small').count(), 1, `small sample de-emphasizes the percentages at ${width}`);
       assert.equal(await result.evaluate(el => el.scrollHeight <= el.clientHeight + 1), true, `no inner scroll in the poll result at ${width}`);
       assert.doesNotMatch(await text(result), /\bPT\b|Partido não confirmado/);
       assert.equal(await poll.getByRole('button', {name:'Sim', exact:true}).count(), 0, 'initial choices are hidden after voting');
       assert.equal(await text(result.getByRole('button')), 'Trocar meu voto para Não');
       const homeResult = votePage.locator('#votacao-chave [aria-labelledby="visitor-poll-title-home-0"] .visitor-poll-result');
-      assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), '70%', 'the home poll updates after a vote from the dialog');
+      assert.equal(await text(homeResult.locator('.visitor-poll-total')), '2 votos até agora. O resultado aparece a partir de 30 votos.', 'the home poll updates after a vote from the dialog');
       await votePage.reload();
       await result.waitFor({state: 'visible'});
       assert.match(await text(result), /Seu voto foi Sim/);
@@ -3850,6 +3862,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       const poll = readOnly.locator('#detail .visitor-poll');
       await poll.locator('.visitor-poll-result').waitFor({ state: 'visible' });
       assert.match(await text(poll), /Seu voto foi Sim/, label);
+      assert.equal(await text(poll.locator('.visitor-poll-result [data-side="yes"] strong')), '70%', `${label}: results appear at 30 votes`);
       assert.equal(await readOnly.locator('.visitor-poll button:visible').count(), 0, `${label}: no vote buttons`);
       assert.deepEqual(readOnly.errors, [], label);
     } finally { await readOnly.close(); }
