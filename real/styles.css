@@ -1170,7 +1170,8 @@ a.bar-row{text-decoration:none;color:inherit}
 .key-vote-home{margin:0 0 28px;padding:clamp(18px,3vw,34px);border:1px solid var(--line);border-top:3px solid #1551ff;border-radius:0 0 12px 12px;background:linear-gradient(125deg,color-mix(in srgb,#1551ff 6%,var(--surface)),var(--surface) 70%);scroll-margin-top:68px}
 .key-vote-home-inner{min-width:0}
 .key-vote-slides{display:grid;grid-template-columns:minmax(0,1fr)}
-.key-vote-slide{grid-area:1/1}
+/* Slides share one cell, so each is as tall as the tallest; start packs the rows so the spare height falls below, not between them. */
+.key-vote-slide{grid-area:1/1;align-content:start}
 .key-vote-slide[aria-hidden=true],.key-vote-slide>.visitor-poll[data-poll-pending]{visibility:hidden}
 .key-vote-slide>.visitor-poll{min-height:max-content}
 .key-vote-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;margin-top:14px}
