@@ -575,7 +575,7 @@ test('the home hero and footer follow Senado data and restore the Câmara highli
   app.clickHouse('camara');
   assert.match(feature.innerHTML,/Bruno Lima na cota parlamentar em Jan–Jan 2025/);
   assert.match(portrait.innerHTML,/>BL<\/span>/);
-  assert.match(footer.innerHTML,/<span>Versão Jan–Jan 2025<\/span><p>Dados oficiais da Câmara dos Deputados, Jan–Jan 2025\. Versão de teste\. Busca por regras locais, sem IA conectada\.<\/p>/);
+  assert.match(footer.innerHTML,/<span>Versão Jan–Jan 2025<\/span><p>Dados oficiais da Câmara dos Deputados, Jan–Jan 2025\.<\/p>/);
 
   app.clickHouse('senado');
   app.fireDoc('change',{target:{value:'2024',matches:(sel:string)=>sel==='[data-year-select]'}});
