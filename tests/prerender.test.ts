@@ -475,6 +475,7 @@ test('static pages are prerendered at their own route, with the same meta tags a
       assert.ok(html.includes(`<meta property="og:url" content="${SITE}/${route}">`));
       assert.match(html,/<meta name="description" content="[^"]+">/);
       assert.ok(html.includes('<main id="main" class="boot-content">'));
+      assert.doesNotMatch(/<main id="main" class="boot-content">[\s\S]*?<\/main>/.exec(html)![0],/Ative o JavaScript/,route);
     }
     const apoie=await fs.readFile(path.join(dir,'apoie.html'),'utf8');
     assert.ok(apoie.includes('<title>Apoie o Clareia</title>'));

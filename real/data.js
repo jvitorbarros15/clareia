@@ -62,7 +62,8 @@
     await load('/portal.js');
   } catch (error) {
     // A prerendered page keeps its text: wiping it would show a crawler an empty "não está disponível" page.
-    if (app.querySelector('.boot-content')) return;
-    app.innerHTML =`<main id="main" class="empty"><h1>Este recorte não está disponível.</h1><p>${String(error.message).replace(/[&<>"']/g, '')}</p><p>Nenhum valor foi estimado.</p></main>`;
+    const kept = app.querySelector('.boot-content');
+    if (kept) { kept.insertAdjacentHTML('beforebegin', '<p class="boot-status" role="alert">Não foi possível carregar os dados interativos. Recarregue a página. Nenhum valor foi estimado.</p>'); return; }
+    app.innerHTML = `<main id="main" class="empty"><h1>Este recorte não está disponível.</h1><p>${String(error.message).replace(/[&<>"']/g, '')}</p><p>Nenhum valor foi estimado.</p></main>`;
   }
 })();

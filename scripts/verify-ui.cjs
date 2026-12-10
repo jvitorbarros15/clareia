@@ -2593,7 +2593,7 @@ check('static pages load at their own URLs and the footer links reach them', asy
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${base}/${route}`);
-    await page.waitForSelector('#main h1');
+    await page.waitForSelector('.site #main h1');
     assert.equal(clean(await page.locator('#main h1').innerText()), heading, route);
     assert.match(await page.title(), /— Clareia$/, route);
     assert.deepEqual(errors, [], `${route} errors`);
@@ -2618,7 +2618,7 @@ check('the apoie page loads at its own URL, shows the Pix key and a 44px copy bu
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`${base}/apoie`);
-  await page.waitForSelector('#main h1');
+  await page.waitForSelector('.site #main h1');
   assert.equal(clean(await page.locator('#main h1').innerText()), 'Apoie o Clareia');
   assert.equal(await page.title(), 'Apoie o Clareia');
   assert.equal(clean(await page.locator('#pix-key').innerText()), 'jvitorbarros15@gmail.com');
