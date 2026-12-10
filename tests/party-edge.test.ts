@@ -26,6 +26,7 @@ const cases: {
   months: MonthSummary[];
   events: readonly [string | null, string | null];
   expected: readonly [string, string | null];
+  expectedBefore?: string | null;
 }[] = [];
 
 for (const {old, successor, before, on, month} of mergers) {
@@ -55,29 +56,32 @@ cases.push(
   {name: 'unknown coverage keeps the party and date note from the switch', months: [m(4, 'unknown')], events: switched, expected: ['PT', dateNote]},
   {name: 'unavailable coverage keeps the party and date note from the switch', months: [m(4, 'unavailable')], events: switched, expected: ['PT', dateNote]},
   {name: 'unknown and unavailable coverage without an events party', months: [m(3, 'unknown'), m(4, 'unavailable')], events: [null, null], expected: ['Partido indisponível', null]},
-  {name: 'a changed month publishes both parties', months: [changed], events: switched, expected: ['PL / PT', null]},
-  {name: 'a single month and a changed month publish both parties once', months: [m(3, 'single', 'PL'), changed], events: switched, expected: ['PL / PT', null]},
-  {name: 'coverage in review after a confirmed month', months: [m(3, 'single', 'PL'), m(4, 'review')], events: switched, expected: ['Partido em revisão', null]},
+  {name: 'a lone changed month shows the registered party and notes the other', months: [changed], events: switched, expected: ['PT', null], expectedBefore: 'antes PL, até abr/2025'},
+  {name: 'a single month and a changed month show the new party and note the earlier', months: [m(3, 'single', 'PL'), changed], events: switched, expected: ['PT', null], expectedBefore: 'antes PL, até abr/2025'},
+  {name: 'coverage in review after a confirmed month keeps the confirmed party with a note', months: [m(3, 'single', 'PL'), m(4, 'review')], events: switched, expected: ['PL', 'meses seguintes em revisão']},
+  {name: 'two single parties keep the latest and note the earlier one', months: [m(1, 'single', 'UNIÃO'), m(3, 'single', 'UNIÃO'), m(4, 'single', 'PP')], events: switched, expected: ['PP', null], expectedBefore: 'antes UNIÃO, até mar/2025'},
+  {name: 'a switch month followed by a single month keeps the latest and notes the earlier party up to the switch month', months: [m(3, 'single', 'PL'), changed, m(5, 'single', 'PT')], events: switched, expected: ['PT', null], expectedBefore: 'antes PL, até abr/2025'},
 );
 
-for (const {name, months, events: [current, note], expected} of cases) {
+for (const {name, months, events: [current, note], expected, expectedBefore} of cases) {
   test(name, () => {
-    const {party, partyNote} = partyFieldsOf(months, 'c', current, note);
+    const {party, partyBefore, partyNote} = partyFieldsOf(months, 'c', current, note, 2025);
     assert.deepEqual([party, partyNote], expected);
+    assert.equal(partyBefore, expectedBefore ?? null);
   });
 }
 
-test('the browser loader copies all four summary party fields', async () => {
+test('the browser loader copies all five summary party fields', async () => {
   const source = await readFile(new URL('../real/data.js', import.meta.url), 'utf8');
-  for (const field of ['party', 'partyNote', 'partyInReview', 'lastConfirmedParty']) {
+  for (const field of ['party', 'partyBefore', 'partyNote', 'partyInReview', 'lastConfirmedParty']) {
     assert.match(source, new RegExp(`\\b${field}\\s*:\\s*own\\.${field}\\s*[,}]`));
   }
   assert.doesNotMatch(source, /Partido indisponível|Partido em revisão/);
 });
 
-test('prerendered deputies copy all four summary party fields for every case', () => {
+test('prerendered deputies copy all five summary party fields for every case', () => {
   for (const {name, months, events: [current, note]} of cases) {
-    const fields = partyFieldsOf(months, 'c', current, note);
+    const fields = partyFieldsOf(months, 'c', current, note, 2025);
     const scope = {year: 2025, months: months.map(m => m.month), ids: [1], legislature: 57};
     const summary: SiteSummary = {
       schema: 'clareia.site-summary.v3', publicationId: 'p', coverageId: 'c', scope,
@@ -89,12 +93,12 @@ test('prerendered deputies copy all four summary party fields for every case', (
         ...fields,
       }],
     };
-    const [{party, partyNote, partyInReview, lastConfirmedParty}] = deputiesOf({
+    const [{party, partyBefore, partyNote, partyInReview, lastConfirmedParty}] = deputiesOf({
       ids: scope.ids,
       people: [{id: 1, name: 'A', photo: null, sourceUrl: '', profileFetchedAt: '', party: current, partyNote: note}],
       summary,
       suppliers: {schema: 'clareia.supplier-summary.v1', publicationId: 'p', categories: [], suppliers: [], people: {}},
     });
-    assert.deepEqual({party, partyNote, partyInReview, lastConfirmedParty}, fields, name);
+    assert.deepEqual({party, partyBefore, partyNote, partyInReview, lastConfirmedParty}, fields, name);
   }
 });
