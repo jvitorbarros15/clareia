@@ -879,7 +879,7 @@
     else if (asked) message = ['Período fora desta versão', `Esta versão contém ${span()}. Outros períodos ainda não foram publicados.`];
     else if (/projet|propost|votou|votaram|votac|reforma|corrup|roub|honest|melhor|pior|patrimon|emenda|salario|president|senador|partido/.test(q)) message = ['A busca responde só sobre a cota parlamentar', window.ClareiaData.billsApproved || window.ClareiaData.votesApproved ? 'A busca responde só sobre despesas da cota parlamentar. Projetos e votações aprovados ficam nas seções de atividade, e emendas individuais ficam no perfil do deputado e na aba Emendas; o que não está lá ainda não foi conferido.' : 'A busca responde só sobre despesas da cota parlamentar. Emendas individuais ficam no perfil do deputado e na aba Emendas; projetos, votações, eleições e patrimônio ainda não foram coletados e conferidos.'];
     if (!message) {
-      const hits = p => p.name.split(' ').filter(word => word.length > 2 && new RegExp(`\\b${norm(word)}\\b`).test(q));
+      const hits = p => p.name.split(' ').filter((word, i) => (word.length > 2 || i === 0) && new RegExp(`\\b${norm(word)}\\b`).test(q));
       let matches = all().filter(p => hits(p).length);
       // "Gabriel Mota" also hits every other Gabriel: keep whoever matched more words or a word only they have.
       if (matches.length > 2) { const owners = w => matches.filter(p => hits(p).includes(w)).length, narrowed = matches.filter(p => hits(p).length > 1 || hits(p).some(w => owners(w) === 1)); if (narrowed.length === 2) matches = narrowed; }

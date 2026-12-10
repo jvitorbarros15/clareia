@@ -2128,7 +2128,9 @@ check('changing the deputy swaps the activity list without blanking the section'
 
 check('someone without confirmed exercise shows no zero and leaves the spending ranking', async () => {
   const data = await published();
-  const target = data.summary.people.find(q => data.withoutData.includes(q.id) && q.months.every(m => ['unknown', 'outside', 'conflict'].includes(m.exercise)) && q.records === 0).id;
+  const found = data.summary.people.find(q => data.withoutData.includes(q.id) && q.months.every(m => ['unknown', 'outside', 'conflict'].includes(m.exercise)) && q.records === 0);
+  needCase(found, 'no deputy without any confirmed exercise month');
+  const target = found.id;
   const page = await at(1440);
   const card = await revealCard(page, target);
   assert.match(await text(card), new RegExp(`Sem exercício confirmado em ${data.year}`)); assert.doesNotMatch(await text(card), /R\$ 0,00/);
@@ -2175,7 +2177,9 @@ check('every aggregate equals the published records, and categories keep their o
     const D = window.ClareiaData, out = [], byCategory = new Map();
     for (const p of D.dataset()) {
       const res = await fetch(D.recordsUrl(p.officialId)), raw = res.status === 404 ? [] : await res.json(), want = new Map();
-      for (const r of raw) { const k = [r.month - 1, r.category, r.supplierLabel ?? r.supplier].join('|'), w = want.get(k) || [0, 0]; w[0] += r.cents; w[1]++; want.set(k, w); byCategory.set(r.category, (byCategory.get(r.category) || 0) + Math.abs(r.cents)); }
+      for (const r of raw) { const k = [r.month - 1, r.category, r.supplierLabel ?? r.supplier].join('|'), w = want.get(k) || [0, 0]; w[0] += r.cents; w[1]++; want.set(k, w); }
+      // The site ranks categories by the size of each month/category/supplier cell, so refunds inside a cell net out first.
+      for (const [k, w] of want) { const c = k.split('|')[1]; byCategory.set(c, (byCategory.get(c) || 0) + Math.abs(w[0])); }
       const got = new Map(p.cells.map(c => [[c.month, c.category, c.supplier].join('|'), [c.amount, c.count]]));
       if (got.size !== want.size) out.push(`${p.name}: ${got.size} cells for ${want.size} groups`);
       for (const [k, w] of want) { const g = got.get(k); if (!g || g[0] !== w[0] || g[1] !== w[1]) out.push(`${p.name} ${k}: ${g} vs ${w}`); }
@@ -2441,14 +2445,15 @@ check('every ranking tab renders rows or an explicit empty message with its reas
 // Independent of the page: the share of the ceiling recomputed from the summary's months and ceiling table with plain BigInt arithmetic.
 async function expectedShares(page) {
   const raw = await page.evaluate(async () => { const m = await (await fetch('/manifest.json')).json(), s = await (await fetch(`/${m.base}/summary.json`)).json(), i = await (await fetch(`/${m.base}/index.json`)).json(); return { s, names: Object.fromEntries(i.people.map(p => [p.id, p.name])) }; });
-  const rows = [];
+  const rows = [], noCeiling = new Set(raw.s.ceiling.noCeilingMonths ?? []);
   for (const p of raw.s.people) {
+    const withCeiling = p.months.filter(m => !noCeiling.has(m.month));
     const held = p.months.some(m => m.held), exercised = p.months.filter(m => m.exercise !== 'outside' || m.records > 0 || m.exerciseReview).length, none = p.records === 0 && p.months.every(m => !m.exercise || ['unknown', 'outside', 'conflict'].includes(m.exercise));
-    if (none || held || p.months.some(reviewOutside) || exercised < Math.min(6, p.months.length)) continue;
-    const counted = p.months.filter(m => (m.exercise !== 'outside' || m.records > 0) && !m.held && m.exercise !== 'partial');
+    if (none || held || withCeiling.some(reviewOutside) || exercised < Math.min(6, p.months.length)) continue;
+    const counted = withCeiling.filter(m => (m.exercise !== 'outside' || m.records > 0) && !m.held && m.exercise !== 'partial');
     if (!counted.length || counted.some(m => m.exercise !== 'full' || m.ufStatus !== 'single' || !raw.s.ceiling.byUf[m.uf])) continue;
     const num = counted.reduce((n, m) => n + BigInt(m.cents), 0n), den = counted.reduce((n, m) => n + BigInt(raw.s.ceiling.byUf[m.uf][m.month - 1]), 0n);
-    rows.push({ id: p.id, name: raw.names[p.id], num, den, tenths: (num * 2000n + den) / (2n * den), counted, excluded: p.months.filter(m => (m.exercise !== 'outside' || m.records > 0) && (m.held || m.exercise === 'partial')) });
+    rows.push({ id: p.id, name: raw.names[p.id], num, den, tenths: (num * 2000n + den) / (2n * den), counted, excluded: p.months.filter(m => noCeiling.has(m.month) || ((m.exercise !== 'outside' || m.records > 0) && (m.held || m.exercise === 'partial'))).map(m => ({ ...m, noCeiling: noCeiling.has(m.month) })) });
   }
   return { rows, ceiling: raw.s.ceiling };
 }
@@ -2475,7 +2480,7 @@ check('the comparisons block counts the deputies with a confirmed % of the ceili
   const page = await at(1440);
   const s = await page.evaluate(async () => { const m = await (await fetch('/manifest.json')).json(); return (await fetch(`/${m.base}/summary.json`)).json(); });
   if (!s.ceiling) { await page.close(); return; }
-  const ok = s.people.filter(p => { if (p.months.some(reviewOutside)) return false; const c = p.months.filter(m => !m.held && (m.exercise !== 'outside' || m.records > 0) && m.exercise !== 'partial'); return c.length && c.every(m => m.exercise === 'full' && m.ufStatus === 'single' && s.ceiling.byUf[m.uf]?.[m.month - 1]); }).length;
+  const noCeiling = new Set(s.ceiling.noCeilingMonths ?? []), ok = s.people.filter(p => { const months = p.months.filter(m => !noCeiling.has(m.month)); if (months.some(reviewOutside)) return false; const c = months.filter(m => !m.held && (m.exercise !== 'outside' || m.records > 0) && m.exercise !== 'partial'); return c.length && c.every(m => m.exercise === 'full' && m.ufStatus === 'single' && s.ceiling.byUf[m.uf]?.[m.month - 1]); }).length;
   const step = page.locator('.universe-step').filter({ hasText: 'com % do teto da cota confirmada' });
   assert.equal(await step.count(), 1);
   assert.equal(await text(step.locator('strong')), String(ok));
@@ -2495,7 +2500,7 @@ check('each top-3 card has a pill with the % of the ceiling, or "% não confirma
     assert.equal(cards.length, Math.min(3, total));
     cards.forEach(([id, pill, tag], i) => {
       const r = byId.get(id);
-      assert.equal(pill, r ? `${pct1(r.tenths)} do teto` : '% não confirmado', `${tab} card ${i + 1} pill`);
+      assert.equal(pill, r ? `${pct1(r.tenths)} do teto${exp.ceiling.note ? '*' : ''}` : '% não confirmado', `${tab} card ${i + 1} pill`);
       assert.equal(tag, r ? 'BUTTON' : 'SPAN', `${tab} card ${i + 1} pill is clickable only when confirmed`);
     });
   }
@@ -2557,7 +2562,7 @@ check('% evidence dialog shows the counted months, both sums, the division and t
   assert.ok(body.includes(`${reais(target.num)} ÷ ${reais(target.den)} × 100`), 'the division is written out');
   assert.ok(body.includes(pct1(target.tenths)), 'the result is the pill %');
   assert.match(body, new RegExp(`${target.excluded.length} (meses|mês) excluídos?|Nenhum mês excluído`));
-  for (const m of target.excluded) assert.ok(body.includes(m.exercise === 'partial' ? 'mês parcial' : 'mês em revisão'), 'the reason of each excluded month');
+  for (const m of target.excluded) assert.ok(body.includes(m.noCeiling ? 'sem teto confirmado' : m.exercise === 'partial' ? 'mês parcial' : 'mês em revisão'), 'the reason of each excluded month');
   assert.ok(body.includes('Ato da Mesa nº 270/2023'), 'cites the act');
   assert.equal(await page.locator('#detail [data-action=methodology]').count(), 1);
   await page.locator('#detail [data-action=methodology]').click();
