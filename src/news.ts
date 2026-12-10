@@ -85,7 +85,7 @@ function feedNodes(xml:string):Node[]{
   if(!rss&&!atom&&!rdf)throw new Error('Feed não é RSS nem Atom');
   return ((rss?.channel as Node|undefined)?.item??atom?.entry??rdf?.item??[]) as Node[];
 }
-const MEDIA_PREFIX=/^(?:áudio|audio|vídeo|video|podcast|fotos|galeria)\s*[:|–—-]\s*/i;
+const MEDIA_PREFIX=/^(?:áudio|audio|vídeo|video|podcast|fotos|galeria|assista|ouça|ouca)\s*[:|–—-]\s*/i;
 // Some feeds carry articles of other outlets (the UOL feed links to Folha), so the article's host names the outlet; the longest matching domain wins.
 export function outletOf(url:string,sources:NewsSource[]):NewsSource|null{
   let host:string;try{host=new URL(url).hostname;}catch{return null;}
