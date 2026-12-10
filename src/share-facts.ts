@@ -1,6 +1,6 @@
 import {canonical,hash} from './model.ts';
-import {exclusionNote,money,partyText,senatorParty,senatorUf,spanOf} from './prerender.ts';
-import type {Deputy,Period,Senator} from './prerender.ts';
+import {exclusionNote,money,partyText,senatorParty,senatorUf,spanOf,stateOverview,voteDetails} from './prerender.ts';
+import type {Deputy,PartyVote,Period,Senator} from './prerender.ts';
 import type {CeilingUse,Standing} from './ceiling-use.ts';
 
 export const TEMPLATE_VERSION=4,JPEG_QUALITY=85;
@@ -12,7 +12,7 @@ export const SOURCE='Dados oficiais da Câmara dos Deputados';
 export const SENATOR_SOURCE='Dados oficiais do Senado Federal (CEAPS)';
 
 export type ShareStatus='full'|'partial'|'review'|'few-months'|'no-exercise';
-export type ShareFact={deputyId:number;name:string;context:string;status:ShareStatus;label:string;value:string;ceiling:string;notes:string[];alt:string;source?:string};
+export type ShareFact<Id extends string|number=number>={deputyId:Id;name:string;context:string;status:ShareStatus;label:string;value:string;ceiling:string;notes:string[];alt:string;source?:string;badge?:string;clampName?:boolean};
 
 const OF_UF:Record<string,string>={BA:'da',PB:'da',AL:'de',GO:'de',MT:'de',MS:'de',MG:'de',PE:'de',RO:'de',RR:'de',SC:'de',SP:'de',SE:'de'};
 const pct=(tenths:number)=>(tenths/10).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
@@ -50,6 +50,17 @@ export function senatorShareFactOf(s:Senator):ShareFact{
   return {deputyId:s.senatorId,name,context,status:'full',label,value,ceiling:'',notes:emptyNote?[emptyNote]:[],alt:`Imagem de compartilhamento de ${name}. ${label}: ${value}. ${DISCLAIMER}.`,source:SENATOR_SOURCE};
 }
 
+export function stateShareFactOf(uf:string,deputies:Deputy[],period:Period):ShareFact<string>{
+  const {people,name,span,total}=stateOverview(uf,deputies,period);
+  const alt=`Em ${name}, o total da cota parlamentar em ${span} ${people.length?`foi ${total}`:`está ${total}`}.`;
+  return {deputyId:uf,name,context:`${people.length} ${people.length===1?'deputado federal':'deputados federais'} · ${span}`,status:'full',label:'Cota parlamentar gasta',value:total,ceiling:'',notes:[DISCLAIMER],source:SOURCE,badge:uf,alt};
+}
+
+export function voteShareFactOf(v:PartyVote):ShareFact<string>{
+  const {name,date,result}=voteDetails(v);
+  return {deputyId:v.id,name,context:`${date} · Câmara dos Deputados`,status:'full',label:'Resultado',value:result,ceiling:'',notes:[],source:SOURCE,badge:`Sim ${v.declared.yes}\nNão ${v.declared.no}`,clampName:true,alt:`${name} — votação de ${date}, com resultado: ${result}.`};
+}
+
 const PARTICLES=new Set(['de','da','do','das','dos','e']);
 export function monogram(name:string):string{
   const words=name.normalize('NFC').split(/\s+/).filter(w=>/\p{L}/u.test(w));
@@ -73,7 +84,7 @@ export function valueSize(value:string):'big'|'mid'|'small'{
   return n<=15?'big':n<=21?'mid':'small';
 }
 
-export function shareHash(fact:ShareFact,portrait:Uint8Array|null,assetsSha:string):string{
+export function shareHash(fact:ShareFact<string|number>,portrait:Uint8Array|null,assetsSha:string):string{
   return hash(canonical({version:TEMPLATE_VERSION,quality:JPEG_QUALITY,fact,portrait:portrait?hash(portrait):null,assets:assetsSha}));
 }
-export const shareName=(id:number,contentHash:string,format:ShareFormat)=>`${id}-${contentHash.slice(0,12)}${FORMATS[format].suffix}.jpg`;
+export const shareName=(id:string|number,contentHash:string,format:ShareFormat)=>`${id}-${contentHash.slice(0,12)}${FORMATS[format].suffix}.jpg`;

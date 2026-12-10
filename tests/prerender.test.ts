@@ -117,6 +117,14 @@ test('state pages are factual and cover all 27 UFs',()=>{
   assert.ok(html.includes('<title>São Paulo — Clareia</title>'));
   assert.equal(meta(html,'og:url'),`${SITE}/estado/SP`);
   assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
+  assert.equal(meta(html,'twitter:card'),'summary');
+  const share={url:`${SITE}/estado/share/SP-abcdef123456.jpg`,alt:'Cota parlamentar de São Paulo'};
+  const withShare=renderState(shell,'SP',list,period,SITE,share);
+  assert.equal(meta(withShare,'og:image'),share.url);
+  assert.equal(meta(withShare,'og:image:alt'),share.alt);
+  assert.equal(meta(withShare,'og:image:width'),'1200');
+  assert.equal(meta(withShare,'og:image:height'),'630');
+  assert.equal(meta(withShare,'twitter:card'),'summary_large_image');
 });
 test('the embed sums confirmed ceiling use in the state and shows the full state total',()=>{
   const counted={month:1,uf:'SP',expenseCents:10000,ceilingCents:40000,records:1};
@@ -415,7 +423,7 @@ test('press facts are grouped by UF, sorted by name, escaped and shown with thei
 });
 
 for(const shareImages of [true,false])test(`the build serves /imprensa with share images ${shareImages?'on':'off'}`,async()=>{
-  const rendered=new Set<number>();
+  const rendered=new Set<string|number>();
   const renderer:Renderer={async render({fact,format}){
     rendered.add(fact.deputyId);
     const {width,height}=FORMATS[format],bytes=Buffer.from([0xff,0xd8,0xff,0xc0,0,11,8,0,0,0,0,1,1,0x11,0,0xff,0xd9]);
@@ -439,7 +447,10 @@ for(const shareImages of [true,false])test(`the build serves /imprensa with shar
       assert.ok(html.includes('ano padrão do site (2025)'));
       assert.doesNotMatch(html,/<script|<link rel="preload"[^>]*as="(?:script|font)"/);
       assert.equal(html.includes('Os fatos para a imprensa estão indisponíveis nesta versão do site.'),!shareImages);
-      assert.deepEqual(rendered,new Set(shareImages?[1,2]:[]));
+      assert.deepEqual(rendered,new Set(shareImages?[1,2,...Object.keys(UFS)]:[]));
+      const state=await fs.readFile(path.join(dist,'estado','SP.html'),'utf8');
+      if(shareImages)assert.match(meta(state,'og:image')!,/\/estado\/share\/SP-[a-f0-9]{12}\.jpg$/);
+      else assert.equal(meta(state,'og:image'),`${SITE}/icon-512.png`);
       assert.equal(html.includes('Ana &lt;&amp;&quot;&gt; Souza'),shareImages);
       assert.equal(html.includes('Zé Ávila'),shareImages);
       assert.equal(html.includes(DISCLAIMER),shareImages);
@@ -643,6 +654,15 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
   assert.ok(indexHtml.includes('<a href="/">Clareia: início</a>'));
 
   const detailHtml=renderVote(shell,votes[0],SITE,votes);
+  assert.equal(meta(detailHtml,'og:image'),`${SITE}/icon-512.png`);
+  assert.equal(meta(detailHtml,'twitter:card'),'summary');
+  const share={url:`${SITE}/votacao/share/2481234-5-abcdef123456.jpg`,alt:'Resultado da votação'};
+  const withShare=renderVote(shell,votes[0],SITE,votes,share);
+  assert.equal(meta(withShare,'og:image'),share.url);
+  assert.equal(meta(withShare,'og:image:alt'),share.alt);
+  assert.equal(meta(withShare,'og:image:width'),'1200');
+  assert.equal(meta(withShare,'og:image:height'),'630');
+  assert.equal(meta(withShare,'twitter:card'),'summary_large_image');
   assert.ok(detailHtml.includes('<title>PL 10/2025 &lt;script&gt;&quot;&amp;teste — Clareia</title>'));
   assert.ok(detailHtml.includes(`<link rel="canonical" href="${SITE}/votacao/2481234-5">`));
   assert.equal(meta(detailHtml,'og:url'),`${SITE}/votacao/2481234-5`);

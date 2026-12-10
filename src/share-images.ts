@@ -1,10 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {hash} from './model.ts';
-import {esc,jpegSize} from './prerender.ts';
-import type {Deputy,Period,Senator} from './prerender.ts';
+import {esc,jpegSize,safeVoteId,UFS} from './prerender.ts';
+import type {Deputy,PartyVote,Period,Senator} from './prerender.ts';
 import {ufStandings} from './ceiling-use.ts';
-import {DISCLAIMER,FORMATS,JPEG_QUALITY,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,valueSize} from './share-facts.ts';
+import {DISCLAIMER,FORMATS,JPEG_QUALITY,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,stateShareFactOf,valueSize,voteShareFactOf} from './share-facts.ts';
 import type {ShareFact,ShareFormat} from './share-facts.ts';
 
 export type ShareAssets={css:string;logo:string;sha:string};
@@ -40,11 +40,13 @@ body{font-family:"Public Sans",sans-serif;color:#0b0e18;-webkit-font-smoothing:a
 .photo{border-radius:16px;overflow:hidden;background:#e8edff}
 .photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
 .mono{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font:600 96px "Newsreader",serif}
+.mono.tally{font-size:56px;line-height:1.25;white-space:pre-line;text-align:center}
 .wide .photo{grid-column:2;grid-row:1/3;height:386px;align-self:start}
 .square .photo{grid-column:1;grid-row:1;height:500px}
 .who{min-width:0}
 .square .who{align-self:center}
 .name{font-family:"Newsreader",serif;font-weight:600;line-height:1.06;letter-spacing:-.015em;overflow-wrap:anywhere}
+.name.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .wide .name.xl{font-size:68px}.wide .name.l{font-size:58px}.wide .name.m{font-size:48px}.wide .name.s{font-size:40px}.wide .name.xs{font-size:33px}
 .square .name.xl{font-size:62px}.square .name.l{font-size:54px}.square .name.m{font-size:46px}.square .name.s{font-size:39px}.square .name.xs{font-size:33px}
 .context{margin-top:12px;font-size:24px;line-height:1.3;color:#656977}
@@ -69,25 +71,26 @@ body{font-family:"Public Sans",sans-serif;color:#0b0e18;-webkit-font-smoothing:a
 
 export const CSP="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'";
 
-export function shareBody(fact:ShareFact,format:ShareFormat,assets:Pick<ShareAssets,'logo'>,portrait:Portrait):string{
-  const mono=monogramColors(fact.deputyId);
+export function shareBody(fact:ShareFact<string|number>,format:ShareFormat,assets:Pick<ShareAssets,'logo'>,portrait:Portrait):string{
+  const mono=monogramColors(typeof fact.deputyId==='number'?fact.deputyId:0);
+  const badge=fact.badge??monogram(fact.name);
   const picture=portrait
     ?`<img src="data:image/jpeg;base64,${Buffer.from(portrait).toString('base64')}" alt="">`
-    :`<div class="mono" style="background:${mono.background};color:${mono.ink}">${esc(monogram(fact.name))}</div>`;
+    :`<div class="mono${fact.badge&&fact.badge.length>2?' tally':''}" style="background:${mono.background};color:${mono.ink}">${esc(badge)}</div>`;
   return `<div class="card ${format}" lang="pt-BR">`
     +`<div class="head"><img class="logo" src="${assets.logo}" alt=""><span class="brand">Clareia</span></div>`
-    +`<div class="body"><div class="who"><h1 class="name ${nameSize(fact.name,format)}">${esc(fact.name)}</h1><p class="context">${esc(fact.context)}</p></div>`
+    +`<div class="body"><div class="who"><h1 class="name ${nameSize(fact.name,format)}${fact.clampName?' clamp':''}">${esc(fact.name)}</h1><p class="context">${esc(fact.context)}</p></div>`
     +`<div class="photo">${picture}</div>`
     +`<div class="fact">${fact.label?`<p class="label">${esc(fact.label)}</p>`:''}<p class="value ${valueSize(fact.value)}">${esc(fact.value)}</p>${fact.ceiling?`<p class="ceil${fact.ceiling.length>100?' long':''}">${esc(fact.ceiling)}</p>`:''}${fact.notes.map(n=>`<p class="notes">${esc(n)}</p>`).join('')}</div></div>`
-    +`<div class="foot"><span>${esc(fact.source??SOURCE)}</span><b>${esc(DISCLAIMER)}</b></div></div>`;
+    +`<div class="foot"><span>${esc(fact.source??SOURCE)}</span>${fact.badge?'':`<b>${esc(DISCLAIMER)}</b>`}</div></div>`;
 }
 
-export function shareDocument(fact:ShareFact,format:ShareFormat,assets:ShareAssets,portrait:Portrait):string{
+export function shareDocument(fact:ShareFact<string|number>,format:ShareFormat,assets:ShareAssets,portrait:Portrait):string{
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${assets.css}${STYLE}</style></head><body>${shareBody(fact,format,assets,portrait)}</body></html>`;
 }
 const shell=(assets:ShareAssets)=>`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${assets.css}${STYLE}</style></head><body></body></html>`;
 
-type Job={fact:ShareFact;format:ShareFormat;portrait:Portrait};
+type Job={fact:ShareFact<string|number>;format:ShareFormat;portrait:Portrait};
 type Page={setViewportSize(s:{width:number;height:number}):Promise<void>;setContent(html:string):Promise<void>;evaluate:(fn:any,arg?:any)=>Promise<any>;screenshot(o:object):Promise<Buffer>};
 
 // The check runs in the page: the card must contain everything it was asked to show, and the portrait must have loaded.
@@ -134,14 +137,15 @@ export async function openRenderer(assets:ShareAssets,concurrency=4):Promise<Ren
   };
 }
 
-export type ShareResult={names:Map<number,{name:string;alt:string}>;facts:Map<number,ShareFact>;rendered:number;reused:number;ms:number};
+export type ShareResult<Id extends string|number=number>={names:Map<Id,{name:string;alt:string}>;facts:Map<Id,ShareFact<Id>>;rendered:number;reused:number;ms:number};
 const exists=(file:string)=>fs.access(file).then(()=>true,()=>false);
 
-async function renderShareSet(o:{dir:string;items:{id:number;fact:ShareFact}[];portraitsDir:string;pageDir:string;cacheDir:string;renderer?:Renderer}):Promise<ShareResult>{
+type ShareOutput={pageDir:string;cacheDir:string;renderer?:Renderer};
+async function renderShareSet<Id extends string|number>(o:ShareOutput&{dir:string;items:{id:Id;fact:ShareFact<Id>}[];portraitsDir?:string}):Promise<ShareResult<Id>>{
   const started=Date.now(),assets=await loadShareAssets(o.pageDir);
   await fs.mkdir(o.dir,{recursive:true});await fs.mkdir(o.cacheDir,{recursive:true});
   const plan=await Promise.all(o.items.map(async ({id,fact})=>{
-    const portrait=await fs.readFile(path.join(o.portraitsDir,`${id}.jpg`)).catch(()=>null),h=shareHash(fact,portrait,assets.sha);
+    const portrait=o.portraitsDir?await fs.readFile(path.join(o.portraitsDir,`${id}.jpg`)).catch(()=>null):null,h=shareHash(fact,portrait,assets.sha);
     return {id,fact,portrait,hash:h};
   }));
   const keep=new Set<string>(),todo:{item:typeof plan[number];format:ShareFormat}[]=[];
@@ -164,7 +168,7 @@ async function renderShareSet(o:{dir:string;items:{id:number;fact:ShareFact}[];p
       await Promise.all(Array.from({length:4},worker));
     }finally{if(!o.renderer)await renderer.close();}
   }
-  const names=new Map<number,{name:string;alt:string}>();
+  const names=new Map<Id,{name:string;alt:string}>();
   for(const item of plan){
     for(const format of Object.keys(FORMATS) as ShareFormat[])await fs.copyFile(path.join(o.cacheDir,`${item.hash}${FORMATS[format].suffix}.jpg`),path.join(o.dir,shareName(item.id,item.hash,format)));
     names.set(item.id,{name:`${item.id}-${item.hash.slice(0,12)}`,alt:item.fact.alt});
@@ -172,7 +176,7 @@ async function renderShareSet(o:{dir:string;items:{id:number;fact:ShareFact}[];p
   for(const f of await fs.readdir(o.cacheDir))if(f.endsWith('.jpg')&&!keep.has(f))await fs.rm(path.join(o.cacheDir,f));
   const served=new Set([...names.values()].flatMap(n=>[`${n.name}.jpg`,`${n.name}-square.jpg`,'index.json']));
   for(const f of await fs.readdir(o.dir))if(!served.has(f))await fs.rm(path.join(o.dir,f));
-  await fs.writeFile(path.join(o.dir,'index.json'),JSON.stringify(Object.fromEntries([...names].sort((a,b)=>a[0]-b[0]).map(([id,n])=>[id,n.name]))));
+  await fs.writeFile(path.join(o.dir,'index.json'),JSON.stringify(Object.fromEntries([...names].sort(([a],[b])=>typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),'en')).map(([id,n])=>[id,n.name]))));
   return {names,facts:new Map(plan.map(({id,fact})=>[id,fact])),rendered:todo.length,reused:plan.length*2-todo.length,ms:Date.now()-started};
 }
 
@@ -184,4 +188,14 @@ export async function generateShareImages(o:{outDir:string;publicationId:string;
 export async function generateSenatorShareImages(o:{outDir:string;senators:Senator[];portraitsDir:string;pageDir:string;cacheDir:string;renderer?:Renderer}):Promise<ShareResult>{
   const items=o.senators.filter((s):s is Senator&{name:string}=>Boolean(s.name&&s.name.replace(/\s+/g,' ').trim())).map(s=>({id:s.senatorId,fact:senatorShareFactOf(s)}));
   return renderShareSet({dir:path.join(o.outDir,'senadores','share'),items,portraitsDir:o.portraitsDir,pageDir:o.pageDir,cacheDir:o.cacheDir,renderer:o.renderer});
+}
+
+export async function generateStateShareImages(o:ShareOutput&{outDir:string;deputies:Deputy[];period:Period}):Promise<ShareResult<string>>{
+  const items=Object.keys(UFS).map(id=>({id,fact:stateShareFactOf(id,o.deputies,o.period)}));
+  return renderShareSet({...o,dir:path.join(o.outDir,'estado','share'),items});
+}
+
+export async function generateVoteShareImages(o:ShareOutput&{outDir:string;votes:PartyVote[]}):Promise<ShareResult<string>>{
+  const items=o.votes.map(v=>({id:safeVoteId(v.id),fact:voteShareFactOf(v)}));
+  return renderShareSet({...o,dir:path.join(o.outDir,'votacao','share'),items});
 }
