@@ -704,17 +704,23 @@
   function hydrateKeyVote() {
     C.loadVotesIndex().then(({votes}) => renderKeyVoteHome(ClareiaKeyVotes.pick(votes, C.isSafeVoteId)), () => renderKeyVoteHome([]));
   }
+  function syncDockFade() {
+    const dock=$('.section-dock');
+    if(!dock||dock.hidden)return;
+    dock.classList.toggle('is-end',dock.scrollLeft+dock.clientWidth>=dock.scrollWidth-2);
+  }
   function mount() {
     const main=$('#main');
     main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="#presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
+    $('.section-dock')?.addEventListener('scroll',syncDockFade,{passive:true});
     C.scopeChip();
     main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
     if(state.favorites.size||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
     hydrateKeyVote();
     fillFooter();
-    document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta na busca':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
+    document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
     document.body.dataset.motion=state.motion?'on':'off';
-    watchMotion(); watchSections(); fitChartHits();
+    watchMotion(); watchSections(); fitChartHits(); syncDockFade(); document.fonts?.ready?.then(syncDockFade);
   }
   let observer;
   function watchMotion() {
@@ -785,6 +791,7 @@
       [{ transform: 'scale(.85)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
       { duration: 260, easing: 'ease-out' }
     );
+    syncDockFade();
   }
   function updateSaved() { renderPart('acompanhar',following);updateFollowCount();document.querySelectorAll('[data-p-follow]').forEach(b=>{const on=state.favorites.has(b.dataset.pFollow);b.setAttribute('aria-pressed',on);b.classList.toggle('is-following',on);if(b.classList.contains('follow-button')){const full=b.textContent.trim().length>2;b.innerHTML=`<svg class="heart" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>${full?on?'Acompanhando':'Acompanhar':''}`;b.setAttribute('aria-label',`${on?'Deixar de acompanhar':'Acompanhar'} ${C.person(b.dataset.pFollow).name}`);}});watchMotion(); }
   function focusMatch(selector) { $(selector)?.focus({preventScroll:true}); }
@@ -1023,6 +1030,7 @@
   document.addEventListener('keydown',e=>{if(e.target.matches('.donut-legend [data-p-highlight]')&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const rows=[...document.querySelectorAll('.donut-legend [data-p-highlight]:not(:disabled)')],next=rows[rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)];next?.click();return;}if(e.target.matches('[data-p-uf]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!$('#detail').open&&C.state.house!=='senado'){e.preventDefault();$('#query').focus();$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});}});
   let ticking=false;
   addEventListener('scroll',()=>{if(!ticking){requestAnimationFrame(()=>{const max=document.documentElement.scrollHeight-innerHeight;const bar=$('.page-progress i');if(bar)bar.style.width=`${max?scrollY/max*100:0}%`;spySections();document.body.classList.toggle('past-hero',scrollY>innerHeight*.9);ticking=false;});ticking=true;}},{passive:true});
+  addEventListener('resize',syncDockFade,{passive:true});
   document.addEventListener('pointermove',e=>{if(C.model!=='explorador'||!state.motion||e.pointerType==='touch')return;const card=e.target.closest('.dossier-card,.project-card');if(!card)return;const r=card.getBoundingClientRect();card.style.setProperty('--tilt-x',`${-(e.clientY-r.top-r.height/2)/r.height*3}deg`);card.style.setProperty('--tilt-y',`${(e.clientX-r.left-r.width/2)/r.width*3}deg`);});
   document.addEventListener('pointerout',e=>{const card=e.target.closest('.dossier-card,.project-card');if(card&&!card.contains(e.relatedTarget)){card.style.setProperty('--tilt-x','0deg');card.style.setProperty('--tilt-y','0deg');}});
   reduced.addEventListener('change',e=>{if(e.matches){state.motion=false;document.body.dataset.motion='off';watchMotion();}});
@@ -1065,6 +1073,7 @@
     const senado=C.state.house==='senado';
     const portal=$('.full-portal');if(portal)portal.hidden=senado;
     const dock=$('.section-dock');if(dock)dock.hidden=senado;
+    syncDockFade();
     const pending=$('.supplier-pending');if(pending)pending.hidden=senado;
     const launcher=$('.assistant-launcher');if(launcher)launcher.hidden=senado;
     for(const id of ['atlas','projetos','votacoes','presenca']){const el=$('#'+id);if(el)el.hidden=senado;}
