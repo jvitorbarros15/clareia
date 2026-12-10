@@ -74,7 +74,7 @@ test('mandate timeline groups the cached history and recomputes summaries when f
   const october = html.match(/<details class="timeline-month" open><summary>Outubro[^]*?<\/details>/)?.[0] ?? '';
   assert.equal((october.match(/class="timeline-item" data-type="[a-z]+">/g) ?? []).length, 5);
   assert.equal((october.match(/ hidden data-extra/g) ?? []).length, 1);
-  assert.match(october, /data-more="1" aria-expanded="false">Mostrar mais \(1\)<\/button>/);
+  assert.match(october, /aria-expanded="false">Mostrar mais 1<\/button>/);
   assert.doesNotMatch(html, /timeline-more/);
   assert.ok(html.indexOf('>Setembro') < html.indexOf('>Outubro'));
   assert.equal((html.match(/data-type="votos"/g) ?? []).length, 7);

@@ -552,7 +552,7 @@
         const label = month ? FULL_MONTHS[month - 1] : 'No ano';
         group.sort((a, b) => (b.type === 'gastos') - (a.type === 'gastos') || a.sort.localeCompare(b.sort));
         const extra = Math.max(0, group.length - 5);
-        const body = group.map((item, i) => `<div class="timeline-item" data-type="${item.type}"${i >= 5 ? ' hidden data-extra' : ''}><b>${esc(item.title)}${isNew(item) ? ' <span class="follow-new">novo</span>' : ''}</b>${item.lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>`).join('') + (extra ? `<button type="button" class="outline-button timeline-expand" data-p="timeline-expand" data-more="${extra}" aria-expanded="false">Mostrar mais (${extra})</button>` : '');
+        const body = group.map((item, i) => `<div class="timeline-item" data-type="${item.type}"${i >= 5 ? ' hidden data-extra' : ''}><b>${esc(item.title)}${isNew(item) ? ' <span class="follow-new">novo</span>' : ''}</b>${item.lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>`).join('') + (extra ? `<button type="button" class="outline-button timeline-expand" data-p="timeline-expand" aria-expanded="false">Mostrar mais ${Math.min(5, extra)}</button>` : '');
         return `<details class="timeline-month"${yearIndex === 0 && monthIndex === openIndex ? ' open' : ''}><summary>${summary(label, group, group.some(item => item.held))}</summary>${body}</details>`;
       }).join('');
       return `<details class="timeline-year-group"${yearIndex === 0 ? ' open' : ''}><summary class="timeline-year">${summary(year, items)}</summary>${groups}</details>`;
@@ -951,7 +951,7 @@
       case 'ask-comparison':runAsk(`Compare ${C.person(state.a).name} e ${C.person(state.b).name} em ${C.state.year}${C.state.metric==='mensal'?' por mês':''}${C.state.category!=='Todas'?' com '+lab(C.state.category):''}`);break;
       case 'clear-projects':state.topic='Todos';state.stage='Todos';state.projectQuery='';renderPart('projetos',projectSection);watchMotion();break;
       case 'clear-directory':state.rosterQuery='';state.rosterUF='Todos';state.rosterParty='Todos';renderPart('pessoas',directory);$('#roster-query')?.focus();break;
-      case 'timeline-expand':{const open=b.getAttribute('aria-expanded')!=='true';b.parentElement.querySelectorAll('[data-extra]').forEach(x=>{x.hidden=!open;});b.setAttribute('aria-expanded',String(open));b.textContent=open?'Mostrar menos':`Mostrar mais (${b.dataset.more})`;break;}
+      case 'timeline-expand':{const extras=[...b.parentElement.querySelectorAll('[data-extra]')];if(b.getAttribute('aria-expanded')==='true')extras.forEach(x=>{x.hidden=true;});else extras.filter(x=>x.hidden).slice(0,5).forEach(x=>{x.hidden=false;});const left=extras.filter(x=>x.hidden).length;b.setAttribute('aria-expanded',String(!left));b.textContent=left?`Mostrar mais ${Math.min(5,left)}`:'Mostrar menos';break;}
       case 'timeline-type':{const type=b.dataset.type;if(state.timelineTypes.has(type))state.timelineTypes.delete(type);else state.timelineTypes.add(type);state.timelineLimit=TIMELINE_STEP;document.querySelectorAll('[data-p=timeline-type]').forEach(x=>x.setAttribute('aria-pressed',state.timelineTypes.has(x.dataset.type)));renderTimeline();break;}
       case 'brief':brief();break;
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
