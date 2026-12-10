@@ -240,8 +240,12 @@ function bootAppJs(opts: {
       yearCollectingNote: () => string;
       methodology: () => void;
       renderPage: (name: string) => Promise<void>;
+      parseRoute: (path: string) => { type: string; id?: string };
+      openRoute: (route: { type: string; id?: string }, options?: { initial?: boolean }) => void;
+      scrollToSection?: (id: string) => boolean;
+      landOnSection?: (id: string) => boolean;
     },
-    dialog, elements, requests, downloads, location: loc, people, categories,
+    dialog, elements, requests, downloads, location: loc, people, categories, history,
     document: doc,
     clickTab, clickHouse, clickAction,
     scrolledToAmendments: () => scrolledToAmendments,
@@ -278,7 +282,7 @@ test('hero search opens a full name despite a shared surname and takes the first
 
 test('hero search routes attendance terms through the presence link', () => {
   const app = bootAppJs({ attendance: true, senators: false });
-  const link = app.elements['.section-dock a[href="#presenca"]'] = { ...app.elements['#query'] };
+  const link = app.elements['.section-dock a[href="/presenca"]'] = { ...app.elements['#query'] };
   let clicks = 0;
   link.click = () => { clicks++; };
   for (const [i, query] of ['quem mais faltou', 'faltou', 'faltas', 'falta', 'presença', 'ausência'].entries()) {
@@ -288,6 +292,25 @@ test('hero search routes attendance terms through the presence link', () => {
     assert.equal(app.clareia.state.answer, null);
     assert.equal(app.elements['#answer-slot'].innerHTML, '');
   }
+});
+
+test('section routes keep their URLs and reopen the previous section on Back', async () => {
+  const app = bootAppJs({ senators: false, search: '?ano=2024' });
+  const visited: string[] = [];
+  app.clareia.scrollToSection = id => { visited.push(id); return true; };
+  app.clareia.landOnSection = id => { visited.push(id); return true; };
+  for (const id of ['rankings', 'presenca']) {
+    const route = app.clareia.parseRoute('/' + id);
+    assert.deepEqual({ ...route }, { type: 'section', id });
+    app.history.pushState(null, '', `/${id}?ano=2024`);
+    app.clareia.openRoute(route, { initial: id === 'rankings' });
+    assert.equal(app.location.pathname + app.location.search, `/${id}?ano=2024`);
+  }
+  app.history.back();
+  await flush();
+  assert.equal(app.location.pathname + app.location.search, '/rankings?ano=2024');
+  assert.deepEqual(visited, ['rankings', 'presenca', 'rankings']);
+  assert.equal(app.dialog.open, false);
 });
 
 test('hero search ranks expenses in the requested category and state', () => {

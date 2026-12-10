@@ -907,6 +907,17 @@ img.assistant-spark{width:24px;height:24px;border-radius:6px;flex:none}
 .list-more{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:20px}
 .list-more .list-count{flex-basis:100%;margin:0;color:var(--muted);font-size:14px}
 .list-more .outline-button{min-height:44px}
+.p-section-body{display:contents}
+.p-section-toggle,#pessoas>.p-section-intro{display:none}
+@media(max-width:560px){
+  #pessoas>.p-section-intro{display:block}
+  #pessoas .directory-heading h3{display:none}
+  .is-collapsible>.p-section-toggle{display:block;width:100%;min-height:44px}
+  .is-collapsible>.p-section-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .is-collapsible:not(.is-open)>.p-section-body,.is-collapsible:not(.is-open)>.p-section-intro .p-badge{display:none}
+  body[data-model=editorial] .p-section.is-collapsible:not(.is-open)>.p-section-intro .p-kicker{display:block}
+  .is-collapsible.is-open>.p-section-toggle{margin-bottom:20px}
+}
 .bar-section>.outline-button,.atlas-detail>.outline-button{min-height:44px;font-size:13px}
 .bar-section>.outline-button{margin-top:12px}
 .person-pick{display:flex;flex-direction:column;gap:8px;min-width:0}

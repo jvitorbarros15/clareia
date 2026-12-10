@@ -349,7 +349,7 @@
   }
   function directory() {
     const filter=UF[state.rosterUF]?.[0]??(state.rosterParty==='Todos'?'':state.rosterParty);
-    return `<div class="directory-heading"><h3>Encontre um representante</h3><span>${C.all().length} deputados · ${C.span()}</span></div><div class="directory-controls"><label><span class="sr-only">Nome do representante</span><input id="roster-query" placeholder="Buscar por nome" value="${esc(state.rosterQuery)}"></label>${filter?`<button class="outline-button" data-p="clear-directory" aria-label="Limpar filtro: ${esc(filter)}">${esc(filter)} ×</button>`:''}</div><div class="directory-grid" id="directory-grid" aria-live="polite">${directoryCards()}</div>`;
+    return `${intro('03','Representantes','Encontre um representante','Busque deputados pelo nome e abra seus perfis.')}<div class="directory-heading"><h3>Encontre um representante</h3><span>${C.all().length} deputados · ${C.span()}</span></div><div class="directory-controls"><label><span class="sr-only">Nome do representante</span><input id="roster-query" placeholder="Buscar por nome" value="${esc(state.rosterQuery)}"></label>${filter?`<button class="outline-button" data-p="clear-directory" aria-label="Limpar filtro: ${esc(filter)}">${esc(filter)} ×</button>`:''}</div><div class="directory-grid" id="directory-grid" aria-live="polite">${directoryCards()}</div>`;
   }
   C.filterDirectory=()=>{
     const section=$('#pessoas'),item=C.directorySelection;
@@ -359,8 +359,8 @@
     state.rosterUF=item.kind==='uf'?item.id:'Todos';
     state.rosterParty=item.kind==='party'?item.id:'Todos';
     renderPart('pessoas',directory);
+    scrollToSection('pessoas');
     $('#roster-query').focus({preventScroll:true});
-    section.scrollIntoView({block:'start'});
   };
 
   const activityCache=new Map();
@@ -431,7 +431,7 @@
       if(jumpToPatrimony){
         jumpToPatrimony=false;
         void (document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>{
-          if(location.hash==='#dimensoes')$('#dimensoes')?.scrollIntoView({block:'start',behavior:'instant'});
+          if(location.hash==='#dimensoes')scrollToSection('dimensoes','instant');
         }));
       }
     }catch{
@@ -598,6 +598,49 @@
     return `<div class="closing-top">${label('09','A sua próxima pergunta')}<h2>Curiosidade é <br>um bom começo.</h2><p>Você não precisa conhecer o vocabulário do Congresso. <br>Comece com uma pergunta. Termine nos registros.</p><div class="closing-questions">${['Quem mais gastou por mês?',`Compare ${C.byTotal()[0].name.split(' ')[0]} e ${C.byTotal()[1].name.split(' ')[0]}`,'Quem gastou menos?'].map(q=>`<button data-question="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div></div><div class="trust-row"><div><span>01</span><h3>Fonte à vista</h3><p>Cada número tem um caminho até os registros.</p></div><div><span>02</span><h3>Contexto primeiro</h3><p>Período, cobertura e definição acompanham a comparação.</p></div><div><span>03</span><h3>Limites explícitos</h3><p>Ausência de dados nunca vira zero ou uma resposta inventada.</p></div></div><button class="p-link" data-action="methodology">Conheça a metodologia ${ext()}</button>`;
   }
   const sections = [['panorama',overview],['despesas',spending],['atlas',atlas],['pessoas',directory],['comparacao',comparison],['projetos',projectSection],['votacoes',voteSection],...(window.ClareiaData.attendanceVersion?[['presenca',presence]]:[]),['dimensoes',moreSection],['acompanhar',following],['perguntar',closing]];
+  const isCollapsible = id => id !== 'panorama' && id !== 'perguntar';
+  const sectionToggleLabel = open => open ? 'Recolher seção' : 'Ver seção';
+  function wrapSectionBody(section) {
+    const heading = section.firstElementChild;
+    const open = section.classList.contains('is-open');
+    const body = document.createElement('div');
+    body.className = 'p-section-body';
+    body.id = `${section.id}-body`;
+    while (heading.nextSibling) body.append(heading.nextSibling);
+    heading.insertAdjacentHTML('afterend', `<button type="button" class="outline-button p-section-toggle" data-p="toggle-section" aria-expanded="${open}" aria-controls="${body.id}">${sectionToggleLabel(open)}</button>`);
+    section.append(body);
+  }
+  function setSectionOpen(section, open) {
+    const button = section.querySelector('.p-section-toggle');
+    if (!button) return;
+    section.classList.toggle('is-open', open);
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = sectionToggleLabel(open);
+  }
+  function scrollToSection(id, behavior) {
+    const target = document.getElementById(id);
+    const section = target?.closest('#rankings,.p-section');
+    if (!section) return false;
+    setSectionOpen(section, true);
+    target.scrollIntoView({block:'start',behavior});
+    return true;
+  }
+  function scrollToHash() {
+    if (location.hash) scrollToSection(location.hash.slice(1));
+  }
+  // On load, sections above the target still grow after the first scroll (desktop renders them open), so keep it anchored until the page settles or the reader scrolls.
+  function landOnSection(id) {
+    if (!scrollToSection(id, 'instant')) return false;
+    const target = document.getElementById(id);
+    const portal = $('.full-portal');
+    if (!portal || typeof ResizeObserver === 'undefined') return true;
+    const observer = new ResizeObserver(() => target.scrollIntoView({block:'start',behavior:'instant'}));
+    const stop = () => { observer.disconnect(); clearTimeout(timer); for (const type of ['wheel','touchstart','keydown','pointerdown']) removeEventListener(type, stop); };
+    const timer = setTimeout(stop, 4000);
+    for (const type of ['wheel','touchstart','keydown','pointerdown']) addEventListener(type, stop, {passive:true});
+    observer.observe(portal);
+    return true;
+  }
   function fillFooter() {
     const senado=C.state.house==='senado', period=senado?C.senatorPeriod:C.span();
     const disclaimer=senado?`Dados oficiais do Senado Federal${period?` (CEAPS), ${period}`:''}`:`Dados oficiais da Câmara dos Deputados, ${period}.`;
@@ -641,7 +684,7 @@
     let current = 0, timer;
     clearKeyVote = () => { clearInterval(timer); listeners.abort(); };
     // Content above the card (images, the poll) can still shift the page, so the anchor is scrolled again once it settles.
-    const anchor = () => { if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'}); };
+    const anchor = () => { if (!box.hidden && location.hash === '#votacao-chave') scrollToSection('votacao-chave','instant'); };
     const mountCurrent = () => {
       if (box.hidden || mounted.has(current)) return;
       mounted.add(current);
@@ -704,10 +747,13 @@
   }
   function mount() {
     const main=$('#main');
-    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="#presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
+    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="/rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="/presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
     $('.section-dock')?.addEventListener('scroll',syncDockFade,{passive:true});
     C.scopeChip();
-    main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
+    main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section${isCollapsible(id)?' is-collapsible':''}" id="${id}">${render()}</section>`).join('')}</div>`);
+    document.querySelectorAll('.full-portal > .is-collapsible').forEach(wrapSectionBody);
+    C.scrollToSection = scrollToSection;
+    C.landOnSection = landOnSection;
     if(state.favorites.size||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
     hydrateKeyVote();
     fillFooter();
@@ -729,7 +775,7 @@
   function spySections() {
     const line=innerHeight*.35; let cur=null;
     document.querySelectorAll('#rankings,.p-section').forEach(el=>{if(el.getBoundingClientRect().top<=line)cur=el.id;});
-    document.querySelectorAll('.section-dock a').forEach(a=>{const on=a.hash==='#'+cur;a.classList.toggle('current',on);if(on)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
+    document.querySelectorAll('.section-dock a').forEach(a=>{const on=(a.hash?a.hash.slice(1):a.pathname.slice(1))===cur;a.classList.toggle('current',on);if(on)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
   }
   function watchSections() { spySections(); }
   // Each point gets a 44px square hit area in screen pixels (the SVG is scaled), trimmed at the midpoint to the nearest other point so areas never overlap.
@@ -756,7 +802,14 @@
       r.setAttribute('x',cx-l);r.setAttribute('y',cy-t);r.setAttribute('width',l+rt);r.setAttribute('height',t+b);
     }
   }
-  function renderPart(id,render) { const el=$('#'+id); if(el)el.innerHTML=render(); if(id==='comparacao')fitChartHits(); }
+  function renderPart(id,render) {
+    const el=$('#'+id);
+    if(el){
+      el.innerHTML=render();
+      if(el.matches?.('.is-collapsible'))wrapSectionBody(el);
+    }
+    if(id==='comparacao')fitChartHits();
+  }
   function updateSpending() {
     // Keep the actual range input mounted so dragging retains pointer capture.
     const temp=document.createElement('div');temp.innerHTML=spending();
@@ -894,6 +947,20 @@
   document.addEventListener('clareia:reset',()=>{state.month=COVER;state.highlightCategory=null;state.othersOpen=false;state.catsOpen=false;state.mapUF=null;syncEstado();state.mapMetric='total';state.from=1;state.to=COVERAGE.length;});
   document.addEventListener('clareia:change',updateAll);
   document.addEventListener('clareia:change',fillFooter);
+  addEventListener('hashchange',scrollToHash);
+  document.addEventListener('click',e=>{
+    if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    const link=e.target.closest('a[href]');
+    if(!link)return;
+    if(link.matches('.section-dock a[href="/rankings"],.section-dock a[href="/presenca"]')){
+      e.preventDefault();
+      const target=link.pathname+location.search;
+      if(target!==location.pathname+location.search+location.hash)history.pushState(null,'',target);
+      C.openRoute(C.parseRoute(link.pathname));
+    }else if(link.hash&&link.hash===location.hash&&link.origin===location.origin&&link.pathname===location.pathname&&link.search===location.search){
+      if(scrollToSection(link.hash.slice(1)))e.preventDefault();
+    }
+  });
   // Empty space in a directory card opens the profile; buttons, links and text selection keep their own behavior.
   document.addEventListener('click',e=>{
     const card=e.target.closest('.directory-card');
@@ -902,6 +969,10 @@
   });
   document.addEventListener('click',e=>{
     const b=e.target.closest('[data-p-highlight],[data-p],[data-p-follow],[data-p-uf],[data-p-category],[data-p-supplier],[data-p-evidence-person],[data-p-drill],[data-p-month],[data-p-metric],[data-p-topic],[data-p-dossier],[data-p-event],[data-p-summary],[data-p-ask],[data-p-add-compare]');if(!b)return;
+    if(b.dataset.p==='toggle-section'){
+      setSectionOpen(b.closest('.is-collapsible'),b.getAttribute('aria-expanded')==='false');
+      return;
+    }
     if(b.dataset.p==='compare-cycle'){
       cycleComparisonReading();
       if(comparisonHoverTimer!==undefined)startComparisonHover(b);
@@ -912,7 +983,7 @@
     if(b.dataset.pEvidencePerson){personEvidence(b.dataset.pEvidencePerson);return;}
     if(b.dataset.pSupplier){expenseEvidence(b.dataset.category,b.dataset.pSupplier);return;}
     if(b.dataset.pDrill){supplierDetail(b.dataset.pDrill);return;}
-    if(b.dataset.pAddCompare){state.a=b.dataset.pAddCompare;if(state.b===state.a)state.b=C.byTotal().find(p=>p.id!==state.a).id;renderPart('comparacao',comparison);if(editorial){C.toast(`${C.person(state.a).name.split(' ')[0]} entrou na comparação, ao lado de ${C.person(state.b).name.split(' ')[0]}.`);const h=$('#comparacao h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true});}}$('#comparacao').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'start'});return;}
+    if(b.dataset.pAddCompare){state.a=b.dataset.pAddCompare;if(state.b===state.a)state.b=C.byTotal().find(p=>p.id!==state.a).id;renderPart('comparacao',comparison);if(editorial){C.toast(`${C.person(state.a).name.split(' ')[0]} entrou na comparação, ao lado de ${C.person(state.b).name.split(' ')[0]}.`);const h=$('#comparacao h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true});}}scrollToSection('comparacao',state.motion?'smooth':'instant');return;}
     if(b.dataset.pFollow){const id=b.dataset.pFollow;state.favorites.has(id)?state.favorites.delete(id):state.favorites.add(id);visitNews.delete(id);visitDelta.delete(id);save('clareia-favorites',[...state.favorites]);if(state.favorites.has(id))saveVisit();else forgetVisit(id);const section=b.closest('.p-section');updateSaved();(section?.querySelector(`[data-p-follow="${id}"]`)||section?.querySelector('[data-p-follow]'))?.focus({preventScroll:true});C.toast(state.favorites.has(id)?'Perfil salvo neste navegador.':'Perfil removido do acompanhamento.');return;}
     if(b.dataset.pUf){state.mapUF=b.dataset.pUf;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch(`[data-p-uf="${state.mapUF}"]`);return;}
     if(b.dataset.pCategory){expenseEvidence(b.dataset.pCategory);return;}
@@ -1080,8 +1151,11 @@
     C.filterDirectory();
     updateFollowCount();
     syncHouse();
-    if(location.hash==='#presenca')$('#presenca')?.scrollIntoView({block:'start'});
-    if(route?.type==='estado'&&UF[route.uf]){syncEstado();(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>$('#atlas')?.scrollIntoView({block:'start'})));}
-    else if(route&&route.type!=='senador')C.openRoute(route,{initial:true});
+    const currentRoute=C.parseRoute(location.pathname);
+    const afterLayout=fn=>(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(fn));
+    if(currentRoute?.type!=='section'&&location.hash)afterLayout(()=>landOnSection(location.hash.slice(1)));
+    if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>scrollToSection('atlas'));}
+    else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
+    else if(currentRoute&&currentRoute.type!=='senador')C.openRoute(currentRoute,{initial:true});
   },()=>{});
 })();

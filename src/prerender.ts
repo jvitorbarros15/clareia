@@ -356,6 +356,17 @@ export function renderVotesIndex(shell:string,votes:PartyVote[],siteUrl:string):
   const noscript=`<noscript><main id="main"><h1>Votações por partido</h1><p>${esc(description)}</p><p>Ative o JavaScript para explorar os dados.</p>${voteListHtml(votes)}${homeLink}</main></noscript>`;
   return page(shell,{title,description,url:siteUrl+'/votacoes',type:'website',image:icon(siteUrl)},noscript);
 }
+const SECTION_PAGES={
+  rankings:['Rankings de gastos dos deputados','Quem mais e quem menos gastou da cota parlamentar, por ano e por estado, com dados oficiais da Câmara.'],
+  presenca:['Presença no plenário','Faltas sem justificativa dos deputados em sessões deliberativas do plenário, com dados oficiais da Câmara.']
+} as const;
+type SectionPage=keyof typeof SECTION_PAGES;
+const sectionPages=(hasAttendance:boolean):SectionPage[]=>hasAttendance?['rankings','presenca']:['rankings'];
+function renderSectionPage(shell:string,siteUrl:string,kind:SectionPage):string{
+  const [heading,description]=SECTION_PAGES[kind],title=`${heading} — Clareia`;
+  const noscript=`<noscript><main id="main"><h1>${esc(heading)}</h1><p>${esc(description)}</p><p>Ative o JavaScript para explorar os dados.</p>${homeLink}</main></noscript>`;
+  return page(shell,{title,description,url:`${siteUrl}/${kind}`,type:'website',image:icon(siteUrl)},noscript);
+}
 export function renderVote(shell:string,v:PartyVote,siteUrl:string,votes:PartyVote[]=[]):string{
   const url=siteUrl+votePath(v.id),name=plain(voteTitle(v)),date=voteDate(v.date),result=voteResult(v);
   const title=`${name} — Clareia`,description=`${name}. ${date}. ${result}. Votação por partido na Câmara dos Deputados, com dados oficiais.`;
@@ -379,11 +390,11 @@ export function jpegSize(b:Buffer):{width:number;height:number}|null{
   return null;
 }
 
-export function sitemapXml(siteUrl:string,deputies:Deputy[],senators:Senator[]=[],votes:PartyVote[]=[]):string{
+export function sitemapXml(siteUrl:string,deputies:Deputy[],senators:Senator[]=[],votes:PartyVote[]=[],hasAttendance=false):string{
   // Senators with name: null get no page or sitemap entry.
   const senatorUrls=[...senators].filter((s):s is Senator&{name:string}=>Boolean(s.name&&plain(s.name))).sort((a,b)=>a.senatorId-b.senatorId).map(s=>siteUrl+senatorPath(s.senatorId,plain(s.name)));
   const voteUrls=votes.length?[siteUrl+'/votacoes',...votes.map(v=>siteUrl+votePath(v.id))]:[];
-  const urls=[siteUrl+'/',...FIXED_PAGES.map(([route])=>`${siteUrl}/${route}`),...Object.keys(UFS).sort().map(uf=>siteUrl+statePath(uf)),...[...deputies].sort((a,b)=>a.id-b.id).map(p=>siteUrl+deputyPath(p.id,p.name)),...senatorUrls,...voteUrls];
+  const urls=[siteUrl+'/',...sectionPages(hasAttendance).map(kind=>`${siteUrl}/${kind}`),...FIXED_PAGES.map(([route])=>`${siteUrl}/${route}`),...Object.keys(UFS).sort().map(uf=>siteUrl+statePath(uf)),...[...deputies].sort((a,b)=>a.id-b.id).map(p=>siteUrl+deputyPath(p.id,p.name)),...senatorUrls,...voteUrls];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`  <url><loc>${esc(u)}</loc></url>`).join('\n')}\n</urlset>\n`;
 }
 export function slugsJson(deputies:Deputy[],senators:Senator[]):string{
@@ -480,7 +491,7 @@ async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deput
   for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
 }
 
-export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>,senatorShares:Map<number,{name:string;alt:string}>=new Map()):Promise<void>{
+export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>,senatorShares:Map<number,{name:string;alt:string}>=new Map(),hasAttendance=false):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   const keyVoteIds=votes.length?new Set(votes.map(v=>v.id)):undefined;
   const groups=[{deputies,period},...extras];
@@ -511,6 +522,9 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
     await fs.writeFile(path.join(outDir,'estado',`${uf}.html`),renderState(shell,uf,deputies,period,options.siteUrl));
   }
   await writeEmbedPages(outDir,publicationId,deputies,period);
+  for(const kind of sectionPages(hasAttendance)){
+    await fs.writeFile(path.join(outDir,`${kind}.html`),renderSectionPage(shell,options.siteUrl,kind));
+  }
   if(votes.length){
     await fs.writeFile(path.join(outDir,'votacoes.html'),renderVotesIndex(shell,votes,options.siteUrl));
     await fs.mkdir(path.join(outDir,'votacao'),{recursive:true});
@@ -521,5 +535,5 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
   await fs.writeFile(path.join(outDir,'index.html'),renderHome(shell,options.siteUrl));
   await fs.writeFile(path.join(outDir,'robots.txt'),robotsTxt(options));
   await fs.writeFile(path.join(outDir,'slugs.json'),slugsJson([...deputies,...extras.flatMap(x=>x.deputies)],senators));
-  if(options.sitemap)await fs.writeFile(path.join(outDir,'sitemap.xml'),sitemapXml(options.siteUrl,[...deputies,...extras.flatMap(x=>x.deputies)],senators,votes));
+  if(options.sitemap)await fs.writeFile(path.join(outDir,'sitemap.xml'),sitemapXml(options.siteUrl,[...deputies,...extras.flatMap(x=>x.deputies)],senators,votes,hasAttendance));
 }

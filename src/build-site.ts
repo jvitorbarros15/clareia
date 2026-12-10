@@ -373,7 +373,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   // Static pages first: both read the bare index.html, and the prerender overwrites it with the home page.
   await writeStaticPages(outDir,siteOptions);
   await writeImprensaPage(outDir,publicationId,deputies,share?.facts,period,siteOptions);
-  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names);
+  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names,Boolean(defaultEntry.attendance));
   const files=await listFiles(outDir),sizes=await inBatches(files,async f=>(await fs.stat(f)).size);
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));

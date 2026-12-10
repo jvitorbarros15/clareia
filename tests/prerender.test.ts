@@ -199,6 +199,37 @@ test('prerendering writes a deterministic slug map even without a sitemap',async
     assert.deepEqual(builds[1],builds[0]);
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
+test('section pages have canonical metadata and appear immediately after home in the sitemap',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-sections-'));
+  const pages=[
+    ['rankings','Rankings de gastos dos deputados','Quem mais e quem menos gastou da cota parlamentar, por ano e por estado, com dados oficiais da Câmara.'],
+    ['presenca','Presença no plenário','Faltas sem justificativa dos deputados em sessões deliberativas do plenário, com dados oficiais da Câmara.'],
+  ];
+  try{
+    for(const hasAttendance of [false,true]){
+      const out=path.join(dir,String(hasAttendance));
+      await fs.mkdir(out);
+      await fs.writeFile(path.join(out,'index.html'),shell);
+      await writePrerendered(out,'pub1',[],period,resolveOptions({siteUrl:SITE,sitemap:true}),undefined,[],[],[],undefined,undefined,hasAttendance);
+      const xml=await fs.readFile(path.join(out,'sitemap.xml'),'utf8');
+      const urls=Array.from(xml.matchAll(/<loc>(.*?)<\/loc>/g),match=>match[1]);
+      const published=hasAttendance?pages:pages.slice(0,1);
+      assert.deepEqual(urls.slice(0,published.length+1),[SITE+'/',...published.map(([kind])=>`${SITE}/${kind}`)]);
+      for(const [kind,heading,description] of published){
+        const html=await fs.readFile(path.join(out,`${kind}.html`),'utf8');
+        assert.ok(html.includes(`<title>${heading} — Clareia</title>`));
+        assert.equal(meta(html,'description'),description);
+        assert.ok(html.includes(`<link rel="canonical" href="${SITE}/${kind}">`));
+        assert.ok(html.includes(`<main id="main" class="boot-content"><h1>${heading}</h1><p>${description}</p><p><a href="/">Clareia: início</a></p></main>`));
+        assert.ok(html.includes('<noscript>Ative o JavaScript para explorar os dados.</noscript>'));
+      }
+      if(!hasAttendance){
+        assert.ok(!urls.includes(SITE+'/presenca'));
+        await assert.rejects(fs.access(path.join(out,'presenca.html')),{code:'ENOENT'});
+      }
+    }
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
 test('the home page gets canonical and og tags and keeps its own title',()=>{
   const html=renderHome(shell,SITE);
   assert.ok(html.includes('<title>Clareia: o poder, em números</title>'));
@@ -325,7 +356,7 @@ test('sitemap and noindex are exclusive and drive robots.txt',()=>{
   assert.throws(()=>resolveOptions({siteUrl:'ftp://x.test'}),/origem/);
   assert.throws(()=>resolveOptions({siteUrl:'nada'}),/inválido/);
   const xml=sitemapXml(SITE,[normal,{...normal,id:7,name:'Zé & Cia'}]);
-  assert.equal(xml.match(/<loc>/g)?.length,1+7+27+2);
+  assert.equal(xml.match(/<loc>/g)?.length,1+1+7+27+2);
   assert.ok(xml.includes(`<loc>${SITE}/metodologia</loc>`));
   assert.ok(xml.includes(`<loc>${SITE}/imprensa</loc>`));
   assert.ok(xml.includes(`<loc>${SITE}/deputado/7-ze-cia</loc>`));
