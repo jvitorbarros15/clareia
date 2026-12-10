@@ -730,6 +730,15 @@ test('deputy routes use published expenses and keep the name when an explicit ye
   }
 });
 
+test('the deputy registration metadata sentence is inside collapsed profile details',()=>{
+  const app=bootAppJs();
+  app.clareia.openRoute({type:'deputado',id:'1',slug:'ana-souza'});
+  const html=app.elements['#detail-body'].innerHTML;
+  const details=/<details class="profile-details">([\s\S]*?)<\/details>/.exec(html);
+  assert.ok(details);
+  assert.match(details[1],/Partido atual e UF conforme o cadastro da Câmara consultado em [^<]+\.<\/p>/);
+});
+
 test('a pending deputy scan cannot redirect after another route opens',async()=>{
   let resolveYear!:()=>void;
   const yearGate=new Promise<void>(r=>{resolveYear=r;});
