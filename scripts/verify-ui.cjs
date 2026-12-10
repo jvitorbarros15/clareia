@@ -21,7 +21,11 @@ async function at(width, { height = 900, reducedMotion = 'no-preference', search
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion });
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') page.errors.push(message.text()); });
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    if (message.location().url === new URL('/news.json', base).href && /\b404\b/.test(message.text())) return;
+    page.errors.push(message.text());
+  });
   if (init) await page.addInitScript(init);
   if (before) await before(page);
   await page.goto(search ? `${base}/${search}` : base);
@@ -135,6 +139,86 @@ check('no JS errors on load at 1440 and 390', async () => {
     await page.waitForTimeout(300);
     assert.deepEqual(page.errors, [], `errors at ${width}`);
     await page.close();
+  }
+});
+
+check('Em pauta carousel appears before Votações and fits the page at 390 and 1440', async () => {
+  const topics = {
+    votacao: ['/votacoes', 'Ver votações'],
+    projeto: ['#projetos', 'Ver projetos'],
+    'gastos-emendas': ['#despesas', 'Ver gastos'],
+    agenda: null,
+    parlamentares: null,
+  };
+  for (const width of [390, 1440]) {
+    const cardTopics = width === 390 ? Object.keys(topics).slice(0, 4) : Object.keys(topics).slice(1);
+    const generatedAt = new Date().toISOString();
+    const items = cardTopics.map(topic => ({
+      topic, title: `Notícia de ${topic}`, url: `https://example.com/${topic}`,
+      publishedAt: generatedAt, outlets: ['Veículo A', 'Veículo B'],
+    }));
+    let releaseFeed;
+    const pendingFeed = new Promise(resolve => { releaseFeed = resolve; });
+    const page = await at(width, {
+      reducedMotion: 'reduce',
+      before: page => page.route('**/news.json', async route => {
+        await pendingFeed;
+        await route.fulfill({json: {generatedAt, items}});
+      }),
+    });
+    try {
+      const carousel = page.locator('#em-pauta');
+      const dockLink = page.locator('.section-dock a[href="#em-pauta"]');
+      assert.equal(await carousel.count(), 0, 'no carousel while the feed is pending');
+      assert.equal(await dockLink.count(), 0, 'no dock link while the feed is pending');
+      releaseFeed();
+      await carousel.waitFor({state: 'visible'});
+      assert.equal(await carousel.evaluate(section => section.nextElementSibling?.id), 'votacoes');
+      assert.equal(await carousel.locator('.p-section-toggle').count(), 0);
+      assert.equal(await text(dockLink), 'Em pauta');
+      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.hash), '#votacoes');
+      await dockLink.click();
+      await page.waitForFunction(() => {
+        const {top} = document.querySelector('#em-pauta').getBoundingClientRect();
+        return location.hash === '#em-pauta' && top >= document.querySelector('.section-dock').getBoundingClientRect().bottom - 1 && top < 180;
+      });
+
+      const measurement = await carousel.evaluate(section => ({
+        pageFits: document.documentElement.scrollWidth <= innerWidth,
+        controls: [...section.querySelectorAll('button')].map(button => button.getBoundingClientRect())
+          .filter(rect => rect.width || rect.height).map(rect => [rect.width, rect.height]),
+        cards: [...section.querySelectorAll('.news-card')].map(card => {
+          const block = card.querySelector('.news-card-block'), link = card.querySelector('.news-secondary');
+          const {width, height, top} = block.getBoundingClientRect();
+          return {
+            topic: card.dataset.topic, height, width, cardWidth: card.clientWidth,
+            background: getComputedStyle(block).backgroundColor,
+            icon: block.querySelector('svg')?.getAttribute('stroke'),
+            progressAtTop: block.querySelector('.news-progress').getBoundingClientRect().top === top,
+            link: link && [link.getAttribute('href'), link.textContent.trim()],
+          };
+        }),
+      }));
+      assert.deepEqual(measurement.cards.map(card => card.topic), cardTopics);
+      assert.equal(new Set(measurement.cards.map(card => card.background)).size, cardTopics.length);
+      for (const card of measurement.cards) {
+        assert.equal(card.height, width <= 560 ? 96 : 112);
+        assert.ok(Math.abs(card.width - card.cardWidth) < 1, 'topic block fills the card width');
+        assert.equal(card.icon, 'currentColor');
+        assert.ok(card.progressAtTop);
+        assert.deepEqual(card.link, topics[card.topic]);
+      }
+      assert.ok(measurement.pageFits, `horizontal page overflow at ${width}`);
+      const expected = width <= 900 ? measurement.cards.length + 2 : 4;
+      assert.equal(measurement.controls.length, expected, `visible control count at ${width}`);
+      assert.ok(measurement.controls.every(([w, h]) => w >= 44 && h >= 44), `control target below 44px at ${width}`);
+      await page.evaluate(() => { location.hash = '#acompanhar'; });
+      await carousel.waitFor({state: 'hidden'});
+      await dockLink.waitFor({state: 'hidden'});
+    } finally {
+      releaseFeed();
+      await page.close();
+    }
   }
 });
 
@@ -3689,7 +3773,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await block.getAttribute('aria-roledescription'), null);
       assert.equal(await block.locator('.key-vote-controls').count(), 0);
       assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .key-vote-home')), `card follows the Votações heading at ${width}`);
-      assert.equal(await home.locator('#votacoes').evaluate(el => el.previousElementSibling?.id), 'projetos', `Votações follows Projetos at ${width}`);
+      assert.ok(await home.locator('#votacoes').evaluate(el => el.matches('#projetos + #votacoes, #projetos + #em-pauta + #votacoes')), `Votações follows Projetos and optional Em pauta at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
       assert.ok(blockText.includes('PL 42/2025 — Reforma <teste> "chave"'), `home block shows latest vote title at ${width}: ${blockText}`);
