@@ -3958,7 +3958,7 @@ check('attendance: the ranking orders by days of unjustified absence, counts who
     await page.waitForSelector('#presenca .attendance-row');
     const section = page.locator('#presenca');
     assert.equal(await text(section.locator('h2')), 'Presença no plenário');
-    assert.ok((await text(section.locator('.p-description'))).includes(' em ' + index.scope.year + ','), 'the section says its year at ' + width);
+    assert.ok((await text(section.locator('.p-description'))).includes(' em ' + index.scope.year + '.'), 'the section says its year at ' + width);
     assert.equal(await section.evaluate(el => el.previousElementSibling?.id), 'votacoes', 'Presença follows Votações at ' + width);
     assert.equal(await page.locator('#rankings .attendance-row').count(), 0, 'the spending rankings carry no attendance at ' + width);
     assert.equal(await page.locator('.section-dock a[href="#votacoes"] + a').getAttribute('href'), '#presenca', 'dock link after Votações at ' + width);
@@ -3966,8 +3966,8 @@ check('attendance: the ranking orders by days of unjustified absence, counts who
     const read = () => section.locator('.attendance-row').evaluateAll(rows => rows.map(row => ({ id: row.dataset.id, name: row.querySelector('.attendance-who b').textContent, value: row.querySelector('.attendance-value').firstChild.textContent, detail: row.querySelector('.attendance-value small').textContent })));
     const first = await read();
     assert.equal(first.length, Math.min(10, expected.length));
-    assert.deepEqual(first.map(r => [r.id, r.name, r.value]), expected.slice(0, 10).map(e => [e.id, e.name, `${e.days} ${e.days === 1 ? 'dia' : 'dias'}`]), `order and values at ${width}`);
-    for (const [i, row] of first.entries()) { assert.ok(row.detail.startsWith(expected[i].percent + ' de '), 'the Câmara percent is shown as given'); assert.match(row.detail, new RegExp(`· ${expected[i].justified} justificadas?$`)); }
+    assert.deepEqual(first.map(r => [r.id, r.name, r.value]), expected.slice(0, 10).map(e => [e.id, e.name, `${e.days} ${e.days === 1 ? 'falta' : 'faltas'}`]), `order and values at ${width}`);
+    for (const [i, row] of first.entries()) { assert.ok(row.detail.startsWith('sem justificativa (' + expected[i].percent + ' de '), 'the Câmara percent is shown as given'); assert.match(row.detail, new RegExp(`· ${expected[i].justified} faltas? justificadas?$`)); }
     const left = [outside.noData ? `${outside.noData} sem dado da Câmara` : '', outside.held ? `${outside.held} em revisão` : ''].filter(Boolean).join(', ');
     if (left) assert.equal(await text(section.locator('.attendance-left')), `Fora do ranking: ${left}.`);
     else assert.equal(await section.locator('.attendance-left').count(), 0);
