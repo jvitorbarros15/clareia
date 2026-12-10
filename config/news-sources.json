@@ -1,14 +1,14 @@
 [
-  {"id":"agencia-camara","name":"Agência Câmara","feeds":["https://www.camara.leg.br/noticias/rss/ultimas-noticias"]},
-  {"id":"agencia-senado","name":"Agência Senado","feeds":["https://www12.senado.leg.br/noticias/rss"]},
-  {"id":"agencia-brasil","name":"Agência Brasil","feeds":["https://agenciabrasil.ebc.com.br/rss/politica/feed.xml"]},
-  {"id":"folha","name":"Folha","feeds":["https://feeds.folha.uol.com.br/poder/rss091.xml"]},
-  {"id":"estadao","name":"Estadão","feeds":["https://www.estadao.com.br/arc/outboundfeeds/feeds/rss/sections/politica/"]},
-  {"id":"g1","name":"G1","feeds":["https://g1.globo.com/rss/g1/politica/"]},
-  {"id":"o-globo","name":"O Globo","feeds":[],"note":"Sem feed público funcional: https://oglobo.globo.com/rss.xml e as variantes por seção (politica, brasil) devolvem canal vazio ou um único item de 2023. Não usar raspagem de HTML."},
-  {"id":"uol","name":"UOL","feeds":["https://rss.uol.com.br/feed/noticias.xml"],"note":"O UOL não tem feed só de política; este é o de últimas notícias e o classificador descarta o que for de outro assunto."},
-  {"id":"poder360","name":"Poder360","feeds":["https://www.poder360.com.br/feed/","https://www.poder360.com.br/tag/congresso/feed/"],"note":"O feed principal é geral; o da tag congresso é de política."},
-  {"id":"piaui","name":"piauí","feeds":["https://piaui.folha.uol.com.br/feed/"],"note":"Revista mensal com poucas publicações; costuma não ter itens na janela de 72 h."},
-  {"id":"cnn-brasil","name":"CNN Brasil","feeds":["https://www.cnnbrasil.com.br/feed/"],"note":"O feed de política (/politica/feed/) dá 404; este é o geral e o classificador descarta o que for de outro assunto."},
-  {"id":"metropoles","name":"Metrópoles","feeds":["https://www.metropoles.com/brasil/feed","https://www.metropoles.com/colunas/grande-angular/feed"],"note":"O feed de política (/brasil/politica-brasil/feed) parou em out/2026; usamos Brasil e a coluna Grande Angular (política do DF)."}
+  {"id":"agencia-camara","name":"Agência Câmara","feeds":["https://www.camara.leg.br/noticias/rss/ultimas-noticias"],"domains":["camara.leg.br"]},
+  {"id":"agencia-senado","name":"Agência Senado","feeds":["https://www12.senado.leg.br/noticias/rss"],"domains":["senado.leg.br"]},
+  {"id":"agencia-brasil","name":"Agência Brasil","feeds":["https://agenciabrasil.ebc.com.br/rss/politica/feed.xml"],"domains":["agenciabrasil.ebc.com.br"]},
+  {"id":"folha","name":"Folha","feeds":["https://feeds.folha.uol.com.br/poder/rss091.xml"],"domains":["folha.uol.com.br"]},
+  {"id":"estadao","name":"Estadão","feeds":["https://www.estadao.com.br/arc/outboundfeeds/feeds/rss/sections/politica/"],"domains":["estadao.com.br"]},
+  {"id":"g1","name":"G1","feeds":["https://g1.globo.com/rss/g1/politica/"],"domains":["g1.globo.com"]},
+  {"id":"o-globo","name":"O Globo","feeds":[],"domains":["oglobo.globo.com"],"note":"Sem feed público funcional: https://oglobo.globo.com/rss.xml e as variantes por seção (politica, brasil) devolvem canal vazio ou um único item de 2023. Não usar raspagem de HTML."},
+  {"id":"uol","name":"UOL","feeds":["https://rss.uol.com.br/feed/noticias.xml"],"domains":["uol.com.br"],"note":"O UOL não tem feed só de política; este é o de últimas notícias e o classificador descarta o que for de outro assunto."},
+  {"id":"poder360","name":"Poder360","feeds":["https://www.poder360.com.br/feed/","https://www.poder360.com.br/tag/congresso/feed/"],"domains":["poder360.com.br"],"note":"O feed principal é geral; o da tag congresso é de política."},
+  {"id":"piaui","name":"piauí","feeds":["https://piaui.folha.uol.com.br/feed/"],"domains":["piaui.folha.uol.com.br"],"note":"Revista mensal com poucas publicações; costuma não ter itens na janela de 72 h."},
+  {"id":"cnn-brasil","name":"CNN Brasil","feeds":["https://www.cnnbrasil.com.br/feed/"],"domains":["cnnbrasil.com.br"],"note":"O feed de política (/politica/feed/) dá 404; este é o geral e o classificador descarta o que for de outro assunto."},
+  {"id":"metropoles","name":"Metrópoles","feeds":["https://www.metropoles.com/brasil/feed","https://www.metropoles.com/colunas/grande-angular/feed"],"domains":["metropoles.com"],"note":"O feed de política (/brasil/politica-brasil/feed) parou em out/2026; usamos Brasil e a coluna Grande Angular (política do DF)."}
 ]
