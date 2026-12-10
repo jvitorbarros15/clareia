@@ -1337,7 +1337,7 @@ body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
 .attendance-who small,.attendance-value small{display:block;font:400 12px/1.3 var(--sans);color:var(--muted);overflow-wrap:anywhere}
 .attendance-row .track{height:8px}
 .attendance-value{font:400 22px/1 var(--serif);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.attendance-value small{margin-top:4px}
+.attendance-value small{margin-top:4px;white-space:normal}
 .attendance-left{margin-top:16px}
 #profile-attendance-stat span{text-align:left}
 #profile-attendance-stat strong{text-align:right}
