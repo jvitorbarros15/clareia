@@ -222,7 +222,12 @@ export async function collectItems(sources:NewsSource[],fetchImpl:FetchLike,now:
     try{const {items,skipped}=parseFeed(await fetchFeed(url,fetchImpl),s);return {items,status:{outlet:s.id,url,ok:true,items:items.length,...(skipped?{error:`${skipped} entradas ignoradas (sem título, data ou URL https)`}:{})} as FeedStatus};}
     catch(e){return {items:[] as NewsItem[],status:{outlet:s.id,url,ok:false,items:0,error:e instanceof Error?e.message:String(e)} as FeedStatus};}
   }));
-  const results=await pool(jobs,concurrency),all=results.flatMap(r=>r.items).map(i=>{const o=outletOf(i.url,sources);return o&&o.id!==i.outlet?{...i,outlet:o.id,outletName:o.name}:i;});
+  const results=await pool(jobs,concurrency),all=results.flatMap(r=>r.items).flatMap(i=>{
+    // A link to a host no source owns would show under the feed's name, so it is dropped when the feed lists its domains.
+    const o=outletOf(i.url,sources);
+    if(!o)return sources.find(s=>s.id===i.outlet)?.domains?.length?[]:[i];
+    return o.id!==i.outlet?[{...i,outlet:o.id,outletName:o.name}]:[i];
+  });
   const recent=all.filter(i=>inWindow(i,now));
   return {items:dedupeByUrl(recent).sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)||a.url.localeCompare(b.url)),feeds:results.map(r=>r.status),outsideWindow:all.length-recent.length};
 }

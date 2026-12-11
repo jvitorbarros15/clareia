@@ -44,11 +44,11 @@ test('media prefixes like "Áudio:" and "Vídeo -" are dropped from titles, othe
   const xml=rss(['Áudio: CCJ aprova projeto','VÍDEO - Senado vota PEC','Podcast | Semana no Congresso','ASSISTA: Senado aprova projeto','Ao vivo: Câmara vota orçamento','Câmara: comissão aprova PL'].map((t,i)=>rssItem(t,`https://a.test/${i}`,'Wed, 03 Dec 2026 10:00:00 GMT')).join(''));
   assert.deepEqual(parseFeed(xml,{id:'a',name:'A'}).items.map(i=>i.title),['CCJ aprova projeto','Senado vota PEC','Semana no Congresso','Senado aprova projeto','Ao vivo: Câmara vota orçamento','Câmara: comissão aprova PL']);
 });
-test('the article host names the outlet: longest listed domain wins, unknown hosts keep the feed outlet',async()=>{
+test('the article host names the outlet: longest listed domain wins, unknown hosts are dropped',async()=>{
   const sources:NewsSource[]=[{id:'uol',name:'UOL',feeds:['https://uol.test/feed'],domains:['uol.com.br']},{id:'folha',name:'Folha',feeds:[],domains:['folha.uol.com.br']},{id:'piaui',name:'piauí',feeds:[],domains:['piaui.folha.uol.com.br']}];
   const feed=rss([['F','https://www1.folha.uol.com.br/poder/a.shtml'],['P','https://piaui.folha.uol.com.br/b/'],['U','https://noticias.uol.com.br/c.htm'],['X','https://outro.test/d']].map(([t,u])=>rssItem(t,u,hoursAgo(1))).join(''));
   const {items}=await collectItems(sources,async()=>reply(feed),NOW);
-  assert.deepEqual(Object.fromEntries(items.map(i=>[i.title,[i.outlet,i.outletName]])),{F:['folha','Folha'],P:['piaui','piauí'],U:['uol','UOL'],X:['uol','UOL']});
+  assert.deepEqual(Object.fromEntries(items.map(i=>[i.title,[i.outlet,i.outletName]])),{F:['folha','Folha'],P:['piaui','piauí'],U:['uol','UOL']});
 });
 test('every configured outlet lists the domains of its articles',async()=>{
   const sources=JSON.parse(await fs.readFile('config/news-sources.json','utf8')) as NewsSource[];
