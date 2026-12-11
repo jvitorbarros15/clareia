@@ -125,6 +125,8 @@ test('classification uses the first matching topic and counts distinct keyword h
     ['Ações da empresa sobem após compra de avião','fora-do-escopo',0.9],
     ['Oferta especial inclui plano PL sem desconto','fora-do-escopo',0.9],
     ['Galho partido ao meio cai na estrada','fora-do-escopo',0.9],
+    ['Universidade amplia cotas raciais no vestibular','fora-do-escopo',0.9],
+    ['Deputado usa cota parlamentar para fretar jatinho','gastos-emendas',0.6],
   ];
   for(const [title,topic,confidence] of cases){
     assert.deepEqual(classifyByRules(title),{topic,confidence,probability:confidence},title);

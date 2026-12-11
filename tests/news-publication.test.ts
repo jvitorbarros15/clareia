@@ -48,6 +48,15 @@ test('news publication omits a stale newest run even when the older folder has f
   assert.deepEqual(await readNewsPublication(root, now), {reason: 'coleta com mais de 72 h'});
 });
 
+test('news publication holds justica items until their URL is approved', async t => {
+  const {root, run} = await setup(t);
+  const court = {...item, topic: 'justica', title: 'PF prende deputado', url: 'https://brasil.example/pf'};
+  await run('news-20261210-1200', JSON.stringify({generatedAt, items: [item, court, another]}));
+  assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [item, another]}});
+  await fs.writeFile(path.join(root, 'news-20261210-1200', 'approved.json'), JSON.stringify([court.url]));
+  assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [item, court, another]}});
+});
+
 test('news publication requires two valid items', async t => {
   const {root, run} = await setup(t);
   await run('news-20261210-1200', JSON.stringify({generatedAt, items: [item, {...another, url: 'javascript:alert(1)'}]}));

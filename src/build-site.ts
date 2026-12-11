@@ -263,6 +263,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     const keyIds:unknown=JSON.parse(await fs.readFile(path.join(import.meta.dirname,'..','config','key-votes.json'),'utf8'));
     if(!Array.isArray(keyIds)||keyIds.some(id=>typeof id!=='string'))throw new Error('config/key-votes.json deve ser uma lista de identificadores de votação');
     const selected=selectKeyVotes([...voteList.values()],keyIds),ballots=await readBallots(db,votesVersion.id);
+    const unusedNotes=[...voteNotes.keys()].filter(id=>!selected.some(v=>v.id===id));
+    if(unusedNotes.length)console.warn(`config/vote-notes.json: nota sem votação publicada: ${unusedNotes.join(', ')}`);
     const dir=path.join(data,'votacoes'),votes:PartyVote[]=[];
     await fs.mkdir(dir,{recursive:true});
     for(const vote of selected){

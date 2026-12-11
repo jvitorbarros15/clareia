@@ -45,7 +45,13 @@ export async function readNewsPublication(root: string, now = Date.now()): Promi
   }
   if (!dated(run?.generatedAt) || !Array.isArray(run?.items)) return {reason: 'carousel.json inválido'};
   if (now - Date.parse(run.generatedAt) > 72 * 3600e3) return {reason: 'coleta com mais de 72 h'};
-  const items = run.items.flatMap(publicItem).slice(0, CAROUSEL_MAX);
+  // Crime and court headlines name people; they reach the home only after the owner lists their URL in approved.json.
+  let approved = new Set<string>();
+  try {
+    const list: unknown = JSON.parse(await fs.readFile(path.join(root, newest, 'approved.json'), 'utf8'));
+    if (Array.isArray(list)) approved = new Set(list.filter(nonempty));
+  } catch {}
+  const items = run.items.flatMap(publicItem).filter((item: NewsItem) => item.topic !== 'justica' || approved.has(item.url)).slice(0, CAROUSEL_MAX);
   if (items.length < 2) return {reason: 'menos de 2 itens válidos'};
   return {news: {generatedAt: run.generatedAt, items}};
 }

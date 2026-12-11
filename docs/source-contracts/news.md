@@ -6,7 +6,7 @@ O coletor prepara notícias para o carrossel Em pauta.
 node node_modules/tsx/dist/cli.mjs scripts/collect-news.ts [--out-root data/private/news] [--dry-run]
 ```
 
-Saída privada em `data/private/news/news-AAAAMMDD-HHmm/`: `items.json` (todos os itens mantidos com tema e confiança), `carousel.json` (no máximo 4 itens) e `review.md` (lista de revisão do dono). `--dry-run` só lê os feeds e imprime contagens.
+Saída privada em `data/private/news/news-AAAAMMDD-HHmm/`: `items.json` (todos os itens mantidos com tema e confiança), `carousel.json` (no máximo 6 itens, até 2 por tema) e `review.md` (lista de revisão do dono). `--dry-run` só lê os feeds e imprime contagens.
 
 ## Fontes
 
@@ -35,7 +35,7 @@ Por item: título como o veículo escreveu, veículo, URL (apenas `https`, sem `
 Regras de palavras-chave classificam o título e o resumo em minúsculas e sem acentos. Vale o primeiro tema que corresponder nesta ordem: `gastos-emendas`, `votacao`, `projeto`, `agenda`, `parlamentares`, `politica` (depois das regras de exclusão e de `justica` abaixo). Sem correspondência, o tema é `fora-do-escopo`.
 
 - Notícias internacionais e de assembleias estaduais ou câmaras municipais ficam em `fora-do-escopo`, salvo se citarem o Congresso Nacional.
-- Crime, investigação, operação policial e decisões de tribunal vão para `justica` quando citam um tribunal superior ou um agente político, salvo se a notícia for sobre votação ou projeto; sem tribunal nem agente político, ficam em `fora-do-escopo`. Cerimônias (diplomação, posse) não contam como decisão. O título é sempre o do veículo, e o Clareia não acrescenta juízo sobre culpa.
+- Crime, investigação, operação policial e decisões de tribunal vão para `justica` quando citam um tribunal superior ou um agente político, salvo se a notícia for sobre votação ou projeto; sem tribunal nem agente político, ficam em `fora-do-escopo`. Cerimônias (diplomação, posse) não contam como decisão. O título é sempre o do veículo, e o Clareia não acrescenta juízo sobre culpa. Itens de `justica` só são publicados se a URL estiver em `approved.json` (lista de URLs) na pasta da coleta; o `review.md` lista os retidos.
 - `politica` cobre política brasileira em geral: governo, ministérios, eleições, partidos.
 - A confiança e a probabilidade são 0,6 para uma palavra-chave e 0,9 para duas ou mais, ou para `fora-do-escopo`. `politica` com uma só palavra fica em 0,4 e não entra no carrossel.
 - No empate entre temas de um grupo, o tema em escopo vence `fora-do-escopo`.
@@ -45,7 +45,7 @@ Regras de palavras-chave classificam o título e o resumo em minúsculas e sem a
 
 - Importante: o mesmo fato noticiado por **pelo menos 2 veículos diferentes** dentro das 72 h. Dois itens do mesmo veículo não contam.
 - "Mesmo fato" = títulos parecidos: palavras do título sem acento, minúsculas e sem palavras de ligação; similaridade de Jaccard **>= 0,40** com **pelo menos 3 palavras em comum**, comparando cada item com o item mais recente do grupo. Títulos com redação muito diferente não agrupam (falso negativo aceito; a regra erra para o lado de não destacar).
-- Tema do grupo: o mais frequente entre os itens; empate vai para `fora-do-escopo`.
+- Tema do grupo: o mais frequente entre os itens; no empate, o tema em escopo vence `fora-do-escopo`.
 - Carrossel: até **4** grupos importantes, dos mais recentes aos mais antigos, com até **2** por tema. O item representativo é o mais recente com o tema do grupo, que precisa estar em escopo e ter probabilidade de pelo menos 0,5.
 
 ## Regra de pessoas
