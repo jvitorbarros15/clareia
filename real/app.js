@@ -1593,7 +1593,8 @@
     const byMonthHtml = monthKeys.length
       ? monthKeys.map(m => {
         const items = Object.entries(s.byMonth[String(m)]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
-        return `<div class="senator-month-group"><h4>${months[m - 1]} / ${escape(s.year)}</h4><ul class="senator-sublist">${items.map(([tipo, cents]) => `<li class="senator-item"><span>${escape(tipo)}</span><strong>${money(cents)}</strong></li>`).join('')}</ul></div>`;
+        const monthTotal = items.reduce((n, [, cents]) => n + cents, 0);
+        return `<details class="amendments-past senator-month-group"><summary class="amendments-past-toggle"><span>${months[m - 1]} / ${escape(s.year)}</span><strong>${money(monthTotal)}</strong></summary><div class="amendments-past-body"><ul class="senator-sublist">${items.map(([tipo, cents]) => `<li class="senator-item"><span>${escape(tipo)}</span><strong>${money(cents)}</strong></li>`).join('')}</ul></div></details>`;
       }).join('')
       : '<p class="context">Nenhuma despesa por mês registrada neste ano.</p>';
     const allSuppliers = Object.entries(s.suppliers).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
