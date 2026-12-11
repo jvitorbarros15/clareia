@@ -191,7 +191,7 @@ check('no JS errors on load at 1440 and 390', async () => {
   }
 });
 
-check('Em pauta carousel appears before Votações and fits the page at 390 and 1440', async () => {
+check('Em pauta carousel appears after the home following band and fits the page at 390 and 1440', async () => {
   const topics = {
     votacao: ['/votacoes', 'Ver votações'],
     projeto: ['#projetos', 'Ver projetos'],
@@ -220,12 +220,13 @@ check('Em pauta carousel appears before Votações and fits the page at 390 and 
       const dockLink = page.locator('.section-dock a[href="#em-pauta"]');
       assert.equal(await carousel.count(), 0, 'no carousel while the feed is pending');
       assert.equal(await dockLink.count(), 0, 'no dock link while the feed is pending');
+      assert.ok(await page.locator('.editorial-hero + #home-following').count(), 'band follows the hero without a feed');
       releaseFeed();
       await carousel.waitFor({state: 'visible'});
-      assert.equal(await carousel.evaluate(section => section.nextElementSibling?.id), 'votacoes');
+      assert.equal(await carousel.evaluate(section => section.previousElementSibling?.id), 'home-following');
       assert.equal(await carousel.locator('.p-section-toggle').count(), 0);
       assert.equal(await text(dockLink), 'Em pauta');
-      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.hash), '#votacoes');
+      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.pathname), '/rankings');
       await dockLink.click();
       await page.waitForFunction(() => {
         const {top} = document.querySelector('#em-pauta').getBoundingClientRect();
@@ -728,8 +729,8 @@ check('short heading hierarchy', async () => {
     });
     return {
       h1: pick('h1', 'x'),
-      // "Quem entra nas comparações" is a small accent label by design, not a section title.
-      h2: pick('main section h2, .full-portal section h2', '.bar-section, .universe'),
+      // The universe label and the compact following band have their own scale.
+      h2: pick('main section h2, .full-portal section h2', '.bar-section, .universe, #home-following'),
       h3: pick('main section h3, .full-portal section h3', '.person-name, .directory-person, .timeline-event'),
     };
   });
@@ -3370,6 +3371,16 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
         assert.equal(overflow.page, false, 'no page horizontal overflow at 390 with senator profile');
         assert.equal(overflow.dialog, false, 'no dialog horizontal overflow at 390 in senator profile');
       }
+      const senator = await text(page.locator('#detail .profile-head h3'));
+      const profilePath = new URL(page.url()).pathname;
+      await page.locator('#detail [data-p-follow]').click();
+      await page.keyboard.press('Escape');
+      const saved = page.locator(`#home-following a[href^="${profilePath}"]`);
+      await saved.waitFor();
+      assert.equal(await text(saved.locator('strong')), senator);
+      await page.goto(`${base}/${yearEntry.year === defYear ? '' : `?ano=${yearEntry.year}`}`);
+      await saved.waitFor();
+      assert.equal(await text(saved.locator('strong')), senator, 'saved senator is shown on the Câmara home');
       assert.deepEqual(page.errors, [], `no JS errors in Senado flow at ${width}`);
     } finally {
       await page.close();
@@ -3398,6 +3409,9 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
     await page.goto(`${base}/senador/${firstNamed.senatorId}-${slug}${yearParam ? `?${yearParam}` : ''}`);
     await page.waitForSelector('#detail[open] .senator-months');
     assert.ok(await page.locator('#detail .senator-month-row').count() > 0, 'direct senator route shows exercise months without deputy suppliers');
+    await page.locator('#detail [data-p-follow]').click();
+    assert.match(await text(page.locator('.profile-follow-notice')), /^Salvo neste navegador\./);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('clareia-favorites')).length), 1);
 
     const defaultYear = Number(defYear), latest = defaultYear - 1;
     const barePath = `/senador/${firstNamed.senatorId}-${slug}`;
@@ -3832,7 +3846,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await block.getAttribute('aria-roledescription'), null);
       assert.equal(await block.locator('.key-vote-controls').count(), 0);
       assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .p-section-toggle + .p-section-body > .key-vote-home:first-child')), `card starts the body after the Votações heading and toggle at ${width}`);
-      assert.ok(await home.locator('#votacoes').evaluate(el => el.matches('#projetos + #votacoes, #projetos + #em-pauta + #votacoes')), `Votações follows Projetos and optional Em pauta at ${width}`);
+      assert.ok(await home.locator('#projetos + #votacoes').count(), `Votações follows Projetos at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
       assert.ok(blockText.includes('PL 42/2025 — Reforma <teste> "chave"'), `home block shows latest vote title at ${width}: ${blockText}`);
@@ -4168,6 +4182,76 @@ check('attendance: a year without presenca.json has no Presença section and no 
   await page.close();
 });
 
+check('home following band shows suggestions, news and no changes at 390 and 1440', async () => {
+  const noNews = 'Sem novidades desde sua última visita';
+  const empty = 'Acompanhe um representante e veja aqui o que mudou.';
+  for (const width of [390, 1440]) {
+    const page = await at(width, { reducedMotion: 'reduce' });
+    try {
+      const band = page.locator('#home-following'), cards = band.locator('.home-following-people a');
+      const suggestions = band.locator('[data-p-follow]');
+      const checkTargets = async () => {
+        assert.ok(await band.evaluate(el => [...el.querySelectorAll('button, a')].every(target => {
+          const { width, height } = target.getBoundingClientRect();
+          return width >= 44 && height >= 44;
+        })), `band touch targets at ${width}`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `page fits at ${width}`);
+        assert.doesNotMatch(await text(band), /—| -- /);
+      };
+      assert.equal(await text(band.locator('h2')), 'Quem você acompanha');
+      assert.equal(await text(band.locator('p')), empty);
+      const suggestionIds = await suggestions.evaluateAll(els => els.map(el => el.dataset.pFollow));
+      assert.equal(suggestionIds.length, 3);
+      assert.deepEqual(suggestionIds, await page.locator('#saved-list [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow)));
+      await checkTargets();
+
+      const [id] = suggestionIds;
+      await suggestions.first().click();
+      assert.equal(await text(cards.locator('small')), noNews);
+      assert.equal(await cards.locator('.follow-new').count(), 0);
+      await cards.first().click();
+      const follow = page.locator('#detail[open] [data-p-follow]');
+      await follow.click();
+      assert.equal(await text(band.locator('p')), empty, 'unfollowing updates the band behind the profile');
+      await follow.click();
+      assert.equal(await text(page.locator('.profile-follow-notice')), 'Salvo neste navegador. Na próxima visita, as novidades aparecem no topo da página inicial.');
+      await page.keyboard.press('Escape');
+      await band.waitFor({ state: 'visible' });
+      await page.waitForFunction(id => JSON.parse(localStorage.getItem('clareia-last-visit'))?.people?.[id]?.months.length, id);
+
+      const expected = await page.evaluate(id => {
+        const C = window.Clareia, people = [C.person(id), ...C.all().filter(p => p.id !== id).slice(0, 4)];
+        const visit = JSON.parse(localStorage.getItem('clareia-last-visit'));
+        visit.people[id].months = [];
+        localStorage.setItem('clareia-last-visit', JSON.stringify(visit));
+        localStorage.setItem('clareia-favorites', JSON.stringify(people.map(p => p.id)));
+        return people.slice(0, 4).map(p => C.deputyPath(p) + C.yearQuery());
+      }, id);
+      await page.reload();
+      await band.locator('.follow-new').waitFor();
+      assert.equal(await text(cards.first().locator('.follow-new')), 'novo');
+      assert.equal(await text(cards.first().locator('small')), 'novo mês publicado');
+      assert.equal(await text(cards.nth(1).locator('small')), noNews);
+      assert.deepEqual(await cards.evaluateAll(els => els.map(el => el.getAttribute('href'))), expected, 'four profiles in saved order');
+      assert.equal(await cards.locator('.avatar').count(), 4);
+      const all = band.getByRole('link', { name: 'Ver todos (5)' });
+      assert.equal(await all.getAttribute('href'), '#acompanhar');
+      await checkTargets();
+
+      await page.waitForFunction(id => JSON.parse(localStorage.getItem('clareia-last-visit'))?.people?.[id]?.months.length, id);
+      await page.reload();
+      await cards.first().waitFor();
+      await page.waitForLoadState('networkidle');
+      assert.equal(await band.locator('.follow-new').count(), 0);
+      assert.deepEqual(await cards.locator('small').allInnerTexts(), Array(4).fill(noNews));
+      await checkTargets();
+      await page.locator('.footer [data-p=reset-saved]').click();
+      assert.equal(await text(band.locator('p')), empty, 'clearing favorites updates the band in place');
+      assert.deepEqual(page.errors, []);
+    } finally { await page.close(); }
+  }
+});
+
 check('acompanhar: empty state suggests by name for the selected UF (not top spender), and return visit shows novo badge and brief stats', async () => {
   const page = await at(1440);
   try {
@@ -4206,6 +4290,7 @@ check('acompanhar: empty state suggests by name for the selected UF (not top spe
     assert.doesNotMatch(ufCopy, /ranking|mais gastou|mais buscados/i, 'filtered empty state copy avoids ranking terms');
     const ufIds = await page.locator('#saved-list .saved-empty [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow));
     assert.deepEqual(ufIds, info.ufExpected, `suggestions follow ${info.otherUf} sorted by name`);
+    assert.deepEqual(await page.locator('#home-following [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow)), ufIds);
     assert.ok(!ufIds.includes(info.topId), 'empty state does not offer the top spender when another UF is selected');
 
     await page.locator('#scope-chip [data-action=reset]').click();

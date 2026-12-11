@@ -184,7 +184,7 @@
   };
   const initialsOf = name => name.split(' ').filter(Boolean).map(w => w[0]).join('').slice(0, 2);
   function photo(p, fallback = false, size = 'sm') {
-    if (!safeImage(p.photo)) return `<span class="initials" aria-label="${escape(p.name)} — sem retrato">${escape(initialsOf(p.name))}</span>`;
+    if (!safeImage(p.photo)) return `<span class="initials" aria-label="${escape(p.name)}, sem retrato">${escape(initialsOf(p.name))}</span>`;
     const wrap = `<span class="photo"${fallback ? ` data-fallback-name="${escape(p.name)}"` : ''}>`;
     const img = `<img src="${escape(p.photo)}" alt="Retrato oficial de ${escape(p.name)}"`;
     if (/^\/(?:data\/[^/]+|senadores)\/portraits\/\d+\.jpg$/.test(p.photo)) {
@@ -1612,7 +1612,7 @@
       ? `<p class="records-note" role="note">${number(emptyCount)} ${emptyCount === 1 ? 'lançamento sem tipo de despesa ficou' : 'lançamentos sem tipo de despesa ficaram'} fora dos totais desta página.</p>`
       : '<p class="records-note">Lançamentos sem tipo de despesa ficam fora dos totais.</p>';
     const cutoffHtml = yearData?.collectedAt && s.months?.length ? `<p class="context cutoff">${escape(ClareiaView.cutoffLine(s.months.map(m => m.month), s.year, yearData.collectedAt))}</p>` : '';
-    const html = `<div class="profile-head">${avatar({ name, photo: s.photo ?? null }, true, 'lg')}<div><h3>${escape(name)}</h3><p class="context">${ctx} • Código Senado ${escape(s.senatorId)}</p><p class="context">CEAPS ${escape(s.year)} • ${number(s.records)} ${s.records === 1 ? 'registro' : 'registros'}</p>${cutoffHtml}</div></div>` +
+    const html = `<div class="profile-head">${avatar({ name, photo: s.photo ?? null }, true, 'lg')}<div><h3>${escape(name)}</h3><p class="context">${ctx} • Código Senado ${escape(s.senatorId)}</p><p class="context">CEAPS ${escape(s.year)} • ${number(s.records)} ${s.records === 1 ? 'registro' : 'registros'}</p>${cutoffHtml}${window.Clareia.profileFollowButton?.({ senatorId: s.senatorId, year: s.year, name, uf: senatorUf(s), photo: s.photo ?? null }) ?? ''}</div></div>` +
       `<div class="profile-stats"><div class="profile-stat"><span>Despesas em ${escape(s.year)}</span><strong>${money(s.totalCents)}</strong></div><div class="profile-stat"><span>Média por mês de exercício</span><strong>${monthly !== null ? money(monthly) : 'Sem mês de exercício'}</strong></div></div>` +
       `<p class="context">${exercised > 0 ? `${exercised} ${monthsWord(exercised)} com exercício completo ou parcial no ano.` : 'Sem exercício completo ou parcial no ano; fora do ranking por mês.'}</p>${emptyNote}` +
       `<p class="records-note senator-missing-note">Este perfil não mostra % do teto nem presença. No Senado, o teto da cota vale por assento: o titular e os suplentes somam os gastos contra um único teto mensal da UF. ${s.ceiling.some(e => e.monthsWithCeiling > 0 && e.ceilingCents > 0) ? 'Por isso o % aparece no ranking “% do teto por assento”, não aqui.' : `Para ${escape(s.year)} não há teto oficial conhecido, então ainda não há %.`} A presença dos senadores ainda não foi coletada.</p>`;
@@ -1953,7 +1953,7 @@
     const route = { url: withYear(deputyPath(p)), title: `${p.name} — Clareia`, deputyProfile: true, routeHeading, render: () => profile(id, { focusAmendments, routeHeading }) };
     const run = ++amendmentsProfileRun;
     const heading = routeHeading ? 'h1' : 'h3';
-    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><${heading}>${escape(p.name)}</${heading}><p class="context">Deputado(a) federal • ${contextHtml(p)}</p>${socialLinks(p)}</div></div>` +
+    showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><${heading}>${escape(p.name)}</${heading}><p class="context">Deputado(a) federal • ${contextHtml(p)}</p>${socialLinks(p)}${window.Clareia.profileFollowButton?.(p) ?? ''}</div></div>` +
       `<div class="profile-stats"><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="gastos"><span>${state.metric === 'mensal' ? 'Despesa média / mês' : 'Despesas no recorte'}</span><strong>${p.noExercise ? `Sem exercício confirmado em ${state.year}` : p.heldMonths?.length && !p.cells.length ? 'Em revisão' : `${money(value(p, 'gastos'))} ↗︎`}</strong>${(!p.noExercise || p.exerciseReviewMonths?.length) && exclusionNote(p) ? `<small class="held-note">${escape(exclusionNote(p))}</small>` : ''}</button><button class="profile-stat" data-action="evidence" data-id="${id}" data-kind="projetos"><span>Projetos apresentados</span><strong>${p.projects === null ? pending : number(p.projects)}</strong></button>${D.attendanceVersion ? '<button class="profile-stat" id="profile-attendance-stat" data-action="attendance-jump" hidden></button>' : ''}</div>` +
       `<div class="profile-actions-secondary profile-share"><button class="outline-button" data-action="copy-link" data-id="${id}">${icon('share')}<span>Compartilhar</span></button>${D.shareImages ? `<button class="outline-button" data-action="share-image" data-id="${id}">Baixar imagem</button>` : ''}</div>`, true, route);
     afterProfilePaint((body, active) => {
@@ -2185,7 +2185,7 @@
     const target = event.target.closest('[data-action],[data-house],[data-tab],[data-metric],[data-question],[data-year]');
     if (!event.target.closest('.search-wrap')) closeSuggestions();
     if (!target) return;
-    if (target.tagName === 'A' && ['senator-profile', 'votacoes', 'votacao', 'partido', 'methodology'].includes(target.dataset.action)) {
+    if (target.tagName === 'A' && ['profile', 'senator-profile', 'votacoes', 'votacao', 'partido', 'methodology'].includes(target.dataset.action)) {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
       event.preventDefault();
     }
