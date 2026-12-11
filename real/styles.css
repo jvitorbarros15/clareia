@@ -1472,6 +1472,7 @@ body:has(#detail[open] .profile-head h1) #app h1{visibility:hidden}
   .uf-select select{min-height:44px;max-width:100%}
 }
 .news-track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;position:relative}
+.news-track:has(>:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr))}
 .news-card{position:relative;isolation:isolate;min-width:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
 .news-card[data-topic=votacao]{--news-topic-hue:#1d7a6e}
 .news-card[data-topic=projeto]{--news-topic-hue:#6a4fb3}
