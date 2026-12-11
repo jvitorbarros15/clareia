@@ -44,11 +44,11 @@ test('media prefixes like "Áudio:" and "Vídeo -" are dropped from titles, othe
   const xml=rss(['Áudio: CCJ aprova projeto','VÍDEO - Senado vota PEC','Podcast | Semana no Congresso','ASSISTA: Senado aprova projeto','Ao vivo: Câmara vota orçamento','Câmara: comissão aprova PL'].map((t,i)=>rssItem(t,`https://a.test/${i}`,'Wed, 03 Dec 2026 10:00:00 GMT')).join(''));
   assert.deepEqual(parseFeed(xml,{id:'a',name:'A'}).items.map(i=>i.title),['CCJ aprova projeto','Senado vota PEC','Semana no Congresso','Senado aprova projeto','Ao vivo: Câmara vota orçamento','Câmara: comissão aprova PL']);
 });
-test('the article host names the outlet: longest listed domain wins, unknown hosts keep the feed outlet',async()=>{
+test('the article host names the outlet: longest listed domain wins, unknown hosts are dropped',async()=>{
   const sources:NewsSource[]=[{id:'uol',name:'UOL',feeds:['https://uol.test/feed'],domains:['uol.com.br']},{id:'folha',name:'Folha',feeds:[],domains:['folha.uol.com.br']},{id:'piaui',name:'piauí',feeds:[],domains:['piaui.folha.uol.com.br']}];
   const feed=rss([['F','https://www1.folha.uol.com.br/poder/a.shtml'],['P','https://piaui.folha.uol.com.br/b/'],['U','https://noticias.uol.com.br/c.htm'],['X','https://outro.test/d']].map(([t,u])=>rssItem(t,u,hoursAgo(1))).join(''));
   const {items}=await collectItems(sources,async()=>reply(feed),NOW);
-  assert.deepEqual(Object.fromEntries(items.map(i=>[i.title,[i.outlet,i.outletName]])),{F:['folha','Folha'],P:['piaui','piauí'],U:['uol','UOL'],X:['uol','UOL']});
+  assert.deepEqual(Object.fromEntries(items.map(i=>[i.title,[i.outlet,i.outletName]])),{F:['folha','Folha'],P:['piaui','piauí'],U:['uol','UOL']});
 });
 test('every configured outlet lists the domains of its articles',async()=>{
   const sources=JSON.parse(await fs.readFile('config/news-sources.json','utf8')) as NewsSource[];
@@ -125,6 +125,8 @@ test('classification uses the first matching topic and counts distinct keyword h
     ['Ações da empresa sobem após compra de avião','fora-do-escopo',0.9],
     ['Oferta especial inclui plano PL sem desconto','fora-do-escopo',0.9],
     ['Galho partido ao meio cai na estrada','fora-do-escopo',0.9],
+    ['Universidade amplia cotas raciais no vestibular','fora-do-escopo',0.9],
+    ['Deputado usa cota parlamentar para fretar jatinho','gastos-emendas',0.6],
   ];
   for(const [title,topic,confidence] of cases){
     assert.deepEqual(classifyByRules(title),{topic,confidence,probability:confidence},title);
@@ -148,6 +150,13 @@ test('the carousel keeps at most 4 important in-scope clusters, newest first, on
   assert.deepEqual(picked.map(c=>c.representative.title.endsWith('5a')||c.representative.title.endsWith('4a')||c.representative.title.endsWith('3a')||c.representative.title.endsWith('2a')),[true,true,true,true]);
   assert.ok(picked.every((c,i)=>i===0||picked[i-1].latest>=c.latest));
   assert.ok(picked.every(c=>c.outlets.length===2));
+});
+test('held justica clusters do not take carousel slots from other topics',()=>{
+  const all=[...pair(0,'justica',1),...pair(1,'justica',2),...pair(2,'votacao',3),...pair(3,'agenda',4)];
+  const clusters=buildClusters(clusterItems(all).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
+  const picked=pickCarousel(clusters,2);
+  assert.equal(picked.filter(c=>c.topic!=='justica').length,2);
+  assert.equal(picked.filter(c=>c.topic==='justica').length,2);
 });
 test('out-of-scope clusters and single-outlet clusters never reach the carousel',()=>{
   const clusters=buildClusters(clusterItems([...pair(0,'fora-do-escopo',1),item('g1','Câmara vota PEC dos precatórios hoje',1,'votacao')]).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));

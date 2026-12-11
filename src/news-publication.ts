@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {CAROUSEL_MAX, OUT_OF_SCOPE, TOPICS} from './news.ts';
+import {CAROUSEL_MAX, OUT_OF_SCOPE, TOPICS, mentionsCrime} from './news.ts';
 import type {Topic} from './news.ts';
 
 type NewsItem = {
@@ -45,7 +45,18 @@ export async function readNewsPublication(root: string, now = Date.now()): Promi
   }
   if (!dated(run?.generatedAt) || !Array.isArray(run?.items)) return {reason: 'carousel.json inválido'};
   if (now - Date.parse(run.generatedAt) > 72 * 3600e3) return {reason: 'coleta com mais de 72 h'};
-  const items = run.items.flatMap(publicItem).slice(0, CAROUSEL_MAX);
+  // Headlines about crime and courts name people; they reach the home only after the owner lists their URL
+  // in approved.json at the root of the collections, which outlives each new collection folder.
+  let approved = new Set<string>();
+  try {
+    const list: unknown = JSON.parse(await fs.readFile(path.join(root, 'approved.json'), 'utf8'));
+    if (Array.isArray(list)) approved = new Set(list.filter(nonempty));
+    else console.warn('approved.json não é uma lista de URLs; nenhuma notícia de crime ou tribunal será publicada');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('approved.json ilegível; nenhuma notícia de crime ou tribunal será publicada');
+  }
+  const held = (item: NewsItem) => (item.topic === 'justica' || mentionsCrime(item.title)) && !approved.has(item.url);
+  const items = run.items.flatMap(publicItem).filter((item: NewsItem) => !held(item)).slice(0, CAROUSEL_MAX);
   if (items.length < 2) return {reason: 'menos de 2 itens válidos'};
   return {news: {generatedAt: run.generatedAt, items}};
 }

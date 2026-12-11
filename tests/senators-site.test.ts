@@ -343,7 +343,7 @@ function bootAppJs(opts:{
   const dialog={
     open:false,
     scrollTop:0,
-    classList:{remove(){},add(){}},
+    classList:{remove(){},add(){},toggle(){}},
     showModal(){this.open=true;},
     close(){if(!this.open)return;this.open=false;for(const fn of dialogListeners.get('close')??[])fn();},
     contains(){return false;},
@@ -352,10 +352,12 @@ function bootAppJs(opts:{
   const makeBox=()=>({
     id:'',className:'',innerHTML:'',textContent:'',hidden:false,value:'',
     attrs:{} as Record<string,string>,
+    classList:{remove(){},toggle(){}},
     dataset:{} as Record<string,string>,
     setAttribute(k:string,v:string){this.attrs[k]=String(v);},
     focus(_opts?:unknown){},
     scrollIntoView(){},
+    insertAdjacentHTML(_position:string,html:string){this.innerHTML+=html;},
     before(){},
     getBoundingClientRect(){return {left:0,top:0,width:100,height:40};},
   });
@@ -490,10 +492,14 @@ function bootAppJs(opts:{
     dispatchEvent(event:{type:string}){for(const fn of docListeners.get(event.type)??[])fn(event);},
   };
   class CustomEvent{type:string;constructor(type:string){this.type=type;}}
-  const unrefTimeout=(fn:()=>void,ms?:number)=>{const t=setTimeout(fn,ms);t.unref?.();return t;};
+  const unrefTimeout=(fn:()=>void,ms?:number)=>{
+    if(ms===0){queueMicrotask(fn);return;}
+    const t=setTimeout(fn,ms);t.unref?.();return t;
+  };
   const sandbox:Record<string,unknown>={
     window:win,document:doc,location:loc,history,ClareiaView,URL,URLSearchParams,CustomEvent,
     matchMedia:()=>({matches:true,addEventListener(){}}),setTimeout:unrefTimeout,clearTimeout,
+    requestAnimationFrame:(fn:()=>void)=>setImmediate(fn),
     fetch:opts.fetchImpl??(async()=>({ok:false,status:404,json:async()=>({})})),
   };
   vm.runInNewContext(APP_JS,sandbox);
@@ -730,9 +736,10 @@ test('deputy routes use published expenses and keep the name when an explicit ye
   }
 });
 
-test('the deputy registration metadata sentence is inside collapsed profile details',()=>{
+test('the deputy registration metadata sentence is inside collapsed profile details',async()=>{
   const app=bootAppJs();
   app.clareia.openRoute({type:'deputado',id:'1',slug:'ana-souza'});
+  await flush();
   const html=app.elements['#detail-body'].innerHTML;
   const details=/<details class="profile-details">([\s\S]*?)<\/details>/.exec(html);
   assert.ok(details);
@@ -1110,7 +1117,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   assert.match(rankHtml,/<span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-sm.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="240" height="320" loading="lazy"><\/picture>/);
   assert.match(rankHtml,/Senador\(a\) · <button [^>]*>MDB<\/button><span [^>]*> Era PSD até jan\/2025\. Agora MDB\.<\/span> · GO/);
   assert.ok(rankHtml.includes('Senador(a) · PE'));
-  assert.ok(rankHtml.includes('class="initials" aria-label="Fernando Dueire — sem retrato">FD</span>'));
+  assert.ok(rankHtml.includes('class="initials" aria-label="Fernando Dueire, sem retrato">FD</span>'));
 
   // Open profile for 5899 and verify header photo, context line and per-month party
   app.clareia.openRoute({type:'senador',id:'5899',slug:'vanderlan-cardoso'});
@@ -1143,7 +1150,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   assert.equal(replaced.length,1,'senator image error replaces photo wrapper');
   assert.equal(replaced[0].className,'initials');
   assert.equal(replaced[0].textContent,'VC');
-  assert.equal(replaced[0].attrs['aria-label'],'Vanderlan Cardoso — sem retrato');
+  assert.equal(replaced[0].attrs['aria-label'],'Vanderlan Cardoso, sem retrato');
 
   const deputyReplaced:unknown[]=[];
   const deputyWrap={dataset:{},replaceWith(el:unknown){deputyReplaced.push(el);}};

@@ -52,7 +52,7 @@ async function bootAppJs(search: string, allExcluded = false) {
       static createObjectURL(blob: Blob) { downloads.push(blob); return 'blob:test'; }
       static revokeObjectURL() {}
     },
-    CustomEvent: class {}, matchMedia: () => ({ matches: true }), setTimeout: () => 0, clearTimeout() {},
+    CustomEvent: class {}, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0, setTimeout: () => 0, clearTimeout() {},
     fetch: async (url: string) => ({ ok: responses.has(url), json: async () => responses.get(url) }),
     document: {
       body: { ...box(), appendChild(el: { src: string; onload: () => void }) {

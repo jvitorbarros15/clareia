@@ -29,13 +29,20 @@ async function at(width, { height = 900, reducedMotion = 'no-preference', search
   if (init) await page.addInitScript(init);
   if (before) await before(page);
   await page.goto(search ? `${base}/${search}` : base);
-  await page.waitForSelector('.full-portal');
+  await page.waitForSelector(/^(?:(?:deputado|senador)\/|votacoes(?:\?|$))/.test(search) ? '#detail[open]' : '.full-portal');
   return page;
 }
 
 async function openMobileSections(page, ...ids) {
   if (page.viewportSize().width > 560) return;
   for (const id of ids) await page.locator(`#${id} > .p-section-toggle[aria-expanded=false]`).click();
+}
+
+// Playwright's selectOption skips native picker activation.
+async function selectPerson(page, id, value) {
+  const select = page.locator('#' + id);
+  await select.evaluate(el => el.focus({ preventScroll: true }));
+  await select.selectOption(value);
 }
 
 // Records are fetched when a list opens: wait until the loading note has been replaced.
@@ -67,6 +74,43 @@ async function openRecords(page, personId) {
   await page.locator('#detail [data-action=records]').click();
   await recordsShown(page);
 }
+
+check('opening a deputy profile at 1440 shows the header within the performance budget', async () => {
+  const page = await at(1440);
+  const trigger = page.locator('.directory-actions [data-action=profile]').first();
+  await trigger.evaluate(button => {
+    button.addEventListener('click', () => {
+      const start = performance.now();
+      let longest = 0;
+      const collect = entries => {
+        for (const entry of entries) {
+          if (entry.startTime + entry.duration >= start) longest = Math.max(longest, entry.duration);
+        }
+      };
+      const observer = new PerformanceObserver(list => collect(list.getEntries()));
+      observer.observe({ type: 'longtask', buffered: true });
+      const frame = () => {
+        const header = document.querySelector('#detail[open] .profile-head :is(h1,h3)');
+        if (!header?.getClientRects().length || getComputedStyle(header).visibility !== 'visible') {
+          requestAnimationFrame(frame);
+          return;
+        }
+        const headerMs = performance.now() - start;
+        // Include the first wave of secondary rendering.
+        setTimeout(() => {
+          collect(observer.takeRecords());
+          observer.disconnect();
+          window.profileTiming = { headerMs, longest };
+        }, 600);
+      };
+      requestAnimationFrame(frame);
+    }, { capture: true, once: true });
+  });
+  await trigger.click();
+  const timing = await (await page.waitForFunction(() => window.profileTiming, null, { timeout: 5000 })).jsonValue();
+  assert.ok(timing.headerMs < 1000, `profile header took ${Math.round(timing.headerMs)} ms`);
+  assert.ok(timing.longest <= 400, `longest task took ${Math.round(timing.longest)} ms`);
+});
 
 // Expected values come from the published files, read once here in integer cents, independently of the page code.
 let loaded;
@@ -147,7 +191,7 @@ check('no JS errors on load at 1440 and 390', async () => {
   }
 });
 
-check('Em pauta carousel appears before Votações and fits the page at 390 and 1440', async () => {
+check('Em pauta carousel appears after the home following band and fits the page at 390 and 1440', async () => {
   const topics = {
     votacao: ['/votacoes', 'Ver votações'],
     projeto: ['#projetos', 'Ver projetos'],
@@ -176,12 +220,13 @@ check('Em pauta carousel appears before Votações and fits the page at 390 and 
       const dockLink = page.locator('.section-dock a[href="#em-pauta"]');
       assert.equal(await carousel.count(), 0, 'no carousel while the feed is pending');
       assert.equal(await dockLink.count(), 0, 'no dock link while the feed is pending');
+      assert.ok(await page.locator('.editorial-hero + #home-following').count(), 'band follows the hero without a feed');
       releaseFeed();
       await carousel.waitFor({state: 'visible'});
-      assert.equal(await carousel.evaluate(section => section.nextElementSibling?.id), 'votacoes');
+      assert.equal(await carousel.evaluate(section => section.previousElementSibling?.id), 'home-following');
       assert.equal(await carousel.locator('.p-section-toggle').count(), 0);
       assert.equal(await text(dockLink), 'Em pauta');
-      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.hash), '#votacoes');
+      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.pathname), '/rankings');
       await dockLink.click();
       await page.waitForFunction(() => {
         const {top} = document.querySelector('#em-pauta').getBoundingClientRect();
@@ -684,8 +729,8 @@ check('short heading hierarchy', async () => {
     });
     return {
       h1: pick('h1', 'x'),
-      // "Quem entra nas comparações" is a small accent label by design, not a section title.
-      h2: pick('main section h2, .full-portal section h2', '.bar-section, .universe'),
+      // The universe label and the compact following band have their own scale.
+      h2: pick('main section h2, .full-portal section h2', '.bar-section, .universe, #home-following'),
       h3: pick('main section h3, .full-portal section h3', '.person-name, .directory-person, .timeline-event'),
     };
   });
@@ -1155,8 +1200,8 @@ async function adjustmentPair(data) {
 }
 const pickPair = async (page, data, a, b) => {
   await page.locator('#comparacao').scrollIntoViewIfNeeded();
-  await page.locator('#compare-a').selectOption(String(data.people.find(p => p.name === a).id));
-  await page.locator('#compare-b').selectOption(String(data.people.find(p => p.name === b).id));
+  await selectPerson(page, 'compare-a', String(data.people.find(p => p.name === a).id));
+  await selectPerson(page, 'compare-b', String(data.people.find(p => p.name === b).id));
 };
 
 check('search category terms do not over-match', async () => {
@@ -2213,6 +2258,7 @@ check('changing the deputy swaps the activity list without blanking the section'
   await page.locator('#votes-rows .activity-item').first().waitFor();
   const before = await text(page.locator('#votes-rows .activity-item').first());
   await page.evaluate(() => { window.__section = document.querySelector('#votes-list'); window.__blank = 0; new MutationObserver(() => { if (/Carregando/.test(document.querySelector('#votes-list')?.textContent || '')) window.__blank++; }).observe(document.querySelector('#votacoes'), { childList: true, subtree: true }); });
+  await page.locator('#activity-votes').focus();
   const other = await page.locator('#activity-votes option').nth(1).getAttribute('value');
   await page.locator('#activity-votes').selectOption(other);
   await page.waitForFunction(old => document.querySelector('#votes-rows .activity-item')?.textContent.replace(/\s+/g, ' ').trim() !== old, before);
@@ -2416,10 +2462,15 @@ check('deputy lists are alphabetical, complete and searchable through visible su
   const page = await at(1440);
   const total = await page.evaluate(() => window.Clareia.all().length);
   for (const id of ['compare-a', 'compare-b']) {
-    const names = await page.locator(`#${id} option`).allInnerTexts();
+    const select = page.locator(`#${id}`);
+    const options = select.locator('option');
+    assert.equal(await options.count(), 1, `${id} mounts only the selected deputy before focus`);
+    await select.focus();
+    const names = await options.allInnerTexts();
     assert.equal(names.length, total, `${id} lists every deputy`);
     assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'pt-BR')), `${id} sorted`);
   }
+  await page.locator('#compare-a').focus();
   const options = await page.locator('#compare-a option').evaluateAll(os => os.map(o => ({ value: o.value, text: o.textContent })));
   const current = await page.locator('#compare-a').inputValue(), target = options.find(o => o.value !== current), word = target.text.split(' · ')[0].split(' ')[0].toLowerCase();
   await page.locator('#compare-a-filter').fill(word);
@@ -3320,6 +3371,16 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
         assert.equal(overflow.page, false, 'no page horizontal overflow at 390 with senator profile');
         assert.equal(overflow.dialog, false, 'no dialog horizontal overflow at 390 in senator profile');
       }
+      const senator = await text(page.locator('#detail .profile-head h3'));
+      const profilePath = new URL(page.url()).pathname;
+      await page.locator('#detail [data-p-follow]').click();
+      await page.keyboard.press('Escape');
+      const saved = page.locator(`#home-following a[href^="${profilePath}"]`);
+      await saved.waitFor();
+      assert.equal(await text(saved.locator('strong')), senator);
+      await page.goto(`${base}/${yearEntry.year === defYear ? '' : `?ano=${yearEntry.year}`}`);
+      await saved.waitFor();
+      assert.equal(await text(saved.locator('strong')), senator, 'saved senator is shown on the Câmara home');
       assert.deepEqual(page.errors, [], `no JS errors in Senado flow at ${width}`);
     } finally {
       await page.close();
@@ -3348,6 +3409,9 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
     await page.goto(`${base}/senador/${firstNamed.senatorId}-${slug}${yearParam ? `?${yearParam}` : ''}`);
     await page.waitForSelector('#detail[open] .senator-months');
     assert.ok(await page.locator('#detail .senator-month-row').count() > 0, 'direct senator route shows exercise months without deputy suppliers');
+    await page.locator('#detail [data-p-follow]').click();
+    assert.match(await text(page.locator('.profile-follow-notice')), /^Salvo neste navegador\./);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('clareia-favorites')).length), 1);
 
     const defaultYear = Number(defYear), latest = defaultYear - 1;
     const barePath = `/senador/${firstNamed.senatorId}-${slug}`;
@@ -3782,7 +3846,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await block.getAttribute('aria-roledescription'), null);
       assert.equal(await block.locator('.key-vote-controls').count(), 0);
       assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .p-section-toggle + .p-section-body > .key-vote-home:first-child')), `card starts the body after the Votações heading and toggle at ${width}`);
-      assert.ok(await home.locator('#votacoes').evaluate(el => el.matches('#projetos + #votacoes, #projetos + #em-pauta + #votacoes')), `Votações follows Projetos and optional Em pauta at ${width}`);
+      assert.ok(await home.locator('#projetos + #votacoes').count(), `Votações follows Projetos at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
       assert.ok(blockText.includes('PL 42/2025 — Reforma <teste> "chave"'), `home block shows latest vote title at ${width}: ${blockText}`);
@@ -4118,6 +4182,76 @@ check('attendance: a year without presenca.json has no Presença section and no 
   await page.close();
 });
 
+check('home following band shows suggestions, news and no changes at 390 and 1440', async () => {
+  const noNews = 'Sem novidades desde sua última visita';
+  const empty = 'Acompanhe um representante e veja aqui o que mudou.';
+  for (const width of [390, 1440]) {
+    const page = await at(width, { reducedMotion: 'reduce' });
+    try {
+      const band = page.locator('#home-following'), cards = band.locator('.home-following-people a');
+      const suggestions = band.locator('[data-p-follow]');
+      const checkTargets = async () => {
+        assert.ok(await band.evaluate(el => [...el.querySelectorAll('button, a')].every(target => {
+          const { width, height } = target.getBoundingClientRect();
+          return width >= 44 && height >= 44;
+        })), `band touch targets at ${width}`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `page fits at ${width}`);
+        assert.doesNotMatch(await text(band), /—| -- /);
+      };
+      assert.equal(await text(band.locator('h2')), 'Quem você acompanha');
+      assert.equal(await text(band.locator('p')), empty);
+      const suggestionIds = await suggestions.evaluateAll(els => els.map(el => el.dataset.pFollow));
+      assert.equal(suggestionIds.length, 3);
+      assert.deepEqual(suggestionIds, await page.locator('#saved-list [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow)));
+      await checkTargets();
+
+      const [id] = suggestionIds;
+      await suggestions.first().click();
+      assert.equal(await text(cards.locator('small')), noNews);
+      assert.equal(await cards.locator('.follow-new').count(), 0);
+      await cards.first().click();
+      const follow = page.locator('#detail[open] [data-p-follow]');
+      await follow.click();
+      assert.equal(await text(band.locator('p')), empty, 'unfollowing updates the band behind the profile');
+      await follow.click();
+      assert.equal(await text(page.locator('.profile-follow-notice')), 'Salvo neste navegador. Na próxima visita, as novidades aparecem no topo da página inicial.');
+      await page.keyboard.press('Escape');
+      await band.waitFor({ state: 'visible' });
+      await page.waitForFunction(id => JSON.parse(localStorage.getItem('clareia-last-visit'))?.people?.[id]?.months.length, id);
+
+      const expected = await page.evaluate(id => {
+        const C = window.Clareia, people = [C.person(id), ...C.all().filter(p => p.id !== id).slice(0, 4)];
+        const visit = JSON.parse(localStorage.getItem('clareia-last-visit'));
+        visit.people[id].months = [];
+        localStorage.setItem('clareia-last-visit', JSON.stringify(visit));
+        localStorage.setItem('clareia-favorites', JSON.stringify(people.map(p => p.id)));
+        return people.slice(0, 4).map(p => C.deputyPath(p) + C.yearQuery());
+      }, id);
+      await page.reload();
+      await band.locator('.follow-new').waitFor();
+      assert.equal(await text(cards.first().locator('.follow-new')), 'novo');
+      assert.equal(await text(cards.first().locator('small')), 'novo mês publicado');
+      assert.equal(await text(cards.nth(1).locator('small')), noNews);
+      assert.deepEqual(await cards.evaluateAll(els => els.map(el => el.getAttribute('href'))), expected, 'four profiles in saved order');
+      assert.equal(await cards.locator('.avatar').count(), 4);
+      const all = band.getByRole('link', { name: 'Ver todos (5)' });
+      assert.equal(await all.getAttribute('href'), '#acompanhar');
+      await checkTargets();
+
+      await page.waitForFunction(id => JSON.parse(localStorage.getItem('clareia-last-visit'))?.people?.[id]?.months.length, id);
+      await page.reload();
+      await cards.first().waitFor();
+      await page.waitForLoadState('networkidle');
+      assert.equal(await band.locator('.follow-new').count(), 0);
+      assert.deepEqual(await cards.locator('small').allInnerTexts(), Array(4).fill(noNews));
+      await checkTargets();
+      await page.locator('.footer [data-p=reset-saved]').click();
+      assert.equal(await text(band.locator('p')), empty, 'clearing favorites updates the band in place');
+      assert.deepEqual(page.errors, []);
+    } finally { await page.close(); }
+  }
+});
+
 check('acompanhar: empty state suggests by name for the selected UF (not top spender), and return visit shows novo badge and brief stats', async () => {
   const page = await at(1440);
   try {
@@ -4156,11 +4290,12 @@ check('acompanhar: empty state suggests by name for the selected UF (not top spe
     assert.doesNotMatch(ufCopy, /ranking|mais gastou|mais buscados/i, 'filtered empty state copy avoids ranking terms');
     const ufIds = await page.locator('#saved-list .saved-empty [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow));
     assert.deepEqual(ufIds, info.ufExpected, `suggestions follow ${info.otherUf} sorted by name`);
+    assert.deepEqual(await page.locator('#home-following [data-p-follow]').evaluateAll(els => els.map(el => el.dataset.pFollow)), ufIds);
     assert.ok(!ufIds.includes(info.topId), 'empty state does not offer the top spender when another UF is selected');
 
     await page.locator('#scope-chip [data-action=reset]').click();
-    await page.locator('#compare-a').selectOption(info.topId);
-    await page.locator('#compare-b').selectOption(info.otherId);
+    await selectPerson(page, 'compare-a', info.topId);
+    await selectPerson(page, 'compare-b', info.otherId);
     await page.locator(`#comparacao [data-p-follow="${info.topId}"]`).click();
     assert.equal(await page.locator('#acompanhar .follow-new').count(), 0, 'newly followed deputy has no novo badge');
     assert.equal(await page.locator('#acompanhar .follow-news').count(), 0, 'no news list right after following');
@@ -4258,7 +4393,7 @@ check('acompanhar: timeline shows the full history of one person', async () => {
       await headings.first().waitFor();
       await page.waitForLoadState('networkidle');
       page.on('request', request => urls.push(request.url()));
-      await page.locator('#timeline-person').selectOption(info.id);
+      await selectPerson(page, 'timeline-person', info.id);
     } else {
       page.on('request', request => urls.push(request.url()));
       await page.locator('#timeline-person').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));

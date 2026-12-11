@@ -27,7 +27,7 @@ export type Classify=(text:string)=>Classification|Promise<Classification>;
 
 const RULE_KEYWORDS={
   spending:[
-    /\bcotas?\b/, /\bceaps?\b/, /\breembolsos?\b/, /\bverbas? de gabinete\b/,
+    /\bcotas? parlamentar(?:es)?\b/, /\bcota para o exercicio\b/, /\bceaps?\b/, /\breembolsos?\b/, /\bverbas? de gabinete\b/,
     /\bemendas? parlamentar(?:es)?\b/, /\bemendas? pix\b/, /\bemendas? de relator\b/, /\bemendas? de bancada\b/, /\blicita(?:cao|coes)\b/,
     /\bdiarias\b/, /\bpassagens pagas\b/, /\bauxilio[- ]moradia\b/, /\bsalario de parlamentar\b/,
   ],
@@ -80,6 +80,8 @@ const RULE_KEYWORDS={
 };
 
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+
+export const mentionsCrime=(text:string)=>{const normalized=normalize(text).replace(/\s+/g,' ');return RULE_KEYWORDS.crime.some(keyword=>keyword.test(normalized));};
 
 export function classifyByRules(text:string):Classification{
   const normalized=normalize(text).replace(/\s+/g,' ');
@@ -222,7 +224,12 @@ export async function collectItems(sources:NewsSource[],fetchImpl:FetchLike,now:
     try{const {items,skipped}=parseFeed(await fetchFeed(url,fetchImpl),s);return {items,status:{outlet:s.id,url,ok:true,items:items.length,...(skipped?{error:`${skipped} entradas ignoradas (sem título, data ou URL https)`}:{})} as FeedStatus};}
     catch(e){return {items:[] as NewsItem[],status:{outlet:s.id,url,ok:false,items:0,error:e instanceof Error?e.message:String(e)} as FeedStatus};}
   }));
-  const results=await pool(jobs,concurrency),all=results.flatMap(r=>r.items).map(i=>{const o=outletOf(i.url,sources);return o&&o.id!==i.outlet?{...i,outlet:o.id,outletName:o.name}:i;});
+  const results=await pool(jobs,concurrency),all=results.flatMap(r=>r.items).flatMap(i=>{
+    // A link to a host no source owns would show under the feed's name, so it is dropped when the feed lists its domains.
+    const o=outletOf(i.url,sources);
+    if(!o)return sources.find(s=>s.id===i.outlet)?.domains?.length?[]:[i];
+    return o.id!==i.outlet?[{...i,outlet:o.id,outletName:o.name}]:[i];
+  });
   const recent=all.filter(i=>inWindow(i,now));
   return {items:dedupeByUrl(recent).sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)||a.url.localeCompare(b.url)),feeds:results.map(r=>r.status),outsideWindow:all.length-recent.length};
 }
@@ -260,6 +267,7 @@ export function buildClusters(groups:ClassifiedItem[][]):Cluster[]{
   });
 }
 
+const awaitsApproval=(c:Cluster)=>c.topic==='justica'||mentionsCrime(c.representative.title);
 export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
   const perTopic=new Map<Topic,number>();
   return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE&&c.representative.probability>=CAROUSEL_MIN_PROBABILITY)
@@ -269,7 +277,9 @@ export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
       if(count>=2)return false;
       perTopic.set(c.topic,count+1);
       return true;
-    }).slice(0,max);
+    })
+    // justica waits for the owner's approval at publication, so it must not push other topics out of the run.
+    .filter((c,_,all)=>awaitsApproval(c)||all.filter(x=>!awaitsApproval(x)).indexOf(c)<max);
 }
 
 export async function classifyAll(items:NewsItem[],groups:NewsItem[][],classify:Classify):Promise<ClassifiedItem[][]>{
@@ -296,11 +306,13 @@ export const carouselEntry=(c:Cluster)=>({topic:c.topic,title:c.representative.t
 
 export function reviewMarkdown(r:RunResult):string{
   const low=r.items.filter(i=>i.topic!==OUT_OF_SCOPE&&i.confidence<LOW_CONFIDENCE),flagged=r.items.filter(i=>i.topic===OUT_OF_SCOPE&&looksPolitical(i)),failed=r.feeds.filter(f=>!f.ok||f.error);
+  const held=r.carousel.filter(awaitsApproval);
   const line=(i:ClassifiedItem)=>`- [${i.outletName}] ${i.title} (${i.topic}, ${Math.round(i.confidence*100)}%) ${i.url}`;
   return [
     `# Revisão ${r.runId}`,'',
     `Itens mantidos: ${r.items.length}. Grupos importantes: ${r.clusters.filter(c=>c.important).length}. No carrossel: ${r.carousel.length}.`,'',
     `## Carrossel (${r.carousel.length})`,'',...(r.carousel.length?r.carousel.map(c=>`- ${c.representative.title} (${c.topic}, ${Math.round(Math.min(...c.items.filter(i=>i.topic===c.topic).map(i=>i.confidence))*100)}% de confiança da regra no pior item) - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum item importante em escopo.']),'',
+    `## Justiça aguardando aprovação (${held.length})`,'','Só entram na home as URLs listadas em approved.json na pasta das coletas (data/private/news/approved.json), por exemplo ["https://..."]. Manchetes de outros temas com palavras de crime também ficam retidas até a aprovação.','',...(held.length?held.map(c=>`- ${c.representative.title} - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum.']),'',
     `## Feeds com falha ou aviso (${failed.length})`,'',...(failed.length?failed.map(f=>`- ${f.outlet} ${f.url}: ${f.ok?'aviso':'FALHA'}${f.error?' - '+f.error:''}`):['Nenhum.']),'',
     `## Fontes sem feed público (${r.noFeed.length})`,'',...(r.noFeed.length?r.noFeed.map(s=>`- ${s.name}: ${s.note??'sem feed'}`):['Nenhuma.']),'',
     `## Tema em escopo com confiança da regra abaixo de ${LOW_CONFIDENCE*100}% (${low.length})`,'',...(low.length?low.map(line):['Nenhum.']),'',
