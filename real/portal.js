@@ -641,11 +641,11 @@
         <div class="home-following-suggestions">${followSuggestions().map(p => `<button type="button" class="outline-button" data-p-follow="${esc(p.id)}">Acompanhar ${esc(p.name)}</button>`).join('')}</div></div>`;
     }
     return `<div class="home-following-heading">${heading}${count > 4 ? `<a href="#acompanhar">Ver todos (${count})</a>` : ''}</div>
-      <div class="home-following-people">${[...state.favorites].slice(0, 4).map(id => {
+      <div class="home-following-people">${[...state.favorites].sort((a, b) => Boolean(visitNews.get(b)?.length) - Boolean(visitNews.get(a)?.length)).slice(0, 4).map(id => {
         const p = followedPerson(id), changes = visitNews.get(id);
         return `<a ${followedProfileAttrs(p)}><span aria-hidden="true">${C.avatar(p)}</span><span><strong>${esc(p.name)}</strong>
           <span class="home-following-uf">${esc(p.uf ?? '')}${changes?.length ? ' <span class="follow-new">novo</span>' : ''}</span>
-          <small>${changes?.length ? followChangeLine(changes) : 'Sem novidades desde sua última visita'}</small></span></a>`;
+          <small>${changes?.length ? followChangeLine(changes) : String(id).startsWith('senador-') ? 'Abrir perfil' : 'Sem novidades desde sua última visita'}</small></span></a>`;
       }).join('')}</div>`;
   }
   function savedList() {
@@ -1299,7 +1299,8 @@
           ?? section?.querySelector('[data-p-follow], #home-following-title');
         replacement?.focus({preventScroll:true});
       }
-      const message = on ? 'Salvo neste navegador. Na próxima visita, as novidades aparecem no topo da página inicial.' : 'Perfil removido do acompanhamento.';
+      // Visit news covers deputies only, so a senator gets no promise of news.
+      const message = on ? (String(id).startsWith('senador-') ? 'Salvo neste navegador.' : 'Salvo neste navegador. Na próxima visita, as novidades aparecem no topo da página inicial.') : 'Perfil removido do acompanhamento.';
       if (notice) notice.textContent = message;
       else C.toast(on ? 'Perfil salvo neste navegador.' : message);
       return;
