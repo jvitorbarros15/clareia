@@ -223,10 +223,10 @@ check('Em pauta carousel appears after the home following band and fits the page
       assert.ok(await page.locator('.editorial-hero + #home-following').count(), 'band follows the hero without a feed');
       releaseFeed();
       await carousel.waitFor({state: 'visible'});
-      assert.equal(await carousel.evaluate(section => section.previousElementSibling?.id), 'votacoes');
+      assert.equal(await carousel.evaluate(section => section.nextElementSibling?.id), 'votacoes');
       assert.equal(await carousel.locator('.p-section-toggle').count(), 0);
       assert.equal(await text(dockLink), 'Em pauta');
-      assert.equal(await dockLink.evaluate(link => link.previousElementSibling?.getAttribute('href')), '#votacoes');
+      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.getAttribute('href')), '#votacoes');
       await dockLink.click();
       await page.waitForFunction(() => {
         const {top} = document.querySelector('#em-pauta').getBoundingClientRect();
@@ -2753,7 +2753,7 @@ check('static pages load at their own URLs and the footer links reach them', asy
     await page.waitForSelector('main.text-page h1');
     assert.equal(clean(await page.locator('#main h1').innerText()), heading, route);
     assert.equal(await page.evaluate(() => window.__homeFlash), false, `${route} drew the home first`);
-    assert.match(await page.title(), /— Clareia$/, route);
+    assert.match(await page.title(), / \| Clareia$/, route);
     assert.deepEqual(errors, [], `${route} errors`);
     await page.close();
   }
