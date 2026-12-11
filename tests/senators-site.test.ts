@@ -958,8 +958,8 @@ test('senatorDescription and renderSenator include distinct parties and photo me
 
   const jsonLd=(html:string)=>{const m=/<script type="application\/ld\+json">([^<]*)<\/script>/.exec(html);return m?JSON.parse(m[1]):null;};
   const withoutPhoto=renderSenator(shell,{...base,photo:null},SITE);
-  assert.equal(meta(withoutPhoto,'og:image'),`${SITE}/icon-512.png`);
-  assert.equal(meta(withoutPhoto,'twitter:image'),`${SITE}/icon-512.png`);
+  assert.equal(meta(withoutPhoto,'og:image'),`${SITE}/share-default.jpg`);
+  assert.equal(meta(withoutPhoto,'twitter:image'),`${SITE}/share-default.jpg`);
   assert.equal(jsonLd(withoutPhoto).image,undefined);
 
   const withPhoto=renderSenator(shell,{...base,photo:'/senadores/portraits/5899.jpg'},SITE);
@@ -1036,7 +1036,7 @@ test('buildSite copies valid senator JPEGs, skips missing/corrupt files, and wir
     assert.equal(ld5899.image,`${SITE}/senadores/portraits/5899.jpg`);
 
     const html5917=await fs.readFile(path.join(dist,'senador','5917-fernando-dueire.html'),'utf8');
-    assert.equal(meta(html5917,'og:image'),`${SITE}/icon-512.png`);
+    assert.equal(meta(html5917,'og:image'),`${SITE}/share-default.jpg`);
     const ld5917=JSON.parse(/<script type="application\/ld\+json">([^<]*)<\/script>/.exec(html5917)![1]);
     assert.equal(ld5917.image,undefined);
   }finally{
@@ -1450,8 +1450,8 @@ test('renderSenator and writePrerendered point og:image to the senator share ima
     assert.equal(meta(html5899,'og:image:height'),'630');
     assert.equal(meta(html5899,'twitter:card'),'summary_large_image');
     const html5917=await fs.readFile(path.join(dir,'senador','5917-fernando-dueire.html'),'utf8');
-    assert.equal(meta(html5917,'og:image'),`${SITE}/icon-512.png`);
-    assert.equal(meta(html5917,'twitter:card'),'summary');
+    assert.equal(meta(html5917,'og:image'),`${SITE}/share-default.jpg`);
+    assert.equal(meta(html5917,'twitter:card'),'summary_large_image');
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
 

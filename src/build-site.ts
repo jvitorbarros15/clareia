@@ -299,7 +299,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     if(scanCpfs(indexJson,new Set()))throw new Error('Identificador privado no índice de emendas');
     await fs.writeFile(path.join(dir,'index.json'),indexJson);
   }
-  for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','search.js','key-votes.js','app.js','portal.js','styles.css','_headers','icon.svg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
+  for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','search.js','key-votes.js','app.js','portal.js','styles.css','_headers','icon.svg','share-default.jpg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
   await fs.mkdir(path.join(outDir,'fonts'));
   for(const font of (await fs.readdir(path.join(PAGE,'fonts'))).filter(f=>f.endsWith('.woff2')))await fs.copyFile(path.join(PAGE,'fonts',font),path.join(outDir,'fonts',font));
   await fs.mkdir(path.join(outDir,'partidos'));

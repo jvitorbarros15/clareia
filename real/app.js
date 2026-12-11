@@ -1104,7 +1104,8 @@
   const senatorUrl = s => senatorPath(s) + (String(s.year) === D.defaultYear && state.year === D.defaultYear ? '' : `?ano=${s.year}`);
   const SAFE_VOTE_ID = /^[A-Za-z0-9._-]+$/;
   const isSafeVoteId = id => typeof id === 'string' && SAFE_VOTE_ID.test(id) && id !== '.' && id !== '..' && id.toLowerCase() !== 'index';
-  const voteText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  // The Câmara source has '?' where a space after 'nº' was lost.
+  const voteText = value => typeof value === 'string' ? value.replace(/nº\?(?=\d)/g, 'nº ').replace(/\s+/g, ' ').trim() : '';
   const voteObject = v => Array.isArray(v?.objects) ? v.objects.find(o => voteText(o?.title)) ?? v.objects[0] : null;
   const voteTitle = v => voteText(voteObject(v)?.title) || voteText(v?.description);
   const voteHeadline = v => voteText(v?.note) || voteTitle(v);
