@@ -112,9 +112,20 @@
     if (state.favorites.size || storedVisit) saveVisit();
   }
   const ROSTER_STEP=12,MAP_STEP=10,TIMELINE_STEP=30;
+  const storedFavorites = read('clareia-favorites', []);
+  // A saved Senate profile can be shown on the Câmara home without loading the Senate dataset.
+  const savedSenators = new Map();
+  const favoriteIds = (Array.isArray(storedFavorites) ? storedFavorites : []).flatMap(entry => {
+    if (typeof entry === 'string') return C.person(entry) ? [entry] : [];
+    if (!entry || !/^\d+$/.test(entry.senatorId) || !/^\d{4}$/.test(entry.year) || typeof entry.name !== 'string') return [];
+    const id = `senador-${entry.senatorId}`;
+    savedSenators.set(id, entry);
+    return [id];
+  });
+  const followedPerson = id => savedSenators.get(id) ?? C.person(id);
   const state = {
     highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, timelineTypes: new Set(['gastos','votos','projetos','presenca']), timelineLimit: TIMELINE_STEP, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
-    favorites: new Set((Array.isArray(read('clareia-favorites', [])) ? read('clareia-favorites', []) : []).filter(id => C.person(id))),
+    favorites: new Set(favoriteIds),
     motion: !reduced.matches,
     compareMode: 'percent'
   };
@@ -136,7 +147,12 @@
   // A search box beside each list of deputies; the list itself stays a native select.
   const personFilter=selectId=>`<div class="person-combo"><label class="sr-only" for="${selectId}-filter">Buscar deputado</label><input id="${selectId}-filter" class="person-filter" data-filter="${selectId}" type="search" autocomplete="off" placeholder="Buscar deputado" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${selectId}-options"><ul id="${selectId}-options" class="person-options" role="listbox" aria-label="Deputados encontrados" hidden></ul></div>`;
   const peopleOptions = (selected,comparing=true) => [...C.all()].sort(byName).map(p=>`<option value="${p.id}" ${selected===p.id?'selected':''}>${esc(p.name)} · ${esc([p.uf,p.ufNote].filter(Boolean).join(" · "))}${comparing&&!C.comparable(p)?' (fora da comparação)':''}</option>`).join('');
-  function followButton(id, full = false) { const on=state.favorites.has(id); return `<button class="follow-button ${on?'is-following':''}" data-p-follow="${id}" aria-pressed="${on}" aria-label="${on?'Deixar de acompanhar':'Acompanhar'} ${esc(C.person(id).name)}"><svg class="heart" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>${full ? on?'Acompanhando':'Acompanhar':''}</button>`; }
+  function followButton(id, full = false) { const on=state.favorites.has(id); return `<button type="button" class="follow-button ${on?'is-following':''}" data-p-follow="${esc(id)}" aria-pressed="${on}" aria-label="${on?'Deixar de acompanhar':'Acompanhar'} ${esc(followedPerson(id).name)}"><svg class="heart" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>${full ? on?'Acompanhando':'Acompanhar':''}</button>`; }
+  C.profileFollowButton = (profile) => {
+    const id = profile.senatorId ? `senador-${profile.senatorId}` : profile.id;
+    if (profile.senatorId) savedSenators.set(id, profile);
+    return `${followButton(id, true)}<p class="profile-follow-notice" role="status"></p>`;
+  };
   function scopeText(period = C.span()) { const n=scopePeople().length; return `${n} ${n===1?'deputado':'deputados'}${C.state.uf==='Brasil'?'':' · '+UF[C.state.uf][0]} · ${period} · ${catText(C.state.category)}`; }
   // The spending panel follows its month slider; everywhere else the period is the published coverage.
   // The slider moves over calendar months starting at the first covered month (the published coverage is contiguous).
@@ -567,21 +583,43 @@
     const watch = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { watch.disconnect(); hydrateTimeline(); } }, { rootMargin: '400px 0px' });
     watch.observe(box);
   }
+  const followChangeLine = changes => changes.map(c => SNAPSHOT_CHANGES[c]).join(', ');
   function followNewsList() {
-    const items = [...state.favorites].map(id => [C.person(id), visitNews.get(id)]).filter(([p, changes]) => p && changes?.length);
+    const items = [...state.favorites].map(id => [followedPerson(id), visitNews.get(id)]).filter(([p, changes]) => p && changes?.length);
     if (!items.length) return '';
-    return `<div class="follow-news" aria-live="polite"><h4>Novidades desde sua última visita</h4><ul>${items.map(([p, changes]) => `<li><strong>${esc(p.name)}</strong>: ${changes.map(c => SNAPSHOT_CHANGES[c]).join(', ')}</li>`).join('')}</ul></div>`;
+    return `<div class="follow-news" aria-live="polite"><h4>Novidades desde sua última visita</h4><ul>${items.map(([p, changes]) => `<li><strong>${esc(p.name)}</strong>: ${followChangeLine(changes)}</li>`).join('')}</ul></div>`;
   }
   function followSuggestions() {
     const uf = C.state.uf;
     return C.all().filter(p => !p.noExercise && (uf === 'Brasil' || p.uf === uf)).sort(byName).slice(0, 3);
   }
+  function followedProfileAttrs(p) {
+    if (p.senatorId) return `href="${esc(C.senatorPath(p))}?ano=${esc(p.year)}"`;
+    return `href="${esc(C.deputyPath(p) + C.yearQuery())}" data-action="profile" data-id="${esc(p.id)}"`;
+  }
+  function homeFollowing() {
+    const count = state.favorites.size;
+    const heading = '<h2 id="home-following-title" tabindex="-1">Quem você acompanha</h2>';
+    if (!count) {
+      return `<div class="home-following-empty"><div>${heading}<p>Acompanhe um representante e veja aqui o que mudou.</p></div>
+        <div class="home-following-suggestions">${followSuggestions().map(p => `<button type="button" class="outline-button" data-p-follow="${esc(p.id)}">Acompanhar ${esc(p.name)}</button>`).join('')}</div></div>`;
+    }
+    return `<div class="home-following-heading">${heading}${count > 4 ? `<a href="#acompanhar">Ver todos (${count})</a>` : ''}</div>
+      <div class="home-following-people">${[...state.favorites].slice(0, 4).map(id => {
+        const p = followedPerson(id), changes = visitNews.get(id);
+        return `<a ${followedProfileAttrs(p)}><span aria-hidden="true">${C.avatar(p)}</span><span><strong>${esc(p.name)}</strong>
+          <span class="home-following-uf">${esc(p.uf ?? '')}${changes?.length ? ' <span class="follow-new">novo</span>' : ''}</span>
+          <small>${changes?.length ? followChangeLine(changes) : 'Sem novidades desde sua última visita'}</small></span></a>`;
+      }).join('')}</div>`;
+  }
   function savedList() {
     if (state.favorites.size) {
       return `<div class="saved-people">${[...state.favorites].map(id => {
-        const p = C.person(id);
+        const p = followedPerson(id);
         const hasNews = Boolean(visitNews.get(id)?.length);
-        return `<div>${C.avatar(p)}<button data-action="profile" data-id="${id}"><b>${esc(p.name)}${hasNews ? ' <span class="follow-new">novo</span>' : ''}</b><small>${esc([p.uf, p.ufNote].filter(Boolean).join(' · '))} · abrir perfil</small></button>${followButton(id)}</div>`;
+        const content = `<b>${esc(p.name)}${hasNews ? ' <span class="follow-new">novo</span>' : ''}</b><small>${esc([p.uf, p.ufNote].filter(Boolean).join(' · '))} · abrir perfil</small>`;
+        const profile = p.senatorId ? `<a ${followedProfileAttrs(p)}>${content}</a>` : `<button data-action="profile" data-id="${esc(id)}">${content}</button>`;
+        return `<div>${C.avatar(p)}${profile}${followButton(id)}</div>`;
       }).join('')}</div>`;
     }
     const uf = C.state.uf;
@@ -760,9 +798,12 @@
   let newsRequest, newsFeed, syncNewsCarousel;
 
   function syncNews() {
-    const votes = $('.full-portal > #votacoes');
+    const band = $('#home-following');
+    if (!band) return;
+    const route = C.parseRoute(location.pathname);
+    band.hidden = Boolean(route && route.type !== 'estado');
     const box = $('#em-pauta');
-    const onHome = votes && !C.parseRoute(location.pathname) && location.hash !== '#acompanhar' && C.state.house !== 'senado';
+    const onHome = !route && location.hash !== '#acompanhar' && C.state.house !== 'senado';
     const visible = Boolean(onHome && newsFeed && Date.now() - Date.parse(newsFeed.generatedAt) <= newsMaxAge);
     if (box) {
       const visibilityChanged = box.hidden === visible;
@@ -775,8 +816,8 @@
       if (visible) box.querySelector('.news-age').textContent = newsAge(newsFeed.generatedAt);
       syncNewsCarousel(visibilityChanged && visible);
     } else if (visible) {
-      renderNews(votes, newsFeed);
-      $('.section-dock a[href="#votacoes"]').insertAdjacentHTML('beforebegin', '<a href="#em-pauta">Em pauta</a>');
+      renderNews(band, newsFeed);
+      $('.section-dock').insertAdjacentHTML('afterbegin', '<a href="#em-pauta">Em pauta</a>');
       syncDockFade();
       spySections();
       if (location.hash === '#em-pauta') landOnSection('em-pauta');
@@ -796,9 +837,9 @@
     }
   }
 
-  function renderNews(votes, {generatedAt, items}) {
+  function renderNews(band, {generatedAt, items}) {
     const count = items.length;
-    votes.insertAdjacentHTML('beforebegin', `<section id="em-pauta" class="p-section" aria-label="Em pauta" aria-roledescription="carrossel">
+    band.insertAdjacentHTML('afterend', `<section id="em-pauta" class="p-section" aria-label="Em pauta" aria-roledescription="carrossel">
       <div class="p-section-intro"><div><p class="p-kicker"><i class="news-live" aria-hidden="true"></i>Em pauta · atualizado há <b class="news-age">${esc(newsAge(generatedAt))}</b></p>
       <h2>O que está em pauta na política brasileira.</h2></div></div>
       <div class="news-track">${items.map((item, i) => {
@@ -924,6 +965,7 @@
   }
   function mount() {
     const main=$('#main');
+    $('.editorial-hero').insertAdjacentHTML('afterend', `<section id="home-following" aria-labelledby="home-following-title" hidden>${homeFollowing()}</section>`);
     main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="/rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="/presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
     $('.section-dock')?.addEventListener('scroll',syncDockFade,{passive:true});
     C.scopeChip();
@@ -931,7 +973,7 @@
     document.querySelectorAll('.full-portal > .is-collapsible').forEach(wrapSectionBody);
     C.scrollToSection = scrollToSection;
     C.landOnSection = landOnSection;
-    if(state.favorites.size||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
+    if([...state.favorites].some(id => !savedSenators.has(id))||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('home-following',homeFollowing);renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
     hydrateKeyVote();
     fillFooter();
     document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
@@ -997,6 +1039,7 @@
   }
   function updateAll() {
     syncHouse();
+    renderPart('home-following',homeFollowing);
     if(C.state.house==='senado')return;
     for(const [id,render] of sections){
       if(id==='votacoes')renderPart('vote-activity',voteActivity);
@@ -1006,6 +1049,7 @@
   }
   function updateFollowCount() {
     const count = $('#saved-count'), n = state.favorites.size;
+    if (!count) return;
     const changed = count.textContent !== String(n || '');
     count.textContent = n || '';
     const link = count.closest('a');
@@ -1016,7 +1060,19 @@
     );
     syncDockFade();
   }
-  function updateSaved() { renderPart('acompanhar',following);updateFollowCount();document.querySelectorAll('[data-p-follow]').forEach(b=>{const on=state.favorites.has(b.dataset.pFollow);b.setAttribute('aria-pressed',on);b.classList.toggle('is-following',on);if(b.classList.contains('follow-button')){const full=b.textContent.trim().length>2;b.innerHTML=`<svg class="heart" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>${full?on?'Acompanhando':'Acompanhar':''}`;b.setAttribute('aria-label',`${on?'Deixar de acompanhar':'Acompanhar'} ${C.person(b.dataset.pFollow).name}`);}});watchMotion(); }
+  function updateSaved() {
+    renderPart('home-following', homeFollowing);
+    renderPart('acompanhar', following);
+    updateFollowCount();
+    document.querySelectorAll('.follow-button[data-p-follow]').forEach(button => {
+      const id = button.dataset.pFollow, on = state.favorites.has(id);
+      button.setAttribute('aria-pressed', on);
+      button.classList.toggle('is-following', on);
+      if (button.lastChild?.nodeType === Node.TEXT_NODE) button.lastChild.textContent = on ? 'Acompanhando' : 'Acompanhar';
+      button.setAttribute('aria-label', (on ? 'Deixar de acompanhar ' : 'Acompanhar ') + followedPerson(id).name);
+    });
+    watchMotion();
+  }
   function focusMatch(selector) { $(selector)?.focus({preventScroll:true}); }
   // The dialog starts from the summary totals, one row per deputy; a deputy's records file is fetched only when that row is opened.
   const EVIDENCE_STEP=10;
@@ -1082,6 +1138,10 @@
     const ids = [...state.favorites];
     C.showDialog('Seu resumo de acompanhamento', `<p class="records-note">Seleção local. Nenhuma notificação foi enviada.</p><div id="brief-body">${ids.length ? '<p class="records-note" role="status">Carregando…</p>' : '<p>Acompanhe uma pessoa para montar seu resumo.</p>'}</div>`);
     if (!ids.length) return;
+    if (ids.every(id => savedSenators.has(id))) {
+      $('#brief-body').innerHTML = ids.map(briefSenator).join('');
+      return;
+    }
     latestYearData().then(latest => {
       const box = $('#brief-body');
       if (box?.isConnected) box.innerHTML = briefBody(ids, latest);
@@ -1090,11 +1150,16 @@
       if (box?.isConnected) box.innerHTML = '<p class="records-note" role="alert">Resumo indisponível no momento. Nenhum número foi estimado.</p>';
     });
   }
+  function briefSenator(id) {
+    const p = savedSenators.get(id);
+    return `<section class="brief-person"><h3>${esc(p.name)}</h3><a ${followedProfileAttrs(p)}>Abrir perfil</a></section>`;
+  }
   function briefBody(ids, { year, index, summary, byId }) {
     const comparablePeople = summary.people.filter(q => q.comparable === true);
     const mean = comparablePeople.length ? comparablePeople.reduce((n, q) => n + q.cents, 0) / comparablePeople.length : null;
     const partial = index.scope.months.length < 12 ? `, ${ClareiaView.partialLabel(index.scope.months, year)}` : '';
     return ids.map(id => {
+      if (savedSenators.has(id)) return briefSenator(id);
       const p = C.person(id), entry = p && byId.get(String(p.officialId));
       if (!p) return '';
       const hasData = Boolean(entry) && !entry.noExercise && !(entry.heldMonths?.length && !entry.records);
@@ -1132,6 +1197,13 @@
     if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
     const link=e.target.closest('a[href]');
     if(!link)return;
+    if(link.matches('#home-following a[href="#acompanhar"]') && C.state.house === 'senado') {
+      e.preventDefault();
+      $('[data-house="camara"]')?.click();
+      if (location.hash === '#acompanhar') scrollToHash();
+      else location.hash = 'acompanhar';
+      return;
+    }
     if(link.matches('.section-dock a[href="/rankings"],.section-dock a[href="/presenca"]')){
       e.preventDefault();
       const target=link.pathname+location.search;
@@ -1165,7 +1237,28 @@
     if(b.dataset.pSupplier){expenseEvidence(b.dataset.category,b.dataset.pSupplier);return;}
     if(b.dataset.pDrill){supplierDetail(b.dataset.pDrill);return;}
     if(b.dataset.pAddCompare){state.a=b.dataset.pAddCompare;if(state.b===state.a)state.b=C.byTotal().find(p=>p.id!==state.a).id;renderPart('comparacao',comparison);if(editorial){C.toast(`${C.person(state.a).name.split(' ')[0]} entrou na comparação, ao lado de ${C.person(state.b).name.split(' ')[0]}.`);const h=$('#comparacao h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true});}}scrollToSection('comparacao',state.motion?'smooth':'instant');return;}
-    if(b.dataset.pFollow){const id=b.dataset.pFollow;state.favorites.has(id)?state.favorites.delete(id):state.favorites.add(id);visitNews.delete(id);visitDelta.delete(id);save('clareia-favorites',[...state.favorites]);if(state.favorites.has(id))saveVisit();else forgetVisit(id);const section=b.closest('.p-section');updateSaved();(section?.querySelector(`[data-p-follow="${id}"]`)||section?.querySelector('[data-p-follow]'))?.focus({preventScroll:true});C.toast(state.favorites.has(id)?'Perfil salvo neste navegador.':'Perfil removido do acompanhamento.');return;}
+    if (b.dataset.pFollow) {
+      const id = b.dataset.pFollow, on = !state.favorites.has(id);
+      if (on) state.favorites.add(id);
+      else state.favorites.delete(id);
+      visitNews.delete(id);
+      visitDelta.delete(id);
+      save('clareia-favorites', [...state.favorites].map(id => savedSenators.get(id) ?? id));
+      if (on && !savedSenators.has(id)) saveVisit();
+      if (!on) forgetVisit(id);
+      const section = b.closest('.p-section,#home-following');
+      const notice = b.closest('.profile-head')?.querySelector('.profile-follow-notice');
+      updateSaved();
+      if (!b.isConnected) {
+        const replacement = section?.querySelector(`[data-p-follow="${CSS.escape(id)}"],a[data-id="${CSS.escape(id)}"]`)
+          ?? section?.querySelector('[data-p-follow], #home-following-title');
+        replacement?.focus({preventScroll:true});
+      }
+      const message = on ? 'Salvo neste navegador. Na próxima visita, as novidades aparecem no topo da página inicial.' : 'Perfil removido do acompanhamento.';
+      if (notice) notice.textContent = message;
+      else C.toast(on ? 'Perfil salvo neste navegador.' : message);
+      return;
+    }
     if(b.dataset.pUf){state.mapUF=b.dataset.pUf;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch(`[data-p-uf="${state.mapUF}"]`);return;}
     if(b.dataset.pCategory){expenseEvidence(b.dataset.pCategory);return;}
     if(b.dataset.pMonth){state.month=+b.dataset.pMonth;renderPart('despesas',spending);focusMatch(`[data-p-month="${state.month}"]`);return;}
@@ -1209,7 +1302,7 @@
       case 'assistant':if(editorial){$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});$('#query').focus({preventScroll:true});}else assistant();break;
       case 'top':window.scrollTo({top:0,behavior:state.motion?'smooth':'instant'});break;
       case 'coverage':C.showDialog('Cobertura desta versão',`<div class="text-content"><h3>O que esta versão cobre.</h3><p>${C.all().length} deputados, ${C.span()}, despesas da cota parlamentar com dados oficiais da Câmara. Emendas individuais com ligação revisada de autoria (Portal da Transparência/CGU) ficam no perfil do deputado e na aba Emendas.</p><p>${window.ClareiaData.billsApproved||window.ClareiaData.votesApproved?`${[window.ClareiaData.billsApproved?'':'Projetos',window.ClareiaData.votesApproved?'':'Votações',window.ClareiaData.patrimonyVersion?'Resultados eleitorais':'Eleições e patrimônio'].filter(Boolean).join(', ')} ainda não foram coletados nesta versão.`:window.ClareiaData.patrimonyVersion?'Projetos, votações nominais e resultados eleitorais ainda não foram coletados.':'Projetos, votações, eleições e patrimônio ainda não foram coletados.'}</p>${window.ClareiaData.patrimonyVersion?'<p>Patrimônio declarado nas candidaturas, com dados oficiais do TSE, fica no perfil do deputado.</p>':''}<p>A busca usa regras locais, sem IA conectada. Favoritos ficam só neste navegador.</p></div>`);break;
-      case 'reset-saved':state.favorites.clear();visitNews.clear();visitDelta.clear();storedVisit=null;save('clareia-favorites',[]);try{localStorage.removeItem(VISIT_KEY);}catch{}updateAll();updateFollowCount();C.toast('Favoritos locais apagados.');break;
+      case 'reset-saved':state.favorites.clear();visitNews.clear();visitDelta.clear();storedVisit=null;save('clareia-favorites',[]);try{localStorage.removeItem(VISIT_KEY);}catch{}updateSaved();C.toast('Favoritos locais apagados.');break;
     }
   });
   document.addEventListener('click',e=>{

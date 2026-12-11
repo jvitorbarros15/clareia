@@ -1437,6 +1437,30 @@ body:has(#detail[open] .profile-head h1) #app h1{visibility:hidden}
 .saved-empty p{max-width:34ch}
 .saved-suggestions{display:grid;gap:8px;margin-top:4px}
 .saved-suggestions .outline-button{width:100%;min-height:44px;justify-content:center;text-align:center;overflow-wrap:anywhere}
+#home-following{margin:18px 0 0;padding:14px 0;border-block:1px solid var(--line);color:var(--ink)}
+#home-following h2{margin:0;font:600 22px/1.2 var(--serif)}
+.home-following-heading,.home-following-empty,.home-following-suggestions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.home-following-heading{justify-content:space-between;margin-bottom:8px;min-height:44px}
+.home-following-empty{justify-content:space-between}
+.home-following-empty p,.home-following-people small,.home-following-uf,.profile-follow-notice{color:var(--muted);font-size:13px;line-height:1.35}
+.home-following-empty p{margin:4px 0 0}
+.home-following-heading a,.brief-person>a{display:inline-flex;align-items:center;min-width:44px;min-height:44px;color:var(--accent);font-size:13px}
+.home-following-people{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.home-following-people a{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);text-decoration:none;overflow-wrap:anywhere;font-size:13px}
+.home-following-people a:hover strong{text-decoration:underline}
+.home-following-people .avatar{display:block;width:40px;height:46px}
+.home-following-people :is(strong,small,.home-following-uf){display:block}
+.home-following-uf{margin:2px 0}
+.home-following-suggestions button,.saved-people>div>a{min-height:44px;min-width:44px}
+.saved-people>div>a{display:flex;flex:1;flex-direction:column;justify-content:center;font-size:13px}
+.profile-follow-notice{margin:4px 0 0}
+.profile-follow-notice:empty{margin:0}
+@media(max-width:700px){.home-following-people{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){
+  .home-following-suggestions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%}
+  .home-following-suggestions button{justify-content:center;padding:6px;text-align:center;overflow-wrap:anywhere}
+  .home-following-people .avatar{width:32px;height:40px}
+}
 .detail-dialog .brief-stats{display:block;margin:0 0 14px}
 .brief-stats dt{color:var(--muted);margin-top:12px}
 .brief-stats dt:first-child{margin-top:0}
