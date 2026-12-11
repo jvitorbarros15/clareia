@@ -29,13 +29,20 @@ async function at(width, { height = 900, reducedMotion = 'no-preference', search
   if (init) await page.addInitScript(init);
   if (before) await before(page);
   await page.goto(search ? `${base}/${search}` : base);
-  await page.waitForSelector('.full-portal');
+  await page.waitForSelector(/^(?:(?:deputado|senador)\/|votacoes(?:\?|$))/.test(search) ? '#detail[open]' : '.full-portal');
   return page;
 }
 
 async function openMobileSections(page, ...ids) {
   if (page.viewportSize().width > 560) return;
   for (const id of ids) await page.locator(`#${id} > .p-section-toggle[aria-expanded=false]`).click();
+}
+
+// Playwright's selectOption skips native picker activation.
+async function selectPerson(page, id, value) {
+  const select = page.locator('#' + id);
+  await select.evaluate(el => el.focus({ preventScroll: true }));
+  await select.selectOption(value);
 }
 
 // Records are fetched when a list opens: wait until the loading note has been replaced.
@@ -67,6 +74,43 @@ async function openRecords(page, personId) {
   await page.locator('#detail [data-action=records]').click();
   await recordsShown(page);
 }
+
+check('opening a deputy profile at 1440 shows the header within the performance budget', async () => {
+  const page = await at(1440);
+  const trigger = page.locator('.directory-actions [data-action=profile]').first();
+  await trigger.evaluate(button => {
+    button.addEventListener('click', () => {
+      const start = performance.now();
+      let longest = 0;
+      const collect = entries => {
+        for (const entry of entries) {
+          if (entry.startTime + entry.duration >= start) longest = Math.max(longest, entry.duration);
+        }
+      };
+      const observer = new PerformanceObserver(list => collect(list.getEntries()));
+      observer.observe({ type: 'longtask', buffered: true });
+      const frame = () => {
+        const header = document.querySelector('#detail[open] .profile-head :is(h1,h3)');
+        if (!header?.getClientRects().length || getComputedStyle(header).visibility !== 'visible') {
+          requestAnimationFrame(frame);
+          return;
+        }
+        const headerMs = performance.now() - start;
+        // Include the first wave of secondary rendering.
+        setTimeout(() => {
+          collect(observer.takeRecords());
+          observer.disconnect();
+          window.profileTiming = { headerMs, longest };
+        }, 600);
+      };
+      requestAnimationFrame(frame);
+    }, { capture: true, once: true });
+  });
+  await trigger.click();
+  const timing = await (await page.waitForFunction(() => window.profileTiming, null, { timeout: 5000 })).jsonValue();
+  assert.ok(timing.headerMs < 1000, `profile header took ${Math.round(timing.headerMs)} ms`);
+  assert.ok(timing.longest <= 400, `longest task took ${Math.round(timing.longest)} ms`);
+});
 
 // Expected values come from the published files, read once here in integer cents, independently of the page code.
 let loaded;
@@ -1155,8 +1199,8 @@ async function adjustmentPair(data) {
 }
 const pickPair = async (page, data, a, b) => {
   await page.locator('#comparacao').scrollIntoViewIfNeeded();
-  await page.locator('#compare-a').selectOption(String(data.people.find(p => p.name === a).id));
-  await page.locator('#compare-b').selectOption(String(data.people.find(p => p.name === b).id));
+  await selectPerson(page, 'compare-a', String(data.people.find(p => p.name === a).id));
+  await selectPerson(page, 'compare-b', String(data.people.find(p => p.name === b).id));
 };
 
 check('search category terms do not over-match', async () => {
@@ -2213,6 +2257,7 @@ check('changing the deputy swaps the activity list without blanking the section'
   await page.locator('#votes-rows .activity-item').first().waitFor();
   const before = await text(page.locator('#votes-rows .activity-item').first());
   await page.evaluate(() => { window.__section = document.querySelector('#votes-list'); window.__blank = 0; new MutationObserver(() => { if (/Carregando/.test(document.querySelector('#votes-list')?.textContent || '')) window.__blank++; }).observe(document.querySelector('#votacoes'), { childList: true, subtree: true }); });
+  await page.locator('#activity-votes').focus();
   const other = await page.locator('#activity-votes option').nth(1).getAttribute('value');
   await page.locator('#activity-votes').selectOption(other);
   await page.waitForFunction(old => document.querySelector('#votes-rows .activity-item')?.textContent.replace(/\s+/g, ' ').trim() !== old, before);
@@ -2416,10 +2461,15 @@ check('deputy lists are alphabetical, complete and searchable through visible su
   const page = await at(1440);
   const total = await page.evaluate(() => window.Clareia.all().length);
   for (const id of ['compare-a', 'compare-b']) {
-    const names = await page.locator(`#${id} option`).allInnerTexts();
+    const select = page.locator(`#${id}`);
+    const options = select.locator('option');
+    assert.equal(await options.count(), 1, `${id} mounts only the selected deputy before focus`);
+    await select.focus();
+    const names = await options.allInnerTexts();
     assert.equal(names.length, total, `${id} lists every deputy`);
     assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'pt-BR')), `${id} sorted`);
   }
+  await page.locator('#compare-a').focus();
   const options = await page.locator('#compare-a option').evaluateAll(os => os.map(o => ({ value: o.value, text: o.textContent })));
   const current = await page.locator('#compare-a').inputValue(), target = options.find(o => o.value !== current), word = target.text.split(' · ')[0].split(' ')[0].toLowerCase();
   await page.locator('#compare-a-filter').fill(word);
@@ -4159,8 +4209,8 @@ check('acompanhar: empty state suggests by name for the selected UF (not top spe
     assert.ok(!ufIds.includes(info.topId), 'empty state does not offer the top spender when another UF is selected');
 
     await page.locator('#scope-chip [data-action=reset]').click();
-    await page.locator('#compare-a').selectOption(info.topId);
-    await page.locator('#compare-b').selectOption(info.otherId);
+    await selectPerson(page, 'compare-a', info.topId);
+    await selectPerson(page, 'compare-b', info.otherId);
     await page.locator(`#comparacao [data-p-follow="${info.topId}"]`).click();
     assert.equal(await page.locator('#acompanhar .follow-new').count(), 0, 'newly followed deputy has no novo badge');
     assert.equal(await page.locator('#acompanhar .follow-news').count(), 0, 'no news list right after following');
@@ -4258,7 +4308,7 @@ check('acompanhar: timeline shows the full history of one person', async () => {
       await headings.first().waitFor();
       await page.waitForLoadState('networkidle');
       page.on('request', request => urls.push(request.url()));
-      await page.locator('#timeline-person').selectOption(info.id);
+      await selectPerson(page, 'timeline-person', info.id);
     } else {
       page.on('request', request => urls.push(request.url()));
       await page.locator('#timeline-person').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
