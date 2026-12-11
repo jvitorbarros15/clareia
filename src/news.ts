@@ -94,7 +94,8 @@ export function classifyByRules(text:string):Classification{
   const legislative=scores[1][1]>0||scores[2][1]>0;
   const out=(hits(rules.excluded)&&!legislative)||(hits(rules.elsewhere)&&!hits(rules.federal));
   const match=out?undefined:scores.find(([,count])=>count>0);
-  const confidence=match?.[1]===1?0.6:0.9;
+  // A single general-politics word is too weak for the carousel (probability below CAROUSEL_MIN_PROBABILITY).
+  const confidence=match?.[1]===1?(match[0]==='politica'?0.4:0.6):0.9;
   return {topic:match?.[0]??OUT_OF_SCOPE,confidence,probability:confidence};
 }
 

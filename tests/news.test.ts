@@ -92,7 +92,7 @@ test('classification uses the first matching topic and counts distinct keyword h
     ['Senado gasta R$ 1 milhão com compra de iPhones para gabinetes','gastos-emendas',0.9],
     ['Câmara aprova PEC da segurança em primeiro turno','votacao',0.9],
     ['Deputado apresenta projeto de lei que proíbe celulares nas escolas','projeto',0.6],
-    ['Lula anuncia reforma ministerial','politica',0.6],
+    ['Lula anuncia reforma ministerial','politica',0.4],
     ['STF julga recurso de ex-presidente sobre inelegibilidade','fora-do-escopo',0.9],
     ['PF prende deputado em operação contra desvio de emendas','fora-do-escopo',0.9],
     ['Câmara aprova projeto que endurece pena para crimes contra mulheres','votacao',0.9],
@@ -177,7 +177,7 @@ test('a full run writes items, carousel and review, never links news to a person
   const feeds:Record<string,string>={};
   for(const out of ['g1','folha']){
     feeds[`https://${out}.test/feed`]=rss([0,1,2,3,4,5].map(n=>{
-      const w=['Lula anuncia reforma ministerial','Senado aprova orçamento anual','Congresso votou a reforma tributária','Emendas de relator ganham código único','Pauta da semana inclui audiência pública','Projeto de lei altera a maioridade penal'][n];
+      const w=['Lula anuncia reforma ministerial e troca ministros do governo federal','Senado aprova orçamento anual','Congresso votou a reforma tributária','Emendas de relator ganham código único','Pauta da semana inclui audiência pública','Projeto de lei altera a maioridade penal'][n];
       return rssItem(`${w} ${out==='g1'?'a':'b'}`,`https://${out}.test/${n}`,hoursAgo(n+1),'<p>Resumo</p>');
     }).join('')+rssItem('Time vence clássico','https://'+out+'.test/esporte',hoursAgo(1)));
   }
