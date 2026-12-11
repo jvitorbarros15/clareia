@@ -1176,7 +1176,7 @@
       const canonical = $('link[rel="canonical"]');
       if (canonical && new URL(canonical.href).pathname === new URL(url, location.origin).pathname) docTitle = $('meta[property="og:title"]')?.content;
     }
-    showDialog(title, `<p class="records-note" role="alert">${text}</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Ir para o início</button></div>`, true, { url, title: docTitle ?? `${title} — Clareia` });
+    showDialog(title, `<p class="records-note" role="alert">${text}</p><div class="action-row"><button type="button" class="outline-button primary" data-action="close">Ir para o início</button></div>`, true, { url, title: docTitle ?? `${title} | Clareia` });
   }
   let deputyRouteRun = 0;
   function openRoute(route, { initial = false, target = location.pathname + location.search } = {}) {
@@ -1304,7 +1304,7 @@
         return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}">${voteHeadingMarkup(v, 'strong', 'party-vote-title')}<span class="party-vote-meta">${escape(day(v.date))} · ${escape(voteResult(v))}</span>${context ? `<span class="vote-context">${escape(context)}</span>` : ''}</a></li>`;
       }).join('')}</ul>`
       : '<p class="records-note">Nenhuma votação-chave publicada nesta versão.</p>';
-    showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido — Clareia' });
+    showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido | Clareia' });
   }
   // Public Turnstile site key. While it is empty nobody can vote: the poll only shows a vote already cast.
   const TURNSTILE_SITE_KEY = '0x4AAAAAAGZ3cjte1awX3XCn';
@@ -1524,7 +1524,7 @@
     const resultHtml = `<section class="vote-result ${approved ? 'is-approved' : 'is-rejected'}" aria-label="Resultado oficial da votação"><p class="vote-result-verdict">${approved ? 'Aprovado' : 'Rejeitado'}</p><p class="vote-result-date">${escape(dateText)} · Placar oficial da Câmara</p><dl class="vote-result-tally"><div class="is-sim"><dt>Sim</dt><dd>${number(decl.yes)}</dd></div><div class="is-nao"><dt>Não</dt><dd>${number(decl.no)}</dd></div>${decl.other ? `<div><dt>Outros</dt><dd>${number(decl.other)}</dd></div>` : ''}</dl><span class="vote-result-bar" role="img" aria-label="${escape(resultAria)}"><span class="vote-seg seg-sim" style="width:${share(decl.yes)}%"></span><span class="vote-seg seg-nao" style="width:${share(decl.no)}%"></span><span class="vote-seg seg-outros" style="width:${share(decl.other)}%"></span></span>${voteMajorityNote(v) ? `<p class="vote-majority-note">${escape(voteMajorityNote(v))}</p>` : ''}</section>`;
     const sourceUrl = `https://dadosabertos.camara.leg.br/api/v2/votacoes/${encodeURIComponent(v.id)}`;
     const html = `${voteHeadingMarkup(v, 'h3', 'vote-detail-title')}${resultHtml}${summaryHtml}${descHtml}${votePollMarkup('detail')}<h4 class="party-vote-heading">Como votou cada bancada</h4><p class="party-sort-note">Bancadas ordenadas pela parcela de votos Sim entre os membros; partido não confirmado por último.</p>${mismatchHtml}${legendHtml}<div class="party-vote-columns" aria-hidden="true"><span>Sim</span><span>Não</span></div><ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
-    showDialog('Votação por partido', html, true, { url: target, title: `${title} — Clareia` });
+    showDialog('Votação por partido', html, true, { url: target, title: `${title} | Clareia` });
     $('#detail').classList.add('records-wide');
     for (const box of document.querySelectorAll('#detail .vote-clamp-box')) {
       const text = box.firstElementChild, more = box.lastElementChild;
@@ -1539,7 +1539,7 @@
     const later = fn => { navigating = nav; restoring = wasRestoring; try { fn(); } finally { navigating = false; restoring = false; } };
     if (votesIndexData) { renderVotesIndexDialog(votesIndexData, target); return; }
     const stillActive = () => run === voteRouteRun && $('#detail').open && $('#detail [data-vote-run]')?.dataset.voteRun === String(run);
-    showDialog('Votações por partido', `<p class="records-note records-loading" data-vote-run="${run}" role="status">Carregando votações…</p>`, true, { url: target, title: 'Votações por partido — Clareia' });
+    showDialog('Votações por partido', `<p class="records-note records-loading" data-vote-run="${run}" role="status">Carregando votações…</p>`, true, { url: target, title: 'Votações por partido | Clareia' });
     let data;
     try { data = await loadVotesIndex(); }
     catch { if (stillActive()) later(() => notFound('votacao', target)); return; }
@@ -1551,7 +1551,7 @@
     if (!isSafeVoteId(route.id)) { notFound('votacao', target); return; }
     if (voteDetailData.has(route.id)) { renderVoteDialog(voteDetailData.get(route.id), target); return; }
     const stillActive = () => run === voteRouteRun && $('#detail').open && $('#detail [data-vote-run]')?.dataset.voteRun === String(run);
-    showDialog('Votação por partido', `<p class="records-note records-loading" data-vote-run="${run}" role="status">Carregando votação…</p>`, true, { url: target, title: 'Votação por partido — Clareia' });
+    showDialog('Votação por partido', `<p class="records-note records-loading" data-vote-run="${run}" role="status">Carregando votação…</p>`, true, { url: target, title: 'Votação por partido | Clareia' });
     let data;
     try { data = await loadVoteDetail(route.id); }
     catch { if (stillActive()) later(() => notFound('votacao', target)); return; }
@@ -1592,7 +1592,7 @@
     const years = present.map(p => String(p.year));
     const path = `/senador/${route.id}${route.slug ? '-' + route.slug : ''}`, link = y => `${path}${y === D.defaultYear ? '' : `?ano=${y}`}`;
     const title = `${latest.senator.name.trim()}: sem dados em ${year}`;
-    showDialog(title, `<p class="records-note" role="alert">Este(a) senador(a) não tem dados publicados em ${escape(year)}. Há dados em ${years.map(escape).join(' e ')}.</p><div class="action-row">${years.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
+    showDialog(title, `<p class="records-note" role="alert">Este(a) senador(a) não tem dados publicados em ${escape(year)}. Há dados em ${years.map(escape).join(' e ')}.</p><div class="action-row">${years.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} | Clareia` });
   }
   const EXERCISE_LABEL = { full: 'Exercício completo', partial: 'Exercício parcial', outside: 'Fora do mandato', unknown: 'Exercício não confirmado', conflict: 'Exercício em revisão' };
   const profileSubscribe = '<aside class="profile-subscribe"><p><strong>Receba o que mudou toda semana.</strong> Um resumo gratuito do Projeto Clareia por e-mail, sem cadastro aqui no site.</p><a class="outline-button" href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Assinar o resumo semanal</a></aside>';
@@ -1606,7 +1606,7 @@
   function senatorProfile(s, yearData) {
     if (!senatorNamed(s)) return;
     const name = s.name.trim(), ctx = senatorContextHtml(s), exercised = senatorExercised(s), monthly = senatorMonthly(s);
-    const route = { url: senatorUrl(s), title: `${name} — Clareia`, render: () => senatorProfile(s, yearData) };
+    const route = { url: senatorUrl(s), title: `${name} | Clareia`, render: () => senatorProfile(s, yearData) };
     const emptyCount = Number(s.review?.['empty-type'] ?? 0);
     const emptyNote = emptyCount > 0
       ? `<p class="records-note" role="note">${number(emptyCount)} ${emptyCount === 1 ? 'lançamento sem tipo de despesa ficou' : 'lançamentos sem tipo de despesa ficaram'} fora dos totais desta página.</p>`
@@ -1659,7 +1659,7 @@
     const s = loaded?.data?.senators.find(x => String(x.senatorId) === String(senatorId) && senatorNamed(x));
     if (!s) return;
     const url = location.origin + senatorUrl(s);
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${s.name} — Clareia`, text: `Despesas de ${s.name} no Senado, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${s.name} | Clareia`, text: `Despesas de ${s.name} no Senado, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
     const copied = () => { toast('Link do perfil copiado.'); const label = button.querySelector('span') ?? button, text = label.textContent; label.textContent = 'Link copiado'; setTimeout(() => { if (label.isConnected) label.textContent = text; }, 2000); };
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(url); copied(); return; } catch { /* falls back to a selectable field */ }
     let box = $('#profile-link-box');
@@ -1683,7 +1683,7 @@
     }));
     if (run !== deputyRouteRun || href !== location.href || view !== dialogView) return;
     const currentName = D.index.people?.find(p => String(p.id) === route.id)?.name || person(route.id)?.name;
-    if (!present.length) { notFound('deputado', target, currentName ? `${currentName} — Clareia` : undefined); return; }
+    if (!present.length) { notFound('deputado', target, currentName ? `${currentName} | Clareia` : undefined); return; }
     present.sort((a, b) => a.year - b.year);
     const latest = present.at(-1);
     const path = `/deputado/${route.id}${route.slug ? '-' + route.slug : ''}`, link = y => `${path}${y === D.defaultYear ? '' : `?ano=${y}`}`;
@@ -1691,7 +1691,7 @@
     const name = present.findLast(p => p.name)?.name || currentName;
     const title = name ? `${name}: sem dados em ${D.year}` : `Sem dados em ${D.year}`;
     const years = present.map(p => p.year);
-    showDialog(title, `<p class="records-note" role="alert">Este(a) deputado(a) não tem despesas publicadas em ${escape(D.year)}. Há dados em ${years.map(escape).join(' e ')}.</p><div class="action-row">${years.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} — Clareia` });
+    showDialog(title, `<p class="records-note" role="alert">Este(a) deputado(a) não tem despesas publicadas em ${escape(D.year)}. Há dados em ${years.map(escape).join(' e ')}.</p><div class="action-row">${years.map(y => `<a class="outline-button primary" href="${escape(link(y))}">Ver em ${escape(y)}</a>`).join('')}<button type="button" class="outline-button" data-action="close">Ir para o início</button></div>`, true, { url: target, title: `${title} | Clareia` });
   }
   function closeFromHistory() { if (session) session.live = false; $('#detail').close(); }
   window.addEventListener('popstate', async () => {
@@ -1950,7 +1950,7 @@
   }
   function profile(id, { focusAmendments = false, routeHeading = false } = {}) {
     const p = person(id);
-    const route = { url: withYear(deputyPath(p)), title: `${p.name} — Clareia`, deputyProfile: true, routeHeading, render: () => profile(id, { focusAmendments, routeHeading }) };
+    const route = { url: withYear(deputyPath(p)), title: `${p.name} | Clareia`, deputyProfile: true, routeHeading, render: () => profile(id, { focusAmendments, routeHeading }) };
     const run = ++amendmentsProfileRun;
     const heading = routeHeading ? 'h1' : 'h3';
     showDialog('Perfil do representante', `<div class="profile-head">${avatar(p, false, 'lg')}<div><${heading}>${escape(p.name)}</${heading}><p class="context">Deputado(a) federal • ${contextHtml(p)}</p>${socialLinks(p)}${window.Clareia.profileFollowButton?.(p) ?? ''}</div></div>` +
@@ -2147,7 +2147,7 @@
   }
   async function copyProfileLink(id, button) {
     const p = person(id), link = new URL(location.origin + withYear(deputyPath(p))), url = (link.searchParams.set('v', publicationId()), link.href);
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${p.name} — Clareia`, text: `Despesas e atividade de ${p.name} na Câmara, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: `${p.name} | Clareia`, text: `Despesas e atividade de ${p.name} na Câmara, com dados oficiais.`, url }); return; } catch (error) { if (error?.name === 'AbortError') return; } }
     const copied = () => { toast('Link do perfil copiado.'); const label = button.querySelector('span') ?? button, text = label.textContent; label.textContent = 'Link copiado'; setTimeout(() => { if (label.isConnected) label.textContent = text; }, 2000); };
     try { if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable'); await navigator.clipboard.writeText(url); copied(); return; } catch { /* falls back to a selectable field */ }
     let box = $('#profile-link-box');

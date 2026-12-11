@@ -51,8 +51,8 @@ test('every field from data is escaped',()=>{
   const evil:Deputy={...normal,name:'A<script>"&\'B',sourceUrl:'https://x.test/?a="1"&b=<2>'};
   const html=renderDeputy(shell,evil,period,SITE,{url:`${SITE}/data/p/portraits/1.jpg?a="&`,width:10,height:20});
   assert.ok(!html.includes('<script>'));
-  assert.ok(html.includes('<title>A&lt;script&gt;&quot;&amp;&#39;B — Clareia</title>'));
-  assert.equal(meta(html,'og:title'),'A&lt;script&gt;&quot;&amp;&#39;B — Clareia');
+  assert.ok(html.includes('<title>A&lt;script&gt;&quot;&amp;&#39;B | Clareia</title>'));
+  assert.equal(meta(html,'og:title'),'A&lt;script&gt;&quot;&amp;&#39;B | Clareia');
   assert.ok(meta(html,'og:image:alt')!.includes('A&lt;script&gt;&quot;&amp;&#39;B'));
   assert.ok(meta(html,'og:image')!.includes('&quot;&amp;'));
   assert.ok(html.includes('<h1>A&lt;script&gt;&quot;&amp;&#39;B</h1>'));
@@ -114,7 +114,7 @@ test('state pages are factual and cover all 27 UFs',()=>{
   assert.equal(stateDescription('AC',list,period),'Acre: nenhum deputado neste recorte. Indisponível não significa zero.');
   assert.equal(Object.keys(UFS).length,27);
   const html=renderState(shell,'SP',list,period,SITE);
-  assert.ok(html.includes('<title>São Paulo — Clareia</title>'));
+  assert.ok(html.includes('<title>São Paulo | Clareia</title>'));
   assert.equal(meta(html,'og:url'),`${SITE}/estado/SP`);
   assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
   assert.equal(meta(html,'twitter:card'),'summary');
@@ -225,7 +225,7 @@ test('section pages have canonical metadata and appear immediately after home in
       assert.deepEqual(urls.slice(0,published.length+1),[SITE+'/',...published.map(([kind])=>`${SITE}/${kind}`)]);
       for(const [kind,heading,description] of published){
         const html=await fs.readFile(path.join(out,`${kind}.html`),'utf8');
-        assert.ok(html.includes(`<title>${heading} — Clareia</title>`));
+        assert.ok(html.includes(`<title>${heading} | Clareia</title>`));
         assert.equal(meta(html,'description'),description);
         assert.ok(html.includes(`<link rel="canonical" href="${SITE}/${kind}">`));
         assert.ok(html.includes(`<main id="main" class="boot-content"><h1>${heading}</h1><p>${description}</p><p><a href="/">Clareia: início</a></p></main>`));
@@ -352,7 +352,7 @@ test('a shell that already carries page tags is refused',()=>{
 });
 test('a replacement name with dollar signs is not interpreted',()=>{
   const html=renderDeputy(shell,{...normal,name:'A $& $1 B'},period,SITE,null);
-  assert.ok(html.includes('<title>A $&amp; $1 B — Clareia</title>'));
+  assert.ok(html.includes('<title>A $&amp; $1 B | Clareia</title>'));
 });
 test('sitemap and noindex are exclusive and drive robots.txt',()=>{
   assert.throws(()=>resolveOptions({sitemap:true,noindex:true}),/não podem ser usados juntos/);
@@ -439,7 +439,7 @@ for(const shareImages of [true,false])test(`the build serves /imprensa with shar
       assert.equal(response.status,200);
       const html=await response.text();
       assert.equal(html,await fs.readFile(path.join(dist,'imprensa.html'),'utf8'));
-      assert.ok(html.includes('<title>Para a imprensa — Clareia</title>'));
+      assert.ok(html.includes('<title>Para a imprensa | Clareia</title>'));
       assert.ok(html.includes('<a href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Resumo semanal por e-mail</a>'));
       assert.ok(html.includes(`<link rel="canonical" href="${SITE}/imprensa">`));
       assert.ok(meta(html,'description'));
@@ -463,7 +463,7 @@ for(const shareImages of [true,false])test(`the build serves /imprensa with shar
 
 test('a build writes deputy, state and home pages and rebuilds byte for byte',()=>built({siteUrl:SITE,sitemap:true},async(dist,id)=>{
   const ana=await fs.readFile(path.join(dist,'deputado','1-ana-souza.html'),'utf8');
-  assert.ok(ana.includes('<title>Ana &lt;&amp;&quot;&gt; Souza — Clareia</title>'));
+  assert.ok(ana.includes('<title>Ana &lt;&amp;&quot;&gt; Souza | Clareia</title>'));
   assert.equal(meta(ana,'og:image'),`${SITE}/data/${id}/portraits/1.jpg`);
   assert.equal(meta(ana,'og:image:width'),'300');
   assert.equal(meta(ana,'og:image:height'),'400');
@@ -546,7 +546,7 @@ test('static pages are prerendered at their own route, with the same meta tags a
     for(const route of ['sobre','correcoes','metodologia','apoie']){
       const apoieTitle=route==='apoie';
       const html=await fs.readFile(path.join(dir,route+'.html'),'utf8');
-      assert.match(html,apoieTitle?/<title>Apoie o Clareia<\/title>/:/<title>[^<]+ — Clareia<\/title>/);
+      assert.match(html,apoieTitle?/<title>Apoie o Clareia<\/title>/:/<title>[^<]+ \| Clareia<\/title>/);
       assert.ok(html.includes(`<link rel="canonical" href="${SITE}/${route}">`));
       assert.ok(html.includes(`<meta property="og:url" content="${SITE}/${route}">`));
       assert.match(html,/<meta name="description" content="[^"]+">/);
@@ -678,7 +678,7 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
     {id:'v_2.0',date:'2025-03-05',description:'Rejeitado <req> "urgência"',objects:[{billId:null,title:null}],declared:{yes:100,no:250,other:2},approved:'0',matchesDeclared:false},
   ];
   const indexHtml=renderVotesIndex(shell,votes,SITE);
-  assert.ok(indexHtml.includes('<title>Votações por partido — Clareia</title>'));
+  assert.ok(indexHtml.includes('<title>Votações por partido | Clareia</title>'));
   assert.ok(indexHtml.includes(`<link rel="canonical" href="${SITE}/votacoes">`));
   assert.match(indexHtml,/<meta name="description" content="[^"]+">/);
   assert.ok(indexHtml.includes('<main id="main" class="boot-content"><h1>Votações por partido</h1>'));
@@ -697,12 +697,12 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
   assert.equal(meta(withShare,'og:image:width'),'1200');
   assert.equal(meta(withShare,'og:image:height'),'630');
   assert.equal(meta(withShare,'twitter:card'),'summary_large_image');
-  assert.ok(detailHtml.includes('<title>PL 10/2025 &lt;script&gt;&quot;&amp;teste — Clareia</title>'));
+  assert.ok(detailHtml.includes('<title>PL 10/2025 &lt;script&gt;&quot;&amp;teste | Clareia</title>'));
   assert.ok(detailHtml.includes(`<link rel="canonical" href="${SITE}/votacao/2481234-5">`));
   assert.equal(meta(detailHtml,'og:url'),`${SITE}/votacao/2481234-5`);
   assert.ok(meta(detailHtml,'description')!.includes('PL 10/2025 &lt;script&gt;&quot;&amp;teste'));
   const withNote=renderVote(shell,{...votes[0],note:'Reduz <custos> & amplia o acesso'},SITE,votes);
-  assert.ok(withNote.includes('<title>PL 10/2025 &lt;script&gt;&quot;&amp;teste — Clareia</title>'));
+  assert.ok(withNote.includes('<title>PL 10/2025 &lt;script&gt;&quot;&amp;teste | Clareia</title>'));
   for(const key of ['description','og:description','twitter:description'])
     assert.equal(meta(withNote,key),`Reduz &lt;custos&gt; &amp; amplia o acesso. ${meta(detailHtml,key)}`);
   assert.ok(!detailHtml.includes('<script>"&teste'));

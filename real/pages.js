@@ -193,12 +193,12 @@
     sections,
     pages: {
       sobre: {
-        title: 'Sobre — Clareia',
+        title: 'Sobre | Clareia',
         description: 'O que é o Clareia, de onde vêm os dados de deputados e senadores, o que o site não faz e quem responde pelos números.',
         body: () => layout('sobre', 'Sobre o projeto', 'Sobre o Clareia', 'Despesas e atividade de deputados federais e senadores, com dados oficiais da Câmara dos Deputados e do Senado Federal.', `<div class="doc-cards"><section class="p-panel doc-card"><h2>O que é</h2><p>O Clareia mostra as despesas da cota parlamentar de deputados federais (CEAP) e de senadores (CEAPS), além de presença, projetos e votações, com dados oficiais da Câmara dos Deputados e do Senado Federal. Todo número leva à conta, aos registros e à fonte.</p></section><section class="p-panel doc-card"><h2>O que o Clareia não é</h2><p>Não é uma auditoria. Gasto maior não significa irregularidade. Os números mostram o que foi declarado à Câmara dos Deputados e ao Senado Federal, e não se uma despesa era adequada.</p></section><section class="p-panel doc-card"><h2>Quem faz</h2><p>O Projeto Clareia é independente. Não tem vínculo com políticos ou partidos e não exibe anúncios.</p></section><section class="p-panel doc-card"><h2>Cookies e cadastro</h2><p>O site não usa cookies e não pede cadastro. Veja a <a href="/metodologia">metodologia</a> para o detalhe da medição.</p></section></div><h2>Quem responde pelos números</h2><p>O site é mantido pelo Projeto Clareia, iniciativa independente e sem dinheiro de partidos. Cada número traz o caminho até o cálculo e a fonte oficial na Câmara dos Deputados ou no Senado Federal.</p><p>Erros podem ser avisados, e todas as correções são publicadas na página de <a href="/correcoes">Correções</a>. Para uso jornalístico, consulte <a href="/imprensa">Para a imprensa</a>.</p><div class="doc-callout"><h2>Erros</h2><p>Se um dado estiver errado, veja <a href="/correcoes">como pedir uma correção</a>.</p></div>`)
       },
       correcoes: {
-        title: 'Correções — Clareia',
+        title: 'Correções | Clareia',
         description: 'Como pedir a correção de um dado do Clareia e o registro público das correções feitas.',
         body: (list, email) => layout('correcoes', 'Correções', 'Correções', 'Como pedir a correção de um dado e o registro público do que foi corrigido.', `<ol class="doc-steps"><li><span>1</span><strong>Envie</strong><p>Veja abaixo o que enviar.</p></li><li><span>2</span><strong>Respondemos</strong><p>Em até 5 dias úteis.</p></li><li><span>3</span><strong>Nova versão dos dados</strong><p>Com registro público do que mudou e quando.</p></li></ol><h2>Como pedir uma correção</h2>${contact(email)}<h2>O que enviar</h2><ul><li>O deputado, com nome ou ID da Câmara.</li><li>O número ou o texto como aparece no site, com o link da página.</li><li>A fonte oficial que comprova o dado, como o registro na Câmara ou o arquivo CEAP.</li></ul><div class="doc-callout doc-commit"><h2>Nosso compromisso</h2><p>${POLICY}</p></div><h2>Registro de correções</h2>${corrections(list)}`)
       },
@@ -208,12 +208,12 @@
         body: apoieBody
       },
       'dados-abertos': {
-        title: 'Dados abertos — Clareia',
+        title: 'Dados abertos | Clareia',
         description: 'Baixe as despesas da cota parlamentar em CSV, com tamanho e SHA-256 de cada arquivo, e consulte o dicionário de dados.',
         body: openDataBody
       },
       metodologia: {
-        title: 'Metodologia — Clareia',
+        title: 'Metodologia | Clareia',
         description: 'Como o Clareia soma as despesas, o que confere e o que ainda não concluímos.',
         somamos,
         conferimos,

@@ -3052,7 +3052,7 @@ check('year selector with four years', async () => {
     await page.waitForSelector('#detail[open]');
     const title = `${gapPerson.name}: sem dados em ${gapYear}`;
     assert.equal(await text(page.locator('#detail-title')), title);
-    assert.equal(await page.title(), `${title} — Clareia`);
+    assert.equal(await page.title(), `${title} | Clareia`);
     for (const y of years.filter(y => y !== gapYear)) {
       const link = page.locator('#detail a', { hasText: `Ver em ${y}` });
       assert.equal(await link.count(), 1, `link "Ver em ${y}" present`);
@@ -3077,7 +3077,7 @@ check('year selector with four years', async () => {
     } });
     await page.waitForURL(url => url.pathname === `/${profile}` && url.searchParams.get('ano') === String(def - 1));
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.equal(await page.title(), `${gapPerson.name} — Clareia`);
+    assert.equal(await page.title(), `${gapPerson.name} | Clareia`);
     assert.deepEqual(page.errors, [], 'bare deputy profile errors');
     await page.close();
   }
@@ -3432,7 +3432,7 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
     }
     await page.goto(`${base}${barePath}`);
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.equal(await page.title(), `${firstNamed.name.trim()} — Clareia`);
+    assert.equal(await page.title(), `${firstNamed.name.trim()} | Clareia`);
     assert.equal(new URL(page.url()).searchParams.get('ano'), String(latest));
     assert.equal(await text(page.locator('#detail .profile-head h3')), firstNamed.name.trim());
     assert.match(await text(page.locator('#detail .profile-head')), new RegExp(`CEAPS ${latest}`));

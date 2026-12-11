@@ -389,7 +389,7 @@ test('active votes and people coverage publish party votes with notes for matchi
   assert.deepEqual(await tree(path.join(after,'atividade')),activity);
   assert.ok((await fs.readFile(path.join(dist,'votacoes.html'),'utf8')).includes('PL 5/2025'));
   const detailHtml=await fs.readFile(path.join(dist,'votacao',id+'.html'),'utf8');
-  assert.ok(detailHtml.includes('<title>PL 5/2025 — Clareia</title>'));
+  assert.ok(detailHtml.includes('<title>PL 5/2025 | Clareia</title>'));
   assert.ok(detailHtml.includes(activityVote.objects[0].summary));
   assert.ok((await fs.readFile(path.join(dist,'votacao','nobill.html'),'utf8')).includes('Aprovado o Projeto'));
   const sitemap=await fs.readFile(path.join(dist,'sitemap.xml'),'utf8');

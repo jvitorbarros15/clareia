@@ -65,7 +65,7 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
     collectedAt:'2026-11-26T12:00:00Z',
   };
   const html=renderSenator(shell,senator,SITE);
-  assert.ok(html.includes('<title>Vanderlan Cardoso — Clareia</title>'));
+  assert.ok(html.includes('<title>Vanderlan Cardoso | Clareia</title>'));
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
   assert.equal(meta(html,'og:url'),`${SITE}/senador/5899-vanderlan-cardoso`);
   assert.equal(meta(html,'og:type'),'profile');
@@ -78,7 +78,7 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
 
   const escaped=renderSenator(shell,{...senator,name:'A $& <script>"\'B'},SITE);
   assert.ok(!escaped.includes('<script>'));
-  assert.ok(escaped.includes('<title>A $&amp; &lt;script&gt;&quot;&#39;B — Clareia</title>'));
+  assert.ok(escaped.includes('<title>A $&amp; &lt;script&gt;&quot;&#39;B | Clareia</title>'));
 
   assert.throws(()=>renderSenator(shell,{...senator,name:null},SITE),/sem nome/);
 });
@@ -203,7 +203,7 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
     await fs.access(path.join(distWith,'senadores','2024.json'));
     await fs.access(path.join(distWith,'senadores','2025.json'));
     const senatorHtml=await fs.readFile(path.join(distWith,'senador','5899-vanderlan-cardoso.html'),'utf8');
-    assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso — Clareia</title>'));
+    assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso | Clareia</title>'));
     assert.ok(senatorHtml.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
     assert.equal(senatorHtml.match(/rel="canonical"/g)?.length,1);
     assert.ok(senatorHtml.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a03.750,00 (1 registro)</li><li>2024: R$\u00a02.500,00 (2 registros)</li></ul>'));
@@ -680,26 +680,26 @@ test('senator routes choose the latest available year unless the URL specifies a
     ['',2024,'Vanderlan Cardoso: sem dados em 2025'],
     ['',2025,'Dados indisponíveis'],
   ] as const){
-    const app=bootAppJs({pathname,search,title:'Vanderlan Cardoso — Clareia',fetchImpl:async url=>{
+    const app=bootAppJs({pathname,search,title:'Vanderlan Cardoso | Clareia',fetchImpl:async url=>{
       if(url==='/senadores/index.json')return {ok:true,json:async()=>({...VALID_SENATORS_INDEX,years:[2025,2023,2024].map(year=>({year,file:`${year}.json`}))})};
       const year=Number(/(\d{4})\.json$/.exec(url)?.[1]);
       return {ok:year!==failedYear,json:async()=>({...VALID_SENATORS_YEAR,year,senators:year===2025?[]:VALID_SENATORS_YEAR.senators.map(s=>({...s,year}))})};
     }});
     app.clareia.openRoute(route,{initial:true});
-    assert.equal(app.document.title,'Vanderlan Cardoso — Clareia');
+    assert.equal(app.document.title,'Vanderlan Cardoso | Clareia');
     await flush();
     assert.equal(app.elements['#detail-title'].textContent,heading);
     const body=app.elements['#detail-body'].innerHTML;
     if(heading==='Perfil do senador'){
       assert.equal(app.location.search,'?ano=2024');
-      assert.equal(app.document.title,'Vanderlan Cardoso — Clareia');
+      assert.equal(app.document.title,'Vanderlan Cardoso | Clareia');
       assert.match(body,/CEAPS 2024/);
       assert.doesNotMatch(body,/Sem dados/i);
     }else if(heading==='Dados indisponíveis'){
-      assert.equal(app.document.title,'Vanderlan Cardoso — Clareia');
+      assert.equal(app.document.title,'Vanderlan Cardoso | Clareia');
       assert.doesNotMatch(body,/Ver em/);
     }else{
-      assert.equal(app.document.title,`${heading} — Clareia`);
+      assert.equal(app.document.title,`${heading} | Clareia`);
       assert.match(body,failedYear? /Ver em 2023/:/Ver em 2024/);
     }
   }
@@ -724,11 +724,11 @@ test('deputy routes use published expenses and keep the name when an explicit ye
       assert.deepEqual(app.replacements,[`${pathname}?ano=${expectedYear}`]);
       const landed=bootAppJs({pathname,search:app.location.search,years:[2025,2023,2024]});
       landed.clareia.openRoute(route,{initial:true});
-      assert.equal(landed.document.title,'Ana Souza — Clareia');
+      assert.equal(landed.document.title,'Ana Souza | Clareia');
     }else{
       assert.deepEqual(app.replacements,[]);
       assert.equal(app.elements['#detail-title'].textContent,'Ana Maria Souza: sem dados em 2025');
-      assert.equal(app.document.title,'Ana Maria Souza: sem dados em 2025 — Clareia');
+      assert.equal(app.document.title,'Ana Maria Souza: sem dados em 2025 | Clareia');
       const body=app.elements['#detail-body'].innerHTML;
       assert.match(body,/Ver em 2023/);
       assert.equal(body.includes('Ver em 2024'),failedYear!==2024);
@@ -758,7 +758,7 @@ test('a pending deputy scan cannot redirect after another route opens',async()=>
   resolveYear();
   await flush();
   assert.deepEqual(app.replacements,[]);
-  assert.equal(app.document.title,'Ana Souza — Clareia');
+  assert.equal(app.document.title,'Ana Souza | Clareia');
 });
 
 test('closing a senator profile while its year file is loading prevents the late response from reopening the dialog or restoring the URL',async()=>{
