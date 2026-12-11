@@ -1212,6 +1212,10 @@ a.bar-row{text-decoration:none;color:inherit}
 .party-vote-link:hover .party-vote-title{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .party-vote-title{font:600 16px/1.35 var(--sans);overflow-wrap:anywhere}
 .party-vote-meta{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.vote-note-label{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.08em;line-height:1.5;text-transform:uppercase}
+.vote-note-reference{display:block;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+:is(.key-vote-info,#detail-body)>.vote-note-label{margin-bottom:4px}
+:is(.key-vote-info,#detail-body)>.vote-note-reference{margin-bottom:10px}
 .party-profile-head{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:16px;margin-bottom:24px}
 .party-profile-head h3{font:500 clamp(24px,4.5vw,30px)/1.12 var(--serif);margin:3px 0 6px;overflow-wrap:anywhere}
 .party-profile .context{font-size:13px}

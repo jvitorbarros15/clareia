@@ -1098,6 +1098,13 @@
   const voteText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
   const voteObject = v => Array.isArray(v?.objects) ? v.objects.find(o => voteText(o?.title)) ?? v.objects[0] : null;
   const voteTitle = v => voteText(voteObject(v)?.title) || voteText(v?.description);
+  const voteHeadline = v => voteText(v?.note) || voteTitle(v);
+  function voteHeadingMarkup(v, tag, className, fallbackTitle = '') {
+    const hasNote = Boolean(voteText(v?.note)), title = voteTitle(v) || fallbackTitle;
+    const label = hasNote ? '<span class="vote-note-label">Nota do Clareia</span>' : '';
+    const reference = hasNote && title ? `<span class="vote-note-reference">${escape(title)}</span>` : '';
+    return `${label}<${tag} class="${className}">${escape(voteHeadline(v) || fallbackTitle)}</${tag}>${reference}`;
+  }
   const voteSummary = v => {
     const summary = voteText(voteObject(v)?.summary);
     return summary !== voteTitle(v) && summary !== voteText(v?.description) ? summary : '';
@@ -1268,7 +1275,7 @@
         if (!row) return '';
         const { sim, nao, abst, obst, outros, semVoto } = partyRowCounts(row);
         const counts = [[sim, 'Sim'], [nao, 'Não'], [abst, 'Abstenção'], [obst, 'Obstrução'], [outros, 'outros'], [semVoto, 'sem voto']].filter(([n]) => n).map(([n, label]) => `${number(n)} ${label}`).join(' · ');
-        return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}"><strong class="party-vote-title">${escape(voteTitle(v) || voteTitle(detail))}</strong><span class="party-vote-meta">${escape(day(v.date || detail.date))}</span><span class="party-vote-meta">${escape(counts)}</span></a></li>`;
+        return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}">${voteHeadingMarkup(v, 'strong', 'party-vote-title', voteTitle(detail))}<span class="party-vote-meta">${escape(day(v.date || detail.date))}</span><span class="party-vote-meta">${escape(counts)}</span></a></li>`;
       }));
       if (!active()) return;
       const items = results.map(result => result.status === 'fulfilled' ? result.value : '').join('');
@@ -1285,7 +1292,7 @@
     const body = votes.length
       ? `<p class="dialog-subtitle">Votações nominais-chave da Câmara dos Deputados por partido.</p><ul class="party-votes-list">${votes.map(v => {
         const context = voteContext(v);
-        return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}"><strong class="party-vote-title">${escape(voteTitle(v))}</strong><span class="party-vote-meta">${escape(day(v.date))} · ${escape(voteResult(v))}</span>${context ? `<span class="vote-context">${escape(context)}</span>` : ''}</a></li>`;
+        return `<li class="party-vote-item"><a class="party-vote-link" href="/votacao/${escape(v.id)}" data-action="votacao" data-vote-id="${escape(v.id)}">${voteHeadingMarkup(v, 'strong', 'party-vote-title')}<span class="party-vote-meta">${escape(day(v.date))} · ${escape(voteResult(v))}</span>${context ? `<span class="vote-context">${escape(context)}</span>` : ''}</a></li>`;
       }).join('')}</ul>`
       : '<p class="records-note">Nenhuma votação-chave publicada nesta versão.</p>';
     showDialog('Votações por partido', body, true, { url: target, title: 'Votações por partido — Clareia' });
@@ -1507,7 +1514,7 @@
     const resultAria = `${approved ? 'Aprovado' : 'Rejeitado'}: ${decl.yes} Sim, ${decl.no} Não${decl.other ? `, ${decl.other} outros` : ''}`;
     const resultHtml = `<section class="vote-result ${approved ? 'is-approved' : 'is-rejected'}" aria-label="Resultado oficial da votação"><p class="vote-result-verdict">${approved ? 'Aprovado' : 'Rejeitado'}</p><p class="vote-result-date">${escape(dateText)} · Placar oficial da Câmara</p><dl class="vote-result-tally"><div class="is-sim"><dt>Sim</dt><dd>${number(decl.yes)}</dd></div><div class="is-nao"><dt>Não</dt><dd>${number(decl.no)}</dd></div>${decl.other ? `<div><dt>Outros</dt><dd>${number(decl.other)}</dd></div>` : ''}</dl><span class="vote-result-bar" role="img" aria-label="${escape(resultAria)}"><span class="vote-seg seg-sim" style="width:${share(decl.yes)}%"></span><span class="vote-seg seg-nao" style="width:${share(decl.no)}%"></span><span class="vote-seg seg-outros" style="width:${share(decl.other)}%"></span></span>${voteMajorityNote(v) ? `<p class="vote-majority-note">${escape(voteMajorityNote(v))}</p>` : ''}</section>`;
     const sourceUrl = `https://dadosabertos.camara.leg.br/api/v2/votacoes/${encodeURIComponent(v.id)}`;
-    const html = `<h3 class="vote-detail-title">${escape(title)}</h3>${resultHtml}${summaryHtml}${descHtml}${votePollMarkup('detail')}<h4 class="party-vote-heading">Como votou cada bancada</h4><p class="party-sort-note">Bancadas ordenadas pela parcela de votos Sim entre os membros; partido não confirmado por último.</p>${mismatchHtml}${legendHtml}<div class="party-vote-columns" aria-hidden="true"><span>Sim</span><span>Não</span></div><ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
+    const html = `${voteHeadingMarkup(v, 'h3', 'vote-detail-title')}${resultHtml}${summaryHtml}${descHtml}${votePollMarkup('detail')}<h4 class="party-vote-heading">Como votou cada bancada</h4><p class="party-sort-note">Bancadas ordenadas pela parcela de votos Sim entre os membros; partido não confirmado por último.</p>${mismatchHtml}${legendHtml}<div class="party-vote-columns" aria-hidden="true"><span>Sim</span><span>Não</span></div><ul class="party-vote-rows">${rowsHtml}</ul><p class="vote-source">Fonte: <a href="${escape(sourceUrl)}" target="_blank" rel="noopener noreferrer">Câmara dos Deputados, dados abertos</a></p><div class="action-row"><a class="outline-button" href="/votacoes" data-action="votacoes">Todas as votações</a></div>`;
     showDialog('Votação por partido', html, true, { url: target, title: `${title} — Clareia` });
     $('#detail').classList.add('records-wide');
     for (const box of document.querySelectorAll('#detail .vote-clamp-box')) {
@@ -2314,7 +2321,7 @@
   markTab(false);
   scopeChip();
   document.fonts?.ready.then(() => markTab(false));
-  window.Clareia = { yearSelector, yearCollectingNote, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, votePollMarkup, mountVotePoll, voteTitle, voteContext, voteResult, voteMajorityNote, day, isSafeVoteId, loadPatrimony, patrimonyDeclarations, attendanceRanking, UF,
+  window.Clareia = { yearSelector, yearCollectingNote, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, votePollMarkup, mountVotePoll, voteTitle, voteHeadingMarkup, voteContext, voteResult, voteMajorityNote, day, isSafeVoteId, loadPatrimony, patrimonyDeclarations, attendanceRanking, UF,
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));

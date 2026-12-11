@@ -701,6 +701,10 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
   assert.ok(detailHtml.includes(`<link rel="canonical" href="${SITE}/votacao/2481234-5">`));
   assert.equal(meta(detailHtml,'og:url'),`${SITE}/votacao/2481234-5`);
   assert.ok(meta(detailHtml,'description')!.includes('PL 10/2025 &lt;script&gt;&quot;&amp;teste'));
+  const withNote=renderVote(shell,{...votes[0],note:'Reduz <custos> & amplia o acesso'},SITE,votes);
+  assert.ok(withNote.includes('<title>PL 10/2025 &lt;script&gt;&quot;&amp;teste — Clareia</title>'));
+  for(const key of ['description','og:description','twitter:description'])
+    assert.equal(meta(withNote,key),`Reduz &lt;custos&gt; &amp; amplia o acesso. ${meta(detailHtml,key)}`);
   assert.ok(!detailHtml.includes('<script>"&teste'));
   assert.ok(detailHtml.includes('<main id="main" class="boot-content"><h1>PL 10/2025 &lt;script&gt;&quot;&amp;teste</h1>'));
   assert.ok(detailHtml.includes('20/11/2025'));

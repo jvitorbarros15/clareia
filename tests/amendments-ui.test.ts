@@ -181,6 +181,10 @@ function bootAppJs(opts: {
       if (sel === '#scope-chip') return scopeChip;
       if (sel === '#profile-amendments') return profileAmendmentsEl;
       if (sel === '#detail #party-vote-history') return partyVotesEl;
+      if (sel === '#detail [data-vote-run]') {
+        const run = /data-vote-run="(\d+)"/.exec(detailHtml);
+        return run ? { dataset: { voteRun: run[1] } } : null;
+      }
       return elements[sel] ?? null;
     },
     querySelectorAll() { return []; },
@@ -307,6 +311,21 @@ test('party search prioritizes the party and opens the nationwide totals for the
   assert.match(html, /1 deputado sem dados de projetos não entra na soma/);
   await app.clareia.closeDialog();
   assert.equal(app.location.pathname, '/');
+});
+
+test('the votes list shows the Clareia note above the official reference when available', async () => {
+  const votes = [
+    { id: '123-456', note: 'Reduz <custos> & amplia o acesso', objects: [{ title: 'PLP 186/2026 <teste>' }] },
+    { id: '123-457', objects: [{ title: 'PL 2/2026' }] },
+  ];
+  const app = bootAppJs({ senators: false, fetchImpl: async url => ({
+    ok: url.endsWith('/votacoes/index.json'), json: async () => ({ votes }),
+  }) });
+  app.clareia.openRoute(app.clareia.parseRoute('/votacoes'));
+  await flush();
+  const html = app.elements['#detail-body'].innerHTML;
+  assert.match(html, /<span class="vote-note-label">Nota do Clareia<\/span><strong class="party-vote-title">Reduz &lt;custos&gt; &amp; amplia o acesso<\/strong><span class="vote-note-reference">PLP 186\/2026 &lt;teste&gt;<\/span>/);
+  assert.match(html, /data-vote-id="123-457"><strong class="party-vote-title">PL 2\/2026<\/strong><span class="party-vote-meta">/);
 });
 
 test('party votes use vote details and ignore a response after the dialog is replaced', async () => {
