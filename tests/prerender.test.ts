@@ -93,8 +93,8 @@ test('a party under review gives the last confirmed party or none',()=>{
 });
 test('without a portrait the page uses the site icon and no portrait tags',()=>{
   const html=renderDeputy(shell,normal,period,SITE,null);
-  assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
-  assert.equal(meta(html,'og:image:alt'),'Clareia');
+  assert.equal(meta(html,'og:image'),`${SITE}/share-default.jpg`);
+  assert.equal(meta(html,'og:image:alt'),'Clareia: quanto gastam deputados e senadores com a cota parlamentar');
   const withPortrait=renderDeputy(shell,normal,period,SITE,{url:`${SITE}/data/p/portraits/100.jpg`,width:300,height:400});
   assert.equal(meta(withPortrait,'og:image'),`${SITE}/data/p/portraits/100.jpg`);
   assert.equal(meta(withPortrait,'og:image:width'),'300');
@@ -116,8 +116,8 @@ test('state pages are factual and cover all 27 UFs',()=>{
   const html=renderState(shell,'SP',list,period,SITE);
   assert.ok(html.includes('<title>São Paulo | Clareia</title>'));
   assert.equal(meta(html,'og:url'),`${SITE}/estado/SP`);
-  assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
-  assert.equal(meta(html,'twitter:card'),'summary');
+  assert.equal(meta(html,'og:image'),`${SITE}/share-default.jpg`);
+  assert.equal(meta(html,'twitter:card'),'summary_large_image');
   const share={url:`${SITE}/estado/share/SP-abcdef123456.jpg`,alt:'Cota parlamentar de São Paulo'};
   const withShare=renderState(shell,'SP',list,period,SITE,share);
   assert.equal(meta(withShare,'og:image'),share.url);
@@ -242,7 +242,7 @@ test('the home page gets canonical and og tags and keeps its own title',()=>{
   const html=renderHome(shell,SITE);
   assert.ok(html.includes('<title>Clareia: o poder, em números</title>'));
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/">`));
-  assert.equal(meta(html,'og:image'),`${SITE}/icon-512.png`);
+  assert.equal(meta(html,'og:image'),`${SITE}/share-default.jpg`);
   assert.equal(meta(html,'og:description'),meta(html,'description'));
 });
 const jsonLd=(html:string)=>{const m=/<script type="application\/ld\+json">([^<]*)<\/script>/.exec(html);return m?JSON.parse(m[1]):null;};
@@ -253,7 +253,8 @@ test('without JavaScript the home links every state and the fixed pages, under o
   assert.ok(!html.includes('Carregando dados oficiais'));
   assert.ok(html.includes('<noscript>Ative o JavaScript para explorar os dados.</noscript>'));
   for(const uf of Object.keys(UFS))assert.ok(noscript.includes(`<a href="/estado/${uf}">${UFS[uf]}</a>`),uf);
-  for(const route of ['sobre','metodologia','dados-abertos','correcoes','apoie','api','imprensa'])assert.ok(noscript.includes(`href="/${route}"`),route);
+  for(const route of ['sobre','metodologia','dados-abertos','correcoes','apoie','imprensa'])assert.ok(noscript.includes(`href="/${route}"`),route);
+  assert.ok(!noscript.includes('href="/api"'),'the API is not public, so the home does not link it');
 });
 test('a state page links its deputies by name and a deputy page links its state',()=>{
   const list:Deputy[]=[{...normal,id:2,name:'Zé <b>'},normal,{...normal,id:3,uf:'BA'},{...normal,id:4,noExercise:true}];
@@ -364,7 +365,7 @@ test('sitemap and noindex are exclusive and drive robots.txt',()=>{
   assert.throws(()=>resolveOptions({siteUrl:'ftp://x.test'}),/origem/);
   assert.throws(()=>resolveOptions({siteUrl:'nada'}),/inválido/);
   const xml=sitemapXml(SITE,[normal,{...normal,id:7,name:'Zé & Cia'}]);
-  assert.equal(xml.match(/<loc>/g)?.length,1+1+7+27+2);
+  assert.equal(xml.match(/<loc>/g)?.length,1+1+6+27+2);
   assert.ok(xml.includes(`<loc>${SITE}/metodologia</loc>`));
   assert.ok(xml.includes(`<loc>${SITE}/imprensa</loc>`));
   assert.ok(xml.includes(`<loc>${SITE}/deputado/7-ze-cia</loc>`));
@@ -453,7 +454,7 @@ for(const shareImages of [true,false])test(`the build serves /imprensa with shar
       assert.equal(states.length>0,shareImages);
       const state=await fs.readFile(path.join(dist,'estado','SP.html'),'utf8');
       if(shareImages)assert.match(meta(state,'og:image')!,/\/estado\/share\/SP-[a-f0-9]{12}\.jpg$/);
-      else assert.equal(meta(state,'og:image'),`${SITE}/icon-512.png`);
+      else assert.equal(meta(state,'og:image'),`${SITE}/share-default.jpg`);
       assert.equal(html.includes('Ana &lt;&amp;&quot;&gt; Souza'),shareImages);
       assert.equal(html.includes('Zé Ávila'),shareImages);
       assert.equal(html.includes(DISCLAIMER),shareImages);
@@ -476,7 +477,7 @@ test('a build writes deputy, state and home pages and rebuilds byte for byte',()
   const home=await fs.readFile(path.join(dist,'index.html'),'utf8'),loader=await fs.readFile(path.join(dist,'data.js'),'utf8');
   for(const asset of ['app','portal']){const url=loader.match(new RegExp(`'(/${asset}\\.js\\?v=[0-9a-f]{10})'`))?.[1];assert.ok(url,asset);assert.ok(home.includes(`<link rel="preload" href="${url}" as="script">`),`${asset} preload matches the loaded URL`);}
   const ze=await fs.readFile(path.join(dist,'deputado','2-ze-avila.html'),'utf8');
-  assert.equal(meta(ze,'og:image'),`${SITE}/icon-512.png`);
+  assert.equal(meta(ze,'og:image'),`${SITE}/share-default.jpg`);
   assert.equal((await fs.readdir(path.join(dist,'estado'))).length,27);
   const sp=await fs.readFile(path.join(dist,'estado','SP.html'),'utf8');
   assert.ok(sp.includes('São Paulo: 1 deputado neste recorte.'));
@@ -555,7 +556,8 @@ test('static pages are prerendered at their own route, with the same meta tags a
     }
     const apoie=await fs.readFile(path.join(dir,'apoie.html'),'utf8');
     assert.ok(apoie.includes('<title>Apoie o Clareia</title>'));
-    assert.ok(apoie.includes('jvitorbarros15@gmail.com'));
+    assert.ok(apoie.includes('2d7bdf6b-c690-4dbb-be13-1eef6ece48d1'));
+    assert.ok(!apoie.includes('@gmail.com'));
     assert.ok(apoie.includes('<a href="/apoie" aria-current="page">Apoie</a>'));
     assert.ok(apoie.includes('data-action="copy-pix"'));
     assert.equal(await fs.readFile(path.join(dir,'corrections.json'),'utf8'),await fs.readFile(path.join(import.meta.dirname,'..','config','corrections.json'),'utf8'));
@@ -688,8 +690,8 @@ test('party vote pages render escaped titles, dates, results, links and sitemap 
   assert.ok(indexHtml.includes('<a href="/">Clareia: início</a>'));
 
   const detailHtml=renderVote(shell,votes[0],SITE,votes);
-  assert.equal(meta(detailHtml,'og:image'),`${SITE}/icon-512.png`);
-  assert.equal(meta(detailHtml,'twitter:card'),'summary');
+  assert.equal(meta(detailHtml,'og:image'),`${SITE}/share-default.jpg`);
+  assert.equal(meta(detailHtml,'twitter:card'),'summary_large_image');
   const share={url:`${SITE}/votacao/share/2481234-5-abcdef123456.jpg`,alt:'Resultado da votação'};
   const withShare=renderVote(shell,votes[0],SITE,votes,share);
   assert.equal(meta(withShare,'og:image'),share.url);

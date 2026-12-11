@@ -2779,11 +2779,11 @@ check('the apoie page loads at its own URL, shows the Pix key and a 44px copy bu
   await page.waitForSelector('.site #main h1');
   assert.equal(clean(await page.locator('#main h1').innerText()), 'Apoie o Clareia');
   assert.equal(await page.title(), 'Apoie o Clareia');
-  assert.equal(clean(await page.locator('#pix-key').innerText()), 'jvitorbarros15@gmail.com');
+  assert.equal(clean(await page.locator('#pix-key').innerText()), '2d7bdf6b-c690-4dbb-be13-1eef6ece48d1');
   const box = await page.locator('[data-action="copy-pix"]').boundingBox();
   assert.ok(box.height >= 44 && box.width >= 44, `copy button ${box.width}x${box.height}`);
   await page.locator('[data-action="copy-pix"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-action="copy-pix"]').textContent === 'Chave copiada' || String(getSelection()).includes('jvitorbarros15@gmail.com'));
+  await page.waitForFunction(() => document.querySelector('[data-action="copy-pix"]').textContent === 'Chave copiada' || String(getSelection()).includes('2d7bdf6b-c690-4dbb-be13-1eef6ece48d1'));
   assert.deepEqual(errors, [], 'apoie errors');
   await page.goto(base);
   await page.waitForSelector('.footer');
