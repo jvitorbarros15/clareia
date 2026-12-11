@@ -96,6 +96,7 @@ test('classification uses the first matching topic and counts distinct keyword h
     ['STF julga recurso de ex-presidente sobre inelegibilidade','justica',0.9],
     ['Polícia Civil prende suspeito de roubo em SP','fora-do-escopo',0.9],
     ['Lula e Alckmin são diplomados no TSE para novo mandato','politica',0.9],
+    ['Lula e Alckmin são diplomados no Tribunal Superior Eleitoral','politica',0.9],
     ['PF prende deputado em operação contra desvio de emendas','justica',0.9],
     ['Câmara aprova projeto que endurece pena para crimes contra mulheres','votacao',0.9],
     ['Flamengo vence o Palmeiras','fora-do-escopo',0.9],

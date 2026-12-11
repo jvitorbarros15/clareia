@@ -35,7 +35,7 @@ Por item: título como o veículo escreveu, veículo, URL (apenas `https`, sem `
 Regras de palavras-chave classificam o título e o resumo em minúsculas e sem acentos. Vale o primeiro tema que corresponder nesta ordem: `gastos-emendas`, `votacao`, `projeto`, `agenda`, `parlamentares`, `politica` (depois das regras de exclusão e de `justica` abaixo). Sem correspondência, o tema é `fora-do-escopo`.
 
 - Notícias internacionais e de assembleias estaduais ou câmaras municipais ficam em `fora-do-escopo`, salvo se citarem o Congresso Nacional.
-- Crime, investigação, operação policial e decisões de tribunal vão para `justica` quando citam um tribunal superior ou um agente político, salvo se a notícia for sobre votação ou projeto; sem tribunal nem agente político, ficam em `fora-do-escopo`. O título é sempre o do veículo, e o Clareia não acrescenta juízo sobre culpa.
+- Crime, investigação, operação policial e decisões de tribunal vão para `justica` quando citam um tribunal superior ou um agente político, salvo se a notícia for sobre votação ou projeto; sem tribunal nem agente político, ficam em `fora-do-escopo`. Cerimônias (diplomação, posse) não contam como decisão. O título é sempre o do veículo, e o Clareia não acrescenta juízo sobre culpa.
 - `politica` cobre política brasileira em geral: governo, ministérios, eleições, partidos.
 - A confiança e a probabilidade são 0,6 para uma palavra-chave e 0,9 para duas ou mais, ou para `fora-do-escopo`. `politica` com uma só palavra fica em 0,4 e não entra no carrossel.
 - No empate entre temas de um grupo, o tema em escopo vence `fora-do-escopo`.

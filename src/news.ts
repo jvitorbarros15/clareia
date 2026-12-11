@@ -100,7 +100,8 @@ export function classifyByRules(text:string):Classification{
   const legislative=scores[1][1]>0||scores[2][1]>0;
   if(hits(rules.elsewhere)&&!hits(rules.federal))return {topic:OUT_OF_SCOPE,confidence:0.9,probability:0.9};
   const justice=hits(rules.crime)+hits(rules.courts);
-  if(justice&&!legislative){
+  const ceremony=/\b(?:diploma(?:cao|d[oa]s?)|cerimonia|posse)\b/.test(normalized);
+  if(justice&&!legislative&&!ceremony){
     const named=hits(rules.courts)+hits(rules.actors);
     if(!named)return {topic:OUT_OF_SCOPE,confidence:0.9,probability:0.9};
     const confidence=justice+hits(rules.actors)>=2?0.9:0.6;
