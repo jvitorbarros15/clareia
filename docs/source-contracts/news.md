@@ -6,7 +6,7 @@ O coletor prepara notícias para o carrossel Em pauta.
 node node_modules/tsx/dist/cli.mjs scripts/collect-news.ts [--out-root data/private/news] [--dry-run]
 ```
 
-Saída privada em `data/private/news/news-AAAAMMDD-HHmm/`: `items.json` (todos os itens mantidos com tema e confiança), `carousel.json` (no máximo 6 itens, até 2 por tema) e `review.md` (lista de revisão do dono). `--dry-run` só lê os feeds e imprime contagens.
+Saída privada em `data/private/news/news-AAAAMMDD-HHmm/`: `items.json` (todos os itens mantidos com tema e confiança), `carousel.json` (no máximo 6 itens, até 2 por tema; itens de `justica` aguardando aprovação não contam nesse limite) e `review.md` (lista de revisão do dono). `--dry-run` só lê os feeds e imprime contagens.
 
 ## Fontes
 

@@ -151,6 +151,13 @@ test('the carousel keeps at most 4 important in-scope clusters, newest first, on
   assert.ok(picked.every((c,i)=>i===0||picked[i-1].latest>=c.latest));
   assert.ok(picked.every(c=>c.outlets.length===2));
 });
+test('held justica clusters do not take carousel slots from other topics',()=>{
+  const all=[...pair(0,'justica',1),...pair(1,'justica',2),...pair(2,'votacao',3),...pair(3,'agenda',4)];
+  const clusters=buildClusters(clusterItems(all).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
+  const picked=pickCarousel(clusters,2);
+  assert.equal(picked.filter(c=>c.topic!=='justica').length,2);
+  assert.equal(picked.filter(c=>c.topic==='justica').length,2);
+});
 test('out-of-scope clusters and single-outlet clusters never reach the carousel',()=>{
   const clusters=buildClusters(clusterItems([...pair(0,'fora-do-escopo',1),item('g1','Câmara vota PEC dos precatórios hoje',1,'votacao')]).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
   assert.equal(pickCarousel(clusters).length,0);

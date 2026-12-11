@@ -269,7 +269,9 @@ export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
       if(count>=2)return false;
       perTopic.set(c.topic,count+1);
       return true;
-    }).slice(0,max);
+    })
+    // justica waits for the owner's approval at publication, so it must not push other topics out of the run.
+    .filter((c,_,all)=>c.topic==='justica'||all.filter(x=>x.topic!=='justica').indexOf(c)<max);
 }
 
 export async function classifyAll(items:NewsItem[],groups:NewsItem[][],classify:Classify):Promise<ClassifiedItem[][]>{
