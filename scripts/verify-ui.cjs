@@ -2696,9 +2696,12 @@ check('static pages load at their own URLs and the footer links reach them', asy
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    // The home hero must never be drawn on the way to a text page (#327).
+    await page.addInitScript(() => { window.__homeFlash = false; new MutationObserver(() => { if (document.querySelector('.editorial-title')) window.__homeFlash = true; }).observe(document, { childList: true, subtree: true }); });
     await page.goto(`${base}/${route}`);
     await page.waitForSelector('main.text-page h1');
     assert.equal(clean(await page.locator('#main h1').innerText()), heading, route);
+    assert.equal(await page.evaluate(() => window.__homeFlash), false, `${route} drew the home first`);
     assert.match(await page.title(), /— Clareia$/, route);
     assert.deepEqual(errors, [], `${route} errors`);
     await page.close();
