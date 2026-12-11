@@ -12,7 +12,7 @@ const item = {
   url: 'https://camara.example/noticia', publishedAt: generatedAt,
   outlets: ['Agência Câmara', 'Agência Brasil'],
 };
-const another = {...item, topic: 'agenda', title: 'Congresso divulga agenda', url: 'https://brasil.example/agenda'};
+const another = {...item, topic: 'politica', title: 'Lula anuncia reforma ministerial', url: 'https://brasil.example/reforma'};
 
 async function setup(t: import('node:test').TestContext) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clareia-news-publication-'));
@@ -25,11 +25,12 @@ async function setup(t: import('node:test').TestContext) {
   return {root, run};
 }
 
-test('news publication uses the newest folder by name and strips private fields and non-HTTPS articles', async t => {
+test('news publication keeps politics, strips invalid items and private fields, and uses the newest folder', async t => {
   const {root, run} = await setup(t);
   await run('news-20261210-1200', JSON.stringify({
     runId: 'private-run-id', generatedAt, items: [
       {...item, url: 'http://camara.example/noticia'},
+      {...item, topic: 'fora-do-escopo'},
       {...item, sources: [{outlet: 'Agência Brasil', url: 'https://brasil.example/noticia'}]},
       {...another, sources: []},
     ],

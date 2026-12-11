@@ -1472,13 +1472,15 @@ body:has(#detail[open] .profile-head h1) #app h1{visibility:hidden}
   .uf-select select{min-height:44px;max-width:100%}
 }
 .news-track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;position:relative}
+.news-track:has(>:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr))}
 .news-card{position:relative;isolation:isolate;min-width:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
-/* Topic hues reuse the spending donut palette and the site's amber. */
 .news-card[data-topic=votacao]{--news-topic-hue:#1d7a6e}
 .news-card[data-topic=projeto]{--news-topic-hue:#6a4fb3}
 .news-card[data-topic=gastos-emendas]{--news-topic-hue:var(--amber)}
 .news-card[data-topic=agenda]{--news-topic-hue:#2f8fb0}
 .news-card[data-topic=parlamentares]{--news-topic-hue:#8a4f7d}
+.news-card[data-topic=politica]{--news-topic-hue:#4a5568}
+.news-card[data-topic=justica]{--news-topic-hue:#9b4a3a}
 .news-card-block{--news-block-bg:color-mix(in srgb,var(--news-topic-hue) 20%,var(--soft));--news-block-ink:color-mix(in srgb,var(--news-topic-hue) 40%,var(--ink));position:relative;display:grid;grid-template-rows:auto 1fr;flex:none;height:112px;padding:12px 17px;border-radius:11px 11px 0 0;overflow:hidden;background:var(--news-block-bg);color:var(--news-block-ink)}
 body[data-model=explorador] .news-card-block{--news-block-ink:color-mix(in srgb,var(--news-topic-hue) 54%,var(--ink))}
 .news-card-block>svg{align-self:center;justify-self:center;width:44px;height:44px;stroke-width:1.6}
