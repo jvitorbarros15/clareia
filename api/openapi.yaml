@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     API somente leitura sobre a publicação ativa da Clareia (despesas CEAP dos deputados federais brasileiros).
-    A API serve apenas o ano padrão, 2025. O ano de 2026, publicado de janeiro a outubro no site, não está na API.
+    A API serve apenas o ano padrão do site. Os outros anos publicados no site ficam fora da API e estão em Dados abertos.
     Apenas GET e HEAD. Toda resposta de sucesso traz `publication`, o id da pasta de publicação de onde foi lida.
     Valores monetários são sempre um número inteiro de centavos (int64), nunca uma string formatada.
 
