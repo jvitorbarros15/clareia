@@ -21,12 +21,21 @@ async function at(width, { height = 900, reducedMotion = 'no-preference', search
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion });
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') page.errors.push(message.text()); });
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    if (message.location().url === new URL('/news.json', base).href && /\b404\b/.test(message.text())) return;
+    page.errors.push(message.text());
+  });
   if (init) await page.addInitScript(init);
   if (before) await before(page);
   await page.goto(search ? `${base}/${search}` : base);
   await page.waitForSelector('.full-portal');
   return page;
+}
+
+async function openMobileSections(page, ...ids) {
+  if (page.viewportSize().width > 560) return;
+  for (const id of ids) await page.locator(`#${id} > .p-section-toggle[aria-expanded=false]`).click();
 }
 
 // Records are fetched when a list opens: wait until the loading note has been replaced.
@@ -135,6 +144,86 @@ check('no JS errors on load at 1440 and 390', async () => {
     await page.waitForTimeout(300);
     assert.deepEqual(page.errors, [], `errors at ${width}`);
     await page.close();
+  }
+});
+
+check('Em pauta carousel appears before Votações and fits the page at 390 and 1440', async () => {
+  const topics = {
+    votacao: ['/votacoes', 'Ver votações'],
+    projeto: ['#projetos', 'Ver projetos'],
+    'gastos-emendas': ['#despesas', 'Ver gastos'],
+    agenda: null,
+    parlamentares: null,
+  };
+  for (const width of [390, 1440]) {
+    const cardTopics = width === 390 ? Object.keys(topics).slice(0, 4) : Object.keys(topics).slice(1);
+    const generatedAt = new Date().toISOString();
+    const items = cardTopics.map(topic => ({
+      topic, title: `Notícia de ${topic}`, url: `https://example.com/${topic}`,
+      publishedAt: generatedAt, outlets: ['Veículo A', 'Veículo B'],
+    }));
+    let releaseFeed;
+    const pendingFeed = new Promise(resolve => { releaseFeed = resolve; });
+    const page = await at(width, {
+      reducedMotion: 'reduce',
+      before: page => page.route('**/news.json', async route => {
+        await pendingFeed;
+        await route.fulfill({json: {generatedAt, items}});
+      }),
+    });
+    try {
+      const carousel = page.locator('#em-pauta');
+      const dockLink = page.locator('.section-dock a[href="#em-pauta"]');
+      assert.equal(await carousel.count(), 0, 'no carousel while the feed is pending');
+      assert.equal(await dockLink.count(), 0, 'no dock link while the feed is pending');
+      releaseFeed();
+      await carousel.waitFor({state: 'visible'});
+      assert.equal(await carousel.evaluate(section => section.nextElementSibling?.id), 'votacoes');
+      assert.equal(await carousel.locator('.p-section-toggle').count(), 0);
+      assert.equal(await text(dockLink), 'Em pauta');
+      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.hash), '#votacoes');
+      await dockLink.click();
+      await page.waitForFunction(() => {
+        const {top} = document.querySelector('#em-pauta').getBoundingClientRect();
+        return location.hash === '#em-pauta' && top >= document.querySelector('.section-dock').getBoundingClientRect().bottom - 1 && top < 180;
+      });
+
+      const measurement = await carousel.evaluate(section => ({
+        pageFits: document.documentElement.scrollWidth <= innerWidth,
+        controls: [...section.querySelectorAll('button')].map(button => button.getBoundingClientRect())
+          .filter(rect => rect.width || rect.height).map(rect => [rect.width, rect.height]),
+        cards: [...section.querySelectorAll('.news-card')].map(card => {
+          const block = card.querySelector('.news-card-block'), link = card.querySelector('.news-secondary');
+          const {width, height, top} = block.getBoundingClientRect();
+          return {
+            topic: card.dataset.topic, height, width, cardWidth: card.clientWidth,
+            background: getComputedStyle(block).backgroundColor,
+            icon: block.querySelector('svg')?.getAttribute('stroke'),
+            progressAtTop: block.querySelector('.news-progress').getBoundingClientRect().top === top,
+            link: link && [link.getAttribute('href'), link.textContent.trim()],
+          };
+        }),
+      }));
+      assert.deepEqual(measurement.cards.map(card => card.topic), cardTopics);
+      assert.equal(new Set(measurement.cards.map(card => card.background)).size, cardTopics.length);
+      for (const card of measurement.cards) {
+        assert.equal(card.height, width <= 560 ? 96 : 112);
+        assert.ok(Math.abs(card.width - card.cardWidth) < 1, 'topic block fills the card width');
+        assert.equal(card.icon, 'currentColor');
+        assert.ok(card.progressAtTop);
+        assert.deepEqual(card.link, topics[card.topic]);
+      }
+      assert.ok(measurement.pageFits, `horizontal page overflow at ${width}`);
+      const expected = width <= 900 ? measurement.cards.length + 2 : 4;
+      assert.equal(measurement.controls.length, expected, `visible control count at ${width}`);
+      assert.ok(measurement.controls.every(([w, h]) => w >= 44 && h >= 44), `control target below 44px at ${width}`);
+      await page.evaluate(() => { location.hash = '#acompanhar'; });
+      await carousel.waitFor({state: 'hidden'});
+      await dockLink.waitFor({state: 'hidden'});
+    } finally {
+      releaseFeed();
+      await page.close();
+    }
   }
 });
 
@@ -711,6 +800,7 @@ check('real footer newsletter link', async () => {
 for (const width of [1440, 768, 390]) {
   check(`real 44px targets (${width})`, async () => {
     const page = await at(width);
+    await openMobileSections(page, 'despesas', 'atlas', 'comparacao');
     await page.waitForTimeout(1200);
     const main = await measureTargets(page, [
       ['header search', '.header-search'], ['value button', '.value-button'], ['footer links', '.footer-links a, .footer-links button'],
@@ -737,6 +827,7 @@ for (const width of [1440, 768, 390]) {
 for (const width of [1440, 768, 390]) {
   check(`real 44px targets: month bars (${width})`, async () => {
     const page = await at(width);
+    await openMobileSections(page, 'despesas');
     await page.waitForTimeout(1200);
     const report = await measureTargets(page, [['month bar', '.p-mini-bars button']]);
     for (const e of report.exceptions) console.log(`  EXCEPTION (${width}) ${e}`);
@@ -748,6 +839,7 @@ for (const width of [1440, 768, 390]) {
 check('no "reembols" in the interface', async () => {
   for (const width of [1440, 390]) {
     const page = await at(width);
+    await openMobileSections(page, 'despesas', 'atlas', 'comparacao');
     const scan = () => page.evaluate(() => {
       const labels = [...document.querySelectorAll('[aria-label],[title],[alt],[placeholder]')].flatMap(e => ['aria-label', 'title', 'alt', 'placeholder'].map(a => e.getAttribute(a) || ''));
       return [document.body.innerText, ...labels, ...[...document.querySelectorAll('dialog')].map(d => d.textContent)].join('\n');
@@ -760,6 +852,7 @@ check('no "reembols" in the interface', async () => {
     await page.keyboard.press('Escape');
     await page.locator('.portrait-button').first().click(); await page.waitForSelector('#detail[open]'); await look('profile');
     await page.keyboard.press('Escape');
+    await page.locator('#universo summary').click();
     for (const sel of ['[data-p-summary=expenses]', '#despesas [data-p=spend-evidence]', '[data-p=map-evidence]', '[data-p=compare-evidence]', '[data-action=methodology]']) {
       await page.locator(sel).first().click(); await page.waitForSelector('#detail[open]'); await look(sel); await page.keyboard.press('Escape');
     }
@@ -915,6 +1008,7 @@ check('logo is vector', async () => {
 check('map starts neutral', async () => {
   for (const width of [1440, 390]) {
     const page = await at(width);
+    await openMobileSections(page, 'atlas');
     const data = await published(page);
     const state = await page.evaluate(async () => {
       const manifest = await fetch('/manifest.json').then(r => r.json());
@@ -1005,6 +1099,7 @@ check('closing band', async () => {
 
 check('mobile comparison', async () => {
   const page = await at(390);
+  await openMobileSections(page, 'comparacao');
   const m = await page.evaluate(() => {
     const board = document.querySelector('.comparison-board');
     const people = [...board.querySelectorAll('.compare-person')].map(e => e.getBoundingClientRect());
@@ -1235,6 +1330,7 @@ check('map explanation shows how to calculate the average', async () => {
   const cents = s => /^−?R\$ [\d.]+,\d{2}$/.test(s) ? Number(s.replace(/[^\d−]/g, '').replace('−', '-')) : NaN;
   for (const width of [390, 1440]) {
     const page = await at(width);
+    await openMobileSections(page, 'atlas');
     await page.locator('[data-p=map-metric][data-value=average]').click();
     await page.locator('[data-p=map-evidence]').click();
     const dialog = page.locator('#detail[open]');
@@ -2481,6 +2577,7 @@ check('the comparisons block counts the deputies with a confirmed % of the ceili
   const s = await page.evaluate(async () => { const m = await (await fetch('/manifest.json')).json(); return (await fetch(`/${m.base}/summary.json`)).json(); });
   if (!s.ceiling) { await page.close(); return; }
   const noCeiling = new Set(s.ceiling.noCeilingMonths ?? []), ok = s.people.filter(p => { const months = p.months.filter(m => !noCeiling.has(m.month)); if (months.some(reviewOutside)) return false; const c = months.filter(m => !m.held && (m.exercise !== 'outside' || m.records > 0) && m.exercise !== 'partial'); return c.length && c.every(m => m.exercise === 'full' && m.ufStatus === 'single' && s.ceiling.byUf[m.uf]?.[m.month - 1]); }).length;
+  await page.locator('#universo summary').click();
   const step = page.locator('.universe-step').filter({ hasText: 'com % do teto da cota confirmada' });
   assert.equal(await step.count(), 1);
   assert.equal(await text(step.locator('strong')), String(ok));
@@ -3328,6 +3425,7 @@ check('unified search at 1440 and 390', async () => {
       const list = page.locator('#suggestions');
       const group = label => list.getByRole('group', { name: label });
       const option = label => group(label).getByRole('option').first();
+      await openMobileSections(page, 'votacoes');
       await page.locator('#votacao-chave').waitFor();
       assert.deepEqual([indexRequests, senateRequests, billRequests], [1, 0, 0]);
       assert.equal(await input.getAttribute('aria-controls'), 'suggestions');
@@ -3683,8 +3781,8 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await block.waitFor({ state: 'visible' });
       assert.equal(await block.getAttribute('aria-roledescription'), null);
       assert.equal(await block.locator('.key-vote-controls').count(), 0);
-      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .key-vote-home')), `card follows the Votações heading at ${width}`);
-      assert.equal(await home.locator('#votacoes').evaluate(el => el.previousElementSibling?.id), 'projetos', `Votações follows Projetos at ${width}`);
+      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .p-section-toggle + .p-section-body > .key-vote-home:first-child')), `card starts the body after the Votações heading and toggle at ${width}`);
+      assert.ok(await home.locator('#votacoes').evaluate(el => el.matches('#projetos + #votacoes, #projetos + #em-pauta + #votacoes')), `Votações follows Projetos and optional Em pauta at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
       assert.ok(blockText.includes('PL 42/2025 — Reforma <teste> "chave"'), `home block shows latest vote title at ${width}: ${blockText}`);
@@ -3725,7 +3823,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       assert.equal(await block.evaluate(el => {
         document.dispatchEvent(new CustomEvent('clareia:change'));
-        return document.querySelector('#votacoes > .key-vote-home') === el;
+        return document.querySelector('#votacoes > .p-section-body > .key-vote-home') === el;
       }), true, `filter refresh keeps the live poll mounted at ${width}`);
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-resultado-${width}.png`) });
@@ -3744,8 +3842,12 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), otherChoice === 'Sim' ? '80%' : '60%');
       assert.equal(home.turnstileLoads, 1, 'two votes load the Turnstile script once');
       await home.reload();
-      await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor({state: 'attached'});
+      await openedResult.waitFor();
       assert.match(await text(openedResult), new RegExp(`Seu voto foi ${otherChoice}`));
+      await home.keyboard.press('Escape');
+      await home.locator('#detail').waitFor({ state: 'hidden' });
+      await openMobileSections(home, 'votacoes');
+      await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor();
       assert.deepEqual(home.errors, [], `home party-vote errors at ${width}`);
     } finally { await home.close(); }
 
@@ -3964,14 +4066,16 @@ check('attendance: the ranking orders by days of unjustified absence, counts who
   needCase(people.some(p => p.own.totals), 'the published attendance has a deputy with the totals table');
   for (const width of [390, 1440]) {
     const page = await at(width);
-    await page.locator('#presenca').scrollIntoViewIfNeeded();
+    const dockLink = page.locator('.section-dock a[href="#votacoes"] + a');
+    assert.equal(await dockLink.getAttribute('href'), '/presenca', 'dock link after Votações at ' + width);
+    await dockLink.click();
+    await page.waitForURL(`${base}/presenca`);
     await page.waitForSelector('#presenca .attendance-row');
     const section = page.locator('#presenca');
     assert.equal(await text(section.locator('h2')), 'Presença no plenário');
     assert.ok((await text(section.locator('.p-description'))).includes(' em ' + index.scope.year + '.'), 'the section says its year at ' + width);
     assert.equal(await section.evaluate(el => el.previousElementSibling?.id), 'votacoes', 'Presença follows Votações at ' + width);
     assert.equal(await page.locator('#rankings .attendance-row').count(), 0, 'the spending rankings carry no attendance at ' + width);
-    assert.equal(await page.locator('.section-dock a[href="#votacoes"] + a').getAttribute('href'), '#presenca', 'dock link after Votações at ' + width);
     const expected = await page.evaluate(entries => window.ClareiaData.dataset().filter(p => entries[p.officialId]?.totals).map(p => ({ id: p.id, name: p.name, days: entries[p.officialId].totals[5][0], percent: entries[p.officialId].totals[5][1], justified: entries[p.officialId].totals[4][0] })).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name, 'pt-BR')), data.people);
     const read = () => section.locator('.attendance-row').evaluateAll(rows => rows.map(row => ({ id: row.dataset.id, name: row.querySelector('.attendance-who b').textContent, value: row.querySelector('.attendance-value').firstChild.textContent, detail: row.querySelector('.attendance-value small').textContent })));
     const first = await read();

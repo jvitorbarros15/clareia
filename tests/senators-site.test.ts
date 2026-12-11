@@ -450,7 +450,7 @@ function bootAppJs(opts:{
   win.window=win;
   const downloads:{href:string;download:string}[]=[];
   const doc={
-    title:opts.title??'Clareia — o poder, em números',
+    title:opts.title??'Clareia: o poder, em números',
     body:bodyEl,
     get activeElement(){return activeEl;},
     set activeElement(v:MockBox|null){activeEl=v;},
@@ -575,7 +575,7 @@ test('the home hero and footer follow Senado data and restore the Câmara highli
   app.clickHouse('camara');
   assert.match(feature.innerHTML,/Bruno Lima na cota parlamentar em Jan–Jan 2025/);
   assert.match(portrait.innerHTML,/>BL<\/span>/);
-  assert.match(footer.innerHTML,/<span>Versão Jan–Jan 2025<\/span><p>Dados oficiais da Câmara dos Deputados, Jan–Jan 2025\. Versão de teste\. Busca por regras locais, sem IA conectada\.<\/p>/);
+  assert.match(footer.innerHTML,/<span>Versão Jan–Jan 2025<\/span><p>Dados oficiais da Câmara dos Deputados, Jan–Jan 2025\.<\/p>/);
 
   app.clickHouse('senado');
   app.fireDoc('change',{target:{value:'2024',matches:(sel:string)=>sel==='[data-year-select]'}});
@@ -728,6 +728,15 @@ test('deputy routes use published expenses and keep the name when an explicit ye
       assert.equal(body.includes('Ver em 2024'),failedYear!==2024);
     }
   }
+});
+
+test('the deputy registration metadata sentence is inside collapsed profile details',()=>{
+  const app=bootAppJs();
+  app.clareia.openRoute({type:'deputado',id:'1',slug:'ana-souza'});
+  const html=app.elements['#detail-body'].innerHTML;
+  const details=/<details class="profile-details">([\s\S]*?)<\/details>/.exec(html);
+  assert.ok(details);
+  assert.match(details[1],/Partido atual e UF conforme o cadastro da Câmara consultado em [^<]+\.<\/p>/);
 });
 
 test('a pending deputy scan cannot redirect after another route opens',async()=>{

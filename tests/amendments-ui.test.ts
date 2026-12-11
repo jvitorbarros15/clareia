@@ -23,7 +23,9 @@ function bootAppJs(opts: {
   fetchImpl?: AppFetch;
   portal?: boolean;
   searchName?: string;
+  attendance?: boolean;
   billsApproved?: boolean;
+  withoutData?: number[];
   years?: { year: number | string; months: number[]; partial: boolean }[];
 } = {}) {
   const origin = 'https://clareia.test';
@@ -64,6 +66,7 @@ function bootAppJs(opts: {
     setAttribute(k: string, v: string) { this.attrs[k] = String(v); },
     removeAttribute(k: string) { delete this.attrs[k]; },
     closest() { return null; },
+    matches() { return false; },
     focus(_opts?: unknown) {},
     scrollIntoView(_opts?: unknown) {},
     before() {},
@@ -75,6 +78,7 @@ function bootAppJs(opts: {
 
   let detailHtml = '';
   let profileAmendmentsEl: MockBox | null = null;
+  let partyVotesEl: MockBox | null = null;
   let scrolledToAmendments = false;
   const syncProfileAmendments = (html: string) => {
     const m = /<section\b[^>]*id="profile-amendments"[^>]*data-amendments-run="(\d+)"[^>]*>([\s\S]*?)<\/section>/.exec(html);
@@ -101,7 +105,7 @@ function bootAppJs(opts: {
   const detailBody = makeBox();
   Object.defineProperty(detailBody, 'innerHTML', {
     get() { return detailHtml; },
-    set(v: string) { detailHtml = v; syncProfileAmendments(v); },
+    set(v: string) { detailHtml = v; syncProfileAmendments(v); partyVotesEl = v.includes('id="party-vote-history"') ? makeBox() : null; },
     enumerable: true,
     configurable: true,
   });
@@ -132,17 +136,18 @@ function bootAppJs(opts: {
 
   const people = [
     { id: '1', officialId: 1, name: 'Ana Souza', photo: null, sourceUrl: '', social: [], uf: 'SP', ufNote: null, party: 'PL', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 50000, count: 1 }], total: 50000 },
-    { id: '2', officialId: 2, name: 'Bruno Lima', photo: null, sourceUrl: '', social: [], uf: 'RJ', ufNote: null, party: 'PT', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 20000, count: 1 }], total: 20000 },
+    { id: '2', officialId: 2, name: 'Bruno Lima', photo: null, sourceUrl: '', social: [], uf: 'RJ', ufNote: null, party: 'PT', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null as number | null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 20000, count: 1 }], total: 20000 },
     { id: '3', officialId: 3, name: 'Carla Dias', photo: null, sourceUrl: '', social: [], uf: 'SP', ufNote: null, party: 'MDB', partyNote: null, partyInReview: false, lastConfirmedParty: null, profileFetchedAt: '2025-03-01T00:00:00Z', months: 1, exercisedMonths: 1, noExercise: false, heldMonths: [], exerciseReviewMonths: [], comparable: true, use: { status: 'unconfirmed', counted: [], excluded: [], outside: [], missing: [1] }, projects: null, approved: null, votes: null, cells: [{ month: 0, category: 'TEST', supplier: 'EMPRESA LTDA', amount: 10000, count: 1 }], total: 10000 },
   ];
   if (opts.searchName) people[0].name = opts.searchName;
 
   const includeUrls = opts.includeAmendmentsUrls !== false;
+  const categories = ['TEST'];
   const clareiaData: Record<string, unknown> = {
-    minMonths: 1, ceiling: null, coverageApproved: false, billsApproved: opts.billsApproved ?? false, votesApproved: false, billsYears: [], votesYears: [],
-    label: (c: string) => c, dataset: () => people, categories: ['TEST'],
+    minMonths: 1, ceiling: null, coverageApproved: false, billsApproved: opts.billsApproved ?? false, votesApproved: false, billsYears: opts.billsApproved ? [2023, 2024, 2025] : [], votesYears: [],
+    label: (c: string) => c, dataset: () => people, categories, attendanceVersion: opts.attendance ? 'fixture' : null,
     monthNames: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
-    index: { snapshotId: 'snap1234567890', collectedAt: '2025-03-01T00:00:00Z', publishedAt: '2025-03-01T00:00:00Z', scope: { year: 2025, months: [1], ids: [1, 2, 3] }, validation: { sourceKind: 'annual', limitations: [] } },
+    index: { snapshotId: 'snap1234567890', collectedAt: '2025-03-01T00:00:00Z', publishedAt: '2025-03-01T00:00:00Z', scope: { year: 2025, months: [1], ids: [1, 2, 3] }, validation: { sourceKind: 'annual', limitations: [] }, withoutData: opts.withoutData },
     base: '/data/pub1', sharedBase: '/data/pub1', year, defaultYear: '2025', years: opts.years ?? [{ year: 2025, months: [1], partial: true }, { year: 2024, months: [1], partial: false }],
     partial: true, partialLabel: 'parcial · jan 2025', provisional: [], provisionalNote: '', ceilingPending: false, shareImages: false,
     senators: opts.senators ?? true, yearBase: () => '/data/pub1', coverage: [0],
@@ -162,7 +167,7 @@ function bootAppJs(opts: {
   win.window = win;
 
   const doc = {
-    title: 'Clareia — o poder, em números',
+    title: 'Clareia: o poder, em números',
     body: bodyEl,
     activeElement: bodyEl,
     createElement(tag?: string) {
@@ -175,9 +180,20 @@ function bootAppJs(opts: {
       if (sel === '#detail') return dialog;
       if (sel === '#scope-chip') return scopeChip;
       if (sel === '#profile-amendments') return profileAmendmentsEl;
+      if (sel === '#detail #party-vote-history') return partyVotesEl;
+      if (sel === '#detail [data-vote-run]') {
+        const run = /data-vote-run="(\d+)"/.exec(detailHtml);
+        return run ? { dataset: { voteRun: run[1] } } : null;
+      }
       return elements[sel] ?? null;
     },
     querySelectorAll() { return []; },
+    getElementById(id: string) {
+      if (!elements['#suggestions'].innerHTML.includes(`id="${id}"`)) return null;
+      const option = { id, closest: (selector: string) => selector === '#suggestions [role="option"]' ? option : null,
+        click: () => this.dispatchEvent({ type: 'click', target: option }) };
+      return option;
+    },
     addEventListener(type: string, fn: (ev: unknown) => void) {
       const list = docListeners.get(type) ?? []; list.push(fn); docListeners.set(type, list);
     },
@@ -222,7 +238,8 @@ function bootAppJs(opts: {
 
   return {
     clareia: win.Clareia as {
-      state: { house: string; tab: string; uf: string; year: string };
+      state: { house: string; tab: string; uf: string; year: string; category: string; metric: string; answer: { type: string; ids?: string[] } | null };
+      ask: (query: string, scroll?: boolean) => void;
       profile: (id: string) => void;
       evidence: (id: string, opts?: { kind?: string }) => void;
       closeDialog: () => Promise<void>;
@@ -230,14 +247,241 @@ function bootAppJs(opts: {
       yearCollectingNote: () => string;
       methodology: () => void;
       renderPage: (name: string) => Promise<void>;
+      parseRoute: (path: string) => { type: string; id?: string; slug?: string };
+      openRoute: (route: { type: string; id?: string; slug?: string }, options?: { initial?: boolean }) => void;
+      scrollToSection?: (id: string) => boolean;
+      landOnSection?: (id: string) => boolean;
     },
-    dialog, elements, requests, downloads, location: loc,
+    dialog, elements, requests, downloads, location: loc, people, categories, history,
     document: doc,
     clickTab, clickHouse, clickAction,
     scrolledToAmendments: () => scrolledToAmendments,
     amendmentsHtml: () => profileAmendmentsEl?.innerHTML ?? '',
+    partyVotes: () => partyVotesEl,
   };
 }
+
+test('party routes normalize case and show a party-specific missing dialog', () => {
+  const app = bootAppJs({ senators: false });
+  for (const [path, slug] of [['/partido/PT', 'pt'], ['/partido/uniao', 'uniao'], ['/partido/desconhecido', 'desconhecido']]) {
+    const route = app.clareia.parseRoute(path);
+    assert.equal(route.type, 'partido');
+    assert.equal(route.slug, slug);
+  }
+  app.clareia.openRoute(app.clareia.parseRoute('/partido/desconhecido'));
+  assert.equal(app.elements['#detail-title'].textContent, 'Partido não encontrado');
+  app.clareia.openRoute(app.clareia.parseRoute('/partido/uniao'));
+  assert.equal(app.elements['#detail-title'].textContent, 'Partido não encontrado');
+  assert.match(app.elements['#detail-body'].innerHTML, /procure pela sigla na busca/);
+});
+
+test('party search prioritizes the party and opens the nationwide totals for the selected year', async () => {
+  const app = bootAppJs({ search: '?ano=2024&uf=SP&metrica=mensal', senators: false, withoutData: [3], billsApproved: true });
+  app.people[2].party = 'PT';
+  app.people[1].approved = 2;
+  const input = app.elements['#query'];
+  input.id = 'query';
+  app.document.activeElement = input;
+  for (const [query, slug, label] of [
+    ['pt', 'pt', 'PT (Partido dos Trabalhadores)'],
+    ['partido LIBERAL', 'pl', 'PL (Partido Liberal)'],
+    ['uniao', 'uniao', 'UNIÃO (União Brasil)'],
+    ['podemos', 'pode', 'PODE (Podemos)'],
+  ]) {
+    input.value = query;
+    app.document.dispatchEvent({ type: 'input', target: input });
+    assert.match(app.elements['#suggestions'].innerHTML, new RegExp(`id="search-option-0"[^>]*href="/partido/${slug}\\?ano=2024"[^>]*>Partido: ${label.replace(/[()]/g, '\\$&')}`));
+  }
+  input.value = 'ppp gastos';
+  app.document.dispatchEvent({ type: 'input', target: input });
+  assert.doesNotMatch(app.elements['#suggestions'].innerHTML, /href="\/partido\/pp\b/);
+  input.value = 'PARTIDO DOS TRABALHADORES';
+  app.document.dispatchEvent({ type: 'submit', target: { id: 'search-form' }, preventDefault() {} });
+  assert.equal(app.location.pathname + app.location.search, '/partido/pt?ano=2024');
+  assert.equal(app.document.title, 'Partido dos Trabalhadores (PT) | Clareia');
+  const html = app.elements['#detail-body'].innerHTML;
+  assert.match(html, /2 deputados no partido ao fim de 2024/);
+  assert.match(html, /Gastos da cota parlamentar · 2024/);
+  assert.match(html, /R\$\s200,00/);
+  assert.match(html, /1 deputado sem dados neste ano não entra na soma/);
+  assert.match(html, /data-action="profile" data-id="2"/);
+  assert.doesNotMatch(html, /data-action="profile" data-id="3"/);
+  assert.match(html, /2023–2025/);
+  assert.match(html, /2 projetos/);
+  assert.match(html, /1 deputado sem dados de projetos não entra na soma/);
+  await app.clareia.closeDialog();
+  assert.equal(app.location.pathname, '/');
+});
+
+test('the votes list shows the Clareia note above the official reference when available', async () => {
+  const votes = [
+    { id: '123-456', note: 'Reduz <custos> & amplia o acesso', objects: [{ title: 'PLP 186/2026 <teste>' }] },
+    { id: '123-457', objects: [{ title: 'PL 2/2026' }] },
+  ];
+  const app = bootAppJs({ senators: false, fetchImpl: async url => ({
+    ok: url.endsWith('/votacoes/index.json'), json: async () => ({ votes }),
+  }) });
+  app.clareia.openRoute(app.clareia.parseRoute('/votacoes'));
+  await flush();
+  const html = app.elements['#detail-body'].innerHTML;
+  assert.match(html, /<span class="vote-note-label">Nota do Clareia<\/span><strong class="party-vote-title">Reduz &lt;custos&gt; &amp; amplia o acesso<\/strong><span class="vote-note-reference">PLP 186\/2026 &lt;teste&gt;<\/span>/);
+  assert.match(html, /data-vote-id="123-457"><strong class="party-vote-title">PL 2\/2026<\/strong><span class="party-vote-meta">/);
+});
+
+test('party votes use vote details and ignore a response after the dialog is replaced', async () => {
+  const id = '123-456', index = { votes: [{ id, date: '2025-04-01', description: 'Votação <teste>' }] };
+  let finishVote!: () => void;
+  const waitVote = new Promise<void>(resolve => { finishVote = resolve; });
+  const app = bootAppJs({ senators: false, fetchImpl: async url => {
+    if (url.endsWith('/votacoes/index.json')) return { ok: true, json: async () => index };
+    if (url.endsWith(`/votacoes/${id}.json`)) {
+      await waitVote;
+      return { ok: true, json: async () => ({ id, rows: [{ party: 'PT', counts: { Sim: 4, 'Não': 2, 'Abstenção': 1, 'Obstrução': 1, semVoto: 3 } }] }) };
+    }
+    return { ok: false, json: async () => ({}) };
+  } });
+  app.clareia.ask('pt');
+  assert.match(app.elements['#detail-body'].innerHTML, /Carregando votações…/);
+  await flush();
+  const first = app.partyVotes();
+  app.clareia.ask('partido liberal');
+  const second = app.partyVotes();
+  finishVote();
+  await flush();
+  assert.equal(first?.innerHTML, '');
+  assert.match(second?.innerHTML ?? '', /Nenhuma votação-chave publicada tem dados deste partido/);
+  app.clareia.ask('pt');
+  await flush();
+  const votes = app.partyVotes();
+  assert.match(votes?.innerHTML ?? '', /Votação &lt;teste&gt;/);
+  assert.match(votes?.innerHTML ?? '', /4 Sim · 2 Não · 1 Abstenção · 1 Obstrução · 3 sem voto/);
+  assert.match(votes?.innerHTML ?? '', /href="\/votacao\/123-456"/);
+  assert.equal(app.requests.filter(url => url.endsWith(`/votacoes/${id}.json`)).length, 1);
+});
+
+test('hero search opens a full name despite a shared surname and takes the first typo suggestion on Enter', async () => {
+  for (const query of ['Nikolas Ferreira', 'nicolas fereira']) {
+    const app = bootAppJs({ senators: false, searchName: 'Nikolas Ferreira' });
+    app.people[1].name = 'Bruno Ferreira';
+    app.people[2].name = 'Nikolas Ferreira Neto';
+    const input = app.elements['#query'];
+    input.id = 'query';
+    input.value = query;
+    app.document.activeElement = input;
+    if (query === 'Nikolas Ferreira') {
+      app.document.dispatchEvent({ type: 'submit', target: { id: 'search-form' }, preventDefault() {} });
+    } else {
+      app.document.dispatchEvent({ type: 'input', target: input });
+      assert.equal(app.elements['#suggestions'].hidden, false);
+      assert.match(app.elements['#suggestions'].innerHTML, /id="search-option-0"[^>]*>Nikolas Ferreira/);
+      assert.match(app.elements['#suggestions'].innerHTML, /id="search-option-1"[^>]*>Nikolas Ferreira Neto/);
+      let handled = false;
+      app.document.dispatchEvent({ type: 'keydown', key: 'Enter', target: input, preventDefault() { handled = true; } });
+      assert.equal(handled, true);
+    }
+    await flush();
+    assert.equal(app.location.pathname, '/deputado/1-nikolas-ferreira');
+    assert.equal(app.dialog.open, true);
+    assert.equal(app.clareia.state.answer, null);
+  }
+});
+
+test('hero search routes attendance terms through the presence link', () => {
+  const app = bootAppJs({ attendance: true, senators: false });
+  const link = app.elements['.section-dock a[href="/presenca"]'] = { ...app.elements['#query'] };
+  let clicks = 0;
+  link.click = () => { clicks++; };
+  for (const [i, query] of ['quem mais faltou', 'faltou', 'faltas', 'falta', 'presença', 'ausência'].entries()) {
+    app.clareia.ask('Quem mais gastou?');
+    app.clareia.ask(query);
+    assert.equal(clicks, i + 1, query);
+    assert.equal(app.clareia.state.answer, null);
+    assert.equal(app.elements['#answer-slot'].innerHTML, '');
+  }
+});
+
+test('section routes keep their URLs and reopen the previous section on Back', async () => {
+  const app = bootAppJs({ senators: false, search: '?ano=2024' });
+  const visited: string[] = [];
+  app.clareia.scrollToSection = id => { visited.push(id); return true; };
+  app.clareia.landOnSection = id => { visited.push(id); return true; };
+  for (const id of ['rankings', 'presenca']) {
+    const route = app.clareia.parseRoute('/' + id);
+    assert.deepEqual({ ...route }, { type: 'section', id });
+    app.history.pushState(null, '', `/${id}?ano=2024`);
+    app.clareia.openRoute(route, { initial: id === 'rankings' });
+    assert.equal(app.location.pathname + app.location.search, `/${id}?ano=2024`);
+  }
+  app.history.back();
+  await flush();
+  assert.equal(app.location.pathname + app.location.search, '/rankings?ano=2024');
+  assert.deepEqual(visited, ['rankings', 'presenca', 'rankings']);
+  assert.equal(app.dialog.open, false);
+});
+
+test('hero search ranks expenses in the requested category and state', () => {
+  const app = bootAppJs({ senators: false });
+  const fuel = 'COMBUSTÍVEIS E LUBRIFICANTES.';
+  app.categories.push(fuel);
+  for (const [i, amount] of [100, 1000, 300].entries()) {
+    const p = app.people[i];
+    Object.assign(p, { fullExercise: true });
+    p.cells.push({ ...p.cells[0], category: fuel, amount });
+  }
+  app.people[0].name = 'Paulo Souza';
+  app.people[1].name = 'Bruno Combustível';
+  for (const [query, uf, category, tab, ids] of [
+    ['Quem mais gastou com combustível em São Paulo?', 'SP', fuel, 'gastos', '3,1'],
+    ['Quem gastou menos com combustivel em sp?', 'SP', fuel, 'menos', '1,3'],
+    ['Quem mais gastou em SP?', 'SP', 'Todas', 'gastos', '1,3'],
+    ['Quem mais gastou para manter o mandato?', 'Brasil', 'Todas', 'gastos', '1,2,3'],
+    ['combustível', 'Brasil', fuel, 'gastos', '2,3,1'],
+    ['combustiveis e lubrificantes', 'Brasil', fuel, 'gastos', '2,3,1'],
+    ['combustível em São Paulo', 'SP', fuel, 'gastos', '3,1'],
+  ]) {
+    app.clareia.state.uf = 'Brasil';
+    app.clareia.ask(query);
+    assert.equal(app.clareia.state.uf, uf, query);
+    assert.equal(app.clareia.state.category, category, query);
+    assert.equal(app.clareia.state.tab, tab, query);
+    assert.equal(app.clareia.state.answer?.type, 'rank', query);
+    assert.equal(app.clareia.state.answer.ids?.join(','), ids, query);
+  }
+});
+
+test('hero search opens an exact party via Enter and keeps the fallback for unknown queries', () => {
+  const app = bootAppJs({ senators: false });
+  const input = app.elements['#query'];
+  input.id = 'query';
+  app.document.activeElement = input;
+  app.clareia.ask('Quem mais gastou?');
+  input.value = 'PT';
+  app.document.dispatchEvent({ type: 'input', target: input });
+  assert.equal(app.elements['#suggestions'].hidden, false);
+  app.document.dispatchEvent({ type: 'keydown', key: 'Enter', target: input, preventDefault() {} });
+  assert.equal(app.location.pathname, '/partido/pt');
+  for (const query of ['ppp gastos', 'Quem nasceu ontem?']) {
+    app.clareia.ask(query);
+    assert.equal(app.clareia.state.answer?.type, 'unknown');
+    assert.match(app.elements['#answer-slot'].innerHTML, /Não entendi a pergunta\. Tente o nome de um parlamentar, um estado, uma categoria de gasto ou “quem mais faltou”\./);
+    assert.doesNotMatch(app.elements['#answer-slot'].innerHTML, /answer-row/);
+  }
+});
+
+test('hero search still handles the expense and comparison examples', () => {
+  const app = bootAppJs({ senators: false });
+  for (const [query, type] of [
+    ['Ana gastou mais que Bruno?', 'compare'],
+    ['Compare Ana Souza e Bruno Lima', 'compare'],
+    ['Quem mais gastou?', 'rank'],
+    ['Quem mais gastou por mês?', 'rank'],
+  ]) {
+    app.clareia.ask(query);
+    assert.equal(app.clareia.state.answer?.type, type, query);
+    assert.equal(app.clareia.state.answer.ids?.join(','), type === 'compare' ? '1,2' : '1,2,3', query);
+  }
+  assert.equal(app.clareia.state.metric, 'mensal');
+});
 
 test('unified search renders names as text and discards late results after dismissal or a new query', async () => {
   for (const dismiss of ['Escape', 'blur', 'submit', 'new query']) {

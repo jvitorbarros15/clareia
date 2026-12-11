@@ -1,12 +1,12 @@
 # Notícias políticas (feeds RSS/Atom)
 
-Fonte para o carrossel de notícias importantes (etapa 2, issue #247). Estado: **coletor local existe; nada é publicado e nenhuma página do site lê estes dados**.
+O coletor prepara notícias para o carrossel Em pauta.
 
 ```sh
 node node_modules/tsx/dist/cli.mjs scripts/collect-news.ts [--out-root data/private/news] [--dry-run]
 ```
 
-Saída privada em `data/private/news/news-AAAAMMDD-HHmm/`: `items.json` (todos os itens mantidos com tema e confiança), `carousel.json` (no máximo 4 itens) e `review.md` (lista de revisão do dono). `--dry-run` só lê os feeds e imprime contagens, sem Ollama e sem gravar.
+Saída privada em `data/private/news/news-AAAAMMDD-HHmm/`: `items.json` (todos os itens mantidos com tema e confiança), `carousel.json` (no máximo 4 itens) e `review.md` (lista de revisão do dono). `--dry-run` só lê os feeds e imprime contagens.
 
 ## Fontes
 
@@ -20,7 +20,7 @@ Só os feeds RSS/Atom listados em `config/news-sources.json`, a lista aprovada p
 
 ## O que é lido e guardado
 
-Por item: título como o veículo escreveu, veículo, URL (apenas `https`, sem `#` e sem `utm_*`), data de publicação e o resumo do próprio feed sem HTML, com no máximo 400 caracteres. Mais o tema e a confiança do modelo, e o grupo (`clusterId`).
+Por item: título como o veículo escreveu, veículo, URL (apenas `https`, sem `#` e sem `utm_*`), data de publicação e o resumo do próprio feed sem HTML, com no máximo 400 caracteres. Mais o tema, a confiança da regra e o grupo (`clusterId`).
 
 - Janela: só itens publicados nas últimas 72 h. Duplicatas por URL são descartadas.
 - Entradas sem título, sem data válida ou sem URL `https` são ignoradas e contadas no aviso do feed.
@@ -29,22 +29,24 @@ Por item: título como o veículo escreveu, veículo, URL (apenas `https`, sem `
 
 - Texto do artigo: o coletor nunca abre a URL do item, só lê o feed.
 - Imagens, autor, comentários, qualquer dado do leitor.
-- Texto escrito por modelo: o modelo só escolhe um tema, nada que ele produza é publicado.
 
 ## Tema
 
-Decisão do kev (`kev:4b-q4_K_M` via Ollama `/v1/systemone`), com um de: `votacao`, `projeto`, `gastos-emendas`, `agenda`, `parlamentares`, `fora-do-escopo`. `parlamentares` cobre notícia geral importante sobre deputados e senadores (decisão do dono de 2026-12-03).
+Regras de palavras-chave classificam o título e o resumo em minúsculas e sem acentos. Vale o primeiro tema que corresponder nesta ordem: `gastos-emendas`, `votacao`, `projeto`, `agenda`, `parlamentares`, `politica` (depois das regras de exclusão e de `justica` abaixo). Sem correspondência, o tema é `fora-do-escopo`.
 
-- Crimes, investigações ou acusações contra pessoas são sempre `fora-do-escopo` e nunca aparecem. Isso está nos critérios enviados ao modelo, não depende de filtro posterior.
-- Se o Ollama não responder, a execução falha com erro claro e não grava nada. Nunca se marca tudo como um tema por padrão.
-- O resultado do modelo não é revisto antes de gravar. Por isso `review.md` lista itens em escopo com confiança baixa e itens `fora-do-escopo` com palavras políticas (deputado, senador, Congresso, emenda, votação etc.), para o dono conferir.
+- Notícias internacionais e de assembleias estaduais ou câmaras municipais ficam em `fora-do-escopo`, salvo se citarem o Congresso Nacional.
+- Crime, investigação, operação policial e decisões de tribunal vão para `justica` quando citam um tribunal superior ou um agente político, salvo se a notícia for sobre votação ou projeto; sem tribunal nem agente político, ficam em `fora-do-escopo`. Cerimônias (diplomação, posse) não contam como decisão. O título é sempre o do veículo, e o Clareia não acrescenta juízo sobre culpa.
+- `politica` cobre política brasileira em geral: governo, ministérios, eleições, partidos.
+- A confiança e a probabilidade são 0,6 para uma palavra-chave e 0,9 para duas ou mais, ou para `fora-do-escopo`. `politica` com uma só palavra fica em 0,4 e não entra no carrossel.
+- No empate entre temas de um grupo, o tema em escopo vence `fora-do-escopo`.
+- O `review.md` lista itens em escopo com confiança baixa e itens `fora-do-escopo` com palavras políticas para o dono conferir.
 
 ## Importante e carrossel
 
 - Importante: o mesmo fato noticiado por **pelo menos 2 veículos diferentes** dentro das 72 h. Dois itens do mesmo veículo não contam.
 - "Mesmo fato" = títulos parecidos: palavras do título sem acento, minúsculas e sem palavras de ligação; similaridade de Jaccard **>= 0,40** com **pelo menos 3 palavras em comum**, comparando cada item com o item mais recente do grupo. Títulos com redação muito diferente não agrupam (falso negativo aceito; a regra erra para o lado de não destacar).
 - Tema do grupo: o mais frequente entre os itens; empate vai para `fora-do-escopo`.
-- Carrossel: os **4** grupos importantes mais recentes com tema em escopo, um item representativo por grupo (o mais recente com o tema do grupo), com a lista dos veículos. Menos de 4 é válido.
+- Carrossel: até **4** grupos importantes, dos mais recentes aos mais antigos, com até **2** por tema. O item representativo é o mais recente com o tema do grupo, que precisa estar em escopo e ter probabilidade de pelo menos 0,5.
 
 ## Regra de pessoas
 
@@ -52,4 +54,4 @@ Decisão do kev (`kev:4b-q4_K_M` via Ollama `/v1/systemone`), com um de: `votaca
 
 ## Execução e revisão
 
-Roda sem supervisão (fábrica ou Agendador de Tarefas do Windows). `data/private/` não vai para o Git. O dono lê `review.md` de cada execução; feed que falha aparece lá e não derruba a execução, só a falha do classificador derruba.
+Roda sem supervisão (fábrica ou Agendador de Tarefas do Windows). `data/private/` não vai para o Git. O dono lê `review.md` de cada execução, que registra os feeds com falha.

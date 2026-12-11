@@ -118,14 +118,7 @@
     motion: !reduced.matches,
     compareMode: 'percent'
   };
-  const UF = {
-    AC: ['Acre',2,2], RO:['Rondônia',4,2], AM:['Amazonas',3,1], RR:['Roraima',4,0], PA:['Pará',5,1], AP:['Amapá',6,0],
-    MT:['Mato Grosso',3,3], TO:['Tocantins',6,2], MA:['Maranhão',7,1], PI:['Piauí',8,2], CE:['Ceará',9,1], RN:['Rio Grande do Norte',11,1],
-    PB:['Paraíba',12,2], PE:['Pernambuco',10,2], AL:['Alagoas',11,3], SE:['Sergipe',9,3], BA:['Bahia',7,3], GO:['Goiás',5,3], DF:['Distrito Federal',6,4],
-    MS:['Mato Grosso do Sul',4,4], MG:['Minas Gerais',8,4], ES:['Espírito Santo',10,4], SP:['São Paulo',7,5], RJ:['Rio de Janeiro',9,5],
-    PR:['Paraná',5,5], SC:['Santa Catarina',6,6], RS:['Rio Grande do Sul',5,7]
-  };
-  C.setSearchStates?.(UF);
+  const { UF } = C;
   const color = ['var(--accent)','#c2731a','var(--chart3)'];
   const lab = C.label;
   // catText and scopeText return HTML-safe text: every use is inside innerHTML.
@@ -356,7 +349,7 @@
   }
   function directory() {
     const filter=UF[state.rosterUF]?.[0]??(state.rosterParty==='Todos'?'':state.rosterParty);
-    return `<div class="directory-heading"><h3>Encontre um representante</h3><span>${C.all().length} deputados · ${C.span()}</span></div><div class="directory-controls"><label><span class="sr-only">Nome do representante</span><input id="roster-query" placeholder="Buscar por nome" value="${esc(state.rosterQuery)}"></label>${filter?`<button class="outline-button" data-p="clear-directory" aria-label="Limpar filtro: ${esc(filter)}">${esc(filter)} ×</button>`:''}</div><div class="directory-grid" id="directory-grid" aria-live="polite">${directoryCards()}</div>`;
+    return `${intro('03','Representantes','Encontre um representante','Busque deputados pelo nome e abra seus perfis.')}<div class="directory-heading"><h3>Encontre um representante</h3><span>${C.all().length} deputados · ${C.span()}</span></div><div class="directory-controls"><label><span class="sr-only">Nome do representante</span><input id="roster-query" placeholder="Buscar por nome" value="${esc(state.rosterQuery)}"></label>${filter?`<button class="outline-button" data-p="clear-directory" aria-label="Limpar filtro: ${esc(filter)}">${esc(filter)} ×</button>`:''}</div><div class="directory-grid" id="directory-grid" aria-live="polite">${directoryCards()}</div>`;
   }
   C.filterDirectory=()=>{
     const section=$('#pessoas'),item=C.directorySelection;
@@ -366,8 +359,8 @@
     state.rosterUF=item.kind==='uf'?item.id:'Todos';
     state.rosterParty=item.kind==='party'?item.id:'Todos';
     renderPart('pessoas',directory);
+    scrollToSection('pessoas');
     $('#roster-query').focus({preventScroll:true});
-    section.scrollIntoView({block:'start'});
   };
 
   const activityCache=new Map();
@@ -438,7 +431,7 @@
       if(jumpToPatrimony){
         jumpToPatrimony=false;
         void (document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>{
-          if(location.hash==='#dimensoes')$('#dimensoes')?.scrollIntoView({block:'start',behavior:'instant'});
+          if(location.hash==='#dimensoes')scrollToSection('dimensoes','instant');
         }));
       }
     }catch{
@@ -605,9 +598,52 @@
     return `<div class="closing-top">${label('09','A sua próxima pergunta')}<h2>Curiosidade é <br>um bom começo.</h2><p>Você não precisa conhecer o vocabulário do Congresso. <br>Comece com uma pergunta. Termine nos registros.</p><div class="closing-questions">${['Quem mais gastou por mês?',`Compare ${C.byTotal()[0].name.split(' ')[0]} e ${C.byTotal()[1].name.split(' ')[0]}`,'Quem gastou menos?'].map(q=>`<button data-question="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div></div><div class="trust-row"><div><span>01</span><h3>Fonte à vista</h3><p>Cada número tem um caminho até os registros.</p></div><div><span>02</span><h3>Contexto primeiro</h3><p>Período, cobertura e definição acompanham a comparação.</p></div><div><span>03</span><h3>Limites explícitos</h3><p>Ausência de dados nunca vira zero ou uma resposta inventada.</p></div></div><button class="p-link" data-action="methodology">Conheça a metodologia ${ext()}</button>`;
   }
   const sections = [['panorama',overview],['despesas',spending],['atlas',atlas],['pessoas',directory],['comparacao',comparison],['projetos',projectSection],['votacoes',voteSection],...(window.ClareiaData.attendanceVersion?[['presenca',presence]]:[]),['dimensoes',moreSection],['acompanhar',following],['perguntar',closing]];
+  const isCollapsible = id => id !== 'panorama' && id !== 'perguntar';
+  const sectionToggleLabel = open => open ? 'Recolher seção' : 'Ver seção';
+  function wrapSectionBody(section) {
+    const heading = section.firstElementChild;
+    const open = section.classList.contains('is-open');
+    const body = document.createElement('div');
+    body.className = 'p-section-body';
+    body.id = `${section.id}-body`;
+    while (heading.nextSibling) body.append(heading.nextSibling);
+    heading.insertAdjacentHTML('afterend', `<button type="button" class="outline-button p-section-toggle" data-p="toggle-section" aria-expanded="${open}" aria-controls="${body.id}">${sectionToggleLabel(open)}</button>`);
+    section.append(body);
+  }
+  function setSectionOpen(section, open) {
+    const button = section.querySelector('.p-section-toggle');
+    if (!button) return;
+    section.classList.toggle('is-open', open);
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = sectionToggleLabel(open);
+  }
+  function scrollToSection(id, behavior) {
+    const target = document.getElementById(id);
+    const section = target?.closest('#rankings,.p-section');
+    if (!section) return false;
+    setSectionOpen(section, true);
+    target.scrollIntoView({block:'start',behavior});
+    return true;
+  }
+  function scrollToHash() {
+    if (location.hash) scrollToSection(location.hash.slice(1));
+  }
+  // On load, sections above the target still grow after the first scroll (desktop renders them open), so keep it anchored until the page settles or the reader scrolls.
+  function landOnSection(id) {
+    if (!scrollToSection(id, 'instant')) return false;
+    const target = document.getElementById(id);
+    const main = $('#main');
+    if (!main || typeof ResizeObserver === 'undefined') return true;
+    const observer = new ResizeObserver(() => target.scrollIntoView({block:'start',behavior:'instant'}));
+    const stop = () => { observer.disconnect(); clearTimeout(timer); for (const type of ['wheel','touchstart','keydown','pointerdown']) removeEventListener(type, stop); };
+    const timer = setTimeout(stop, 4000);
+    for (const type of ['wheel','touchstart','keydown','pointerdown']) addEventListener(type, stop, {passive:true});
+    observer.observe(main);
+    return true;
+  }
   function fillFooter() {
     const senado=C.state.house==='senado', period=senado?C.senatorPeriod:C.span();
-    const disclaimer=senado?`Dados oficiais do Senado Federal${period?` (CEAPS), ${period}`:''}`:`Dados oficiais da Câmara dos Deputados, ${period}. Versão de teste. Busca por regras locais, sem IA conectada.`;
+    const disclaimer=senado?`Dados oficiais do Senado Federal${period?` (CEAPS), ${period}`:''}`:`Dados oficiais da Câmara dos Deputados, ${period}.`;
     if($('.footer-disclaimer p')?.textContent===disclaimer)return;
     $('.footer').innerHTML=`<div class="footer-brand"><span class="logo">${C.logo}</span><p>Entenda. Confira. Acompanhe.</p><p><a href="mailto:contato@clareia.org">contato@clareia.org</a></p></div><div class="footer-links"><a href="#despesas">Gastos por categoria</a><a href="#comparacao">Comparar</a><a href="/sobre">Sobre</a><a href="/correcoes">Correções</a><a href="/metodologia">Metodologia</a><a href="/dados-abertos">Dados abertos</a><a href="/apoie">Apoie o projeto</a><a href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Resumo semanal por e-mail</a><button data-p="coverage">Cobertura desta versão</button><button data-p="reset-saved">Apagar favoritos locais</button></div><div class="footer-disclaimer">${period?`<span>Versão ${esc(period)}</span>`:''}<p>${esc(disclaimer)}</p><button data-p="top">Voltar ao topo ↑</button></div>`;
   }
@@ -628,7 +664,7 @@
     const cards = votes.map((v, i) => {
       const context = C.voteContext(v);
       return `<div class="key-vote-home-inner${carousel ? ' key-vote-slide' : ''}"${i ? ' inert aria-hidden="true"' : ''}>
-      <div class="key-vote-info"><p class="p-kicker">${carousel ? 'Votações-chave' : 'Última votação-chave'}</p><p class="key-vote-title">${esc(C.voteTitle(v))}</p><p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${C.voteMajorityNote(v) ? `<p class="vote-majority-note">${esc(C.voteMajorityNote(v))}</p>` : ''}${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
+      <div class="key-vote-info"><p class="p-kicker">${carousel ? 'Votações-chave' : 'Última votação-chave'}</p>${C.voteHeadingMarkup(v, 'p', 'key-vote-title')}<p class="key-vote-meta">${esc(C.day(v.date))} · ${esc(C.voteResult(v))}</p>${C.voteMajorityNote(v) ? `<p class="vote-majority-note">${esc(C.voteMajorityNote(v))}</p>` : ''}${context ? `<p class="vote-context">${esc(context)}</p>` : ''}</div>
       ${carousel ? C.votePollMarkup(`home-${i}`, true) : C.votePollMarkup('home')}
       <div class="key-vote-actions"><a class="outline-button" href="/votacao/${esc(v.id)}" data-action="votacao" data-vote-id="${esc(v.id)}">Ver votação por partido ${icon('arrow')}</a>${carousel ? '' : allVotes}</div>
     </div>`;
@@ -648,7 +684,7 @@
     let current = 0, timer;
     clearKeyVote = () => { clearInterval(timer); listeners.abort(); };
     // Content above the card (images, the poll) can still shift the page, so the anchor is scrolled again once it settles.
-    const anchor = () => { if (!box.hidden && location.hash === '#votacao-chave') box.scrollIntoView({block:'start',behavior:'instant'}); };
+    const anchor = () => { if (!box.hidden && location.hash === '#votacao-chave') scrollToSection('votacao-chave','instant'); };
     const mountCurrent = () => {
       if (box.hidden || mounted.has(current)) return;
       mounted.add(current);
@@ -704,17 +740,203 @@
   function hydrateKeyVote() {
     C.loadVotesIndex().then(({votes}) => renderKeyVoteHome(ClareiaKeyVotes.pick(votes, C.isSafeVoteId)), () => renderKeyVoteHome([]));
   }
+  const newsTopics = {
+    votacao: {label: 'Votação', icon: 'm7 10 4-7 6 4-2 3m-9 0h12l3 5v6H3v-6zM3 15h18m-12-3h6', link: ['/votacoes', 'Ver votações']},
+    projeto: {label: 'Projeto', icon: 'M5 3h9l5 5v13H5zM14 3v5h5M8 12h8m-8 4h8', link: ['#projetos', 'Ver projetos']},
+    'gastos-emendas': {label: 'Gastos e emendas', icon: 'M2 6h20v12H2zM5 12h1m12 0h1M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0z', link: ['#despesas', 'Ver gastos']},
+    agenda: {label: 'Agenda', icon: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 4h2m4 0h2m-8 3h2'},
+    parlamentares: {label: 'Parlamentares', icon: 'M14 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM2 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2M17 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 3 5v2'},
+    politica: {label: 'Política', icon: 'M3 9l9-5 9 5H3zM6 12v5m6-5v5m6-5v5M3 20h18'},
+    justica: {label: 'Justiça', icon: 'M12 3v18M8 21h8M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z'},
+  };
+  const newsMaxAge = 72 * 3600e3;
+  const newsAge = timestamp => {
+    const age = Math.max(0, Date.now() - Date.parse(timestamp));
+    return age < 3600e3 ? `${Math.max(1, Math.floor(age / 60e3))} min` : `${Math.floor(age / 3600e3)} h`;
+  };
+  const newsIcon = path => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+  const newsPause = newsIcon('M9 5v14m6-14v14');
+  const newsPlay = newsIcon('m9 5 11 7-11 7z');
+  let newsRequest, newsFeed, syncNewsCarousel;
+
+  function syncNews() {
+    const votes = $('.full-portal > #votacoes');
+    const box = $('#em-pauta');
+    const onHome = votes && !C.parseRoute(location.pathname) && location.hash !== '#acompanhar' && C.state.house !== 'senado';
+    const visible = Boolean(onHome && newsFeed && Date.now() - Date.parse(newsFeed.generatedAt) <= newsMaxAge);
+    if (box) {
+      const visibilityChanged = box.hidden === visible;
+      if (visibilityChanged) {
+        box.hidden = !visible;
+        $('.section-dock a[href="#em-pauta"]').hidden = !visible;
+        syncDockFade();
+        spySections();
+      }
+      if (visible) box.querySelector('.news-age').textContent = newsAge(newsFeed.generatedAt);
+      syncNewsCarousel(visibilityChanged && visible);
+    } else if (visible) {
+      renderNews(votes, newsFeed);
+      $('.section-dock a[href="#votacoes"]').insertAdjacentHTML('beforebegin', '<a href="#em-pauta">Em pauta</a>');
+      syncDockFade();
+      spySections();
+      if (location.hash === '#em-pauta') landOnSection('em-pauta');
+    } else if (onHome && !newsRequest) {
+      newsRequest = getJson('/news.json').then(feed => {
+        if (typeof feed?.generatedAt !== 'string' || !Number.isFinite(Date.parse(feed.generatedAt)) || !Array.isArray(feed.items)) return;
+        const items = feed.items.filter(item => item && typeof item.topic === 'string' && Object.hasOwn(newsTopics, item.topic)
+          && typeof item.title === 'string' && typeof item.url === 'string' && item.url.startsWith('https://')
+          && typeof item.publishedAt === 'string' && Number.isFinite(Date.parse(item.publishedAt))
+          && Array.isArray(item.outlets) && item.outlets.every(outlet => typeof outlet === 'string') && new Set(item.outlets).size >= 2).slice(0, 6);
+        if (items.length < 2 || Date.now() - Date.parse(feed.generatedAt) > newsMaxAge) return;
+        newsFeed = {generatedAt: feed.generatedAt, items};
+        const expiresIn = Date.parse(feed.generatedAt) + newsMaxAge - Date.now() + 1;
+        if (expiresIn <= 2 ** 31 - 1) setTimeout(syncNews, expiresIn);
+        syncNews();
+      }).catch(() => {});
+    }
+  }
+
+  function renderNews(votes, {generatedAt, items}) {
+    const count = items.length;
+    votes.insertAdjacentHTML('beforebegin', `<section id="em-pauta" class="p-section" aria-label="Em pauta" aria-roledescription="carrossel">
+      <div class="p-section-intro"><div><p class="p-kicker"><i class="news-live" aria-hidden="true"></i>Em pauta · atualizado há <b class="news-age">${esc(newsAge(generatedAt))}</b></p>
+      <h2>O que está em pauta na política brasileira.</h2></div></div>
+      <div class="news-track">${items.map((item, i) => {
+        const {label, icon: topicIcon, link} = newsTopics[item.topic];
+        const total = item.outlets.length;
+        return `<article class="news-card" data-topic="${esc(item.topic)}" role="group" aria-roledescription="item" aria-label="${i + 1} de ${count}">
+          <div class="news-card-block">
+            <i class="news-progress" aria-hidden="true"></i>
+            <div class="news-card-top"><span aria-hidden="true">0${i + 1}</span><span class="news-topic">${label}</span></div>
+            ${newsIcon(topicIcon)}
+          </div>
+          <div class="news-card-body">
+            <h3><a class="news-article" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(item.title)}</span></a></h3>
+            <div class="news-card-meta"><span class="news-outlet">${esc(item.outlets[0])} +${esc(total - 1)}</span>
+            <p>${esc(total)} veículos · há ${esc(newsAge(item.publishedAt))}</p></div>
+            ${link ? `<a class="news-secondary" href="${link[0]}">${link[1]} ${icon('arrow')}</a>` : ''}
+          </div>
+        </article>`;
+      }).join('')}</div>
+      <div class="news-controls">
+        <button type="button" class="news-step" data-step="-1" aria-label="Anterior">${newsIcon('m15 6-6 6 6 6')}</button>
+        <div class="news-dots">${items.map((_, i) => `<button type="button" data-news-index="${i}" aria-label="Ir para o item ${i + 1} de ${count}"><i aria-hidden="true"></i></button>`).join('')}</div>
+        <button type="button" class="news-pause" aria-label="Pausar">${newsPause}</button>
+        <button type="button" class="news-step" data-step="1" aria-label="Próxima">${newsIcon('m9 6 6 6-6 6')}</button>
+      </div>
+      <div class="news-footer"><p>Mostramos fatos noticiados por pelo menos 2 veículos nas últimas 72 h. Títulos como o veículo publicou; o link leva à matéria original.</p>
+      <button type="button" class="text-button news-method">Como escolhemos</button></div>
+      <p class="sr-only news-status" aria-live="polite" aria-atomic="true"></p>
+    </section>`);
+
+    const box = $('#em-pauta'), track = box.querySelector('.news-track');
+    const cards = [...track.children], dots = [...box.querySelectorAll('[data-news-index]')];
+    const status = box.querySelector('.news-status'), pause = box.querySelector('.news-pause');
+    const phone = matchMedia('(max-width: 900px)');
+    let current = 0, paused = false, hovered = box.matches(':hover');
+    let focused = box.contains(document.activeElement), pointer = null, settle;
+    const syncPlayback = () => {
+      box.classList.toggle('is-running', !paused && !hovered && !focused && pointer === null && !settle
+        && !box.hidden && !document.hidden && !reduced.matches);
+    };
+    const mark = index => {
+      cards[current].classList.remove('is-active');
+      dots[current].removeAttribute('aria-current');
+      current = index;
+      cards[current].classList.add('is-active');
+      dots[current].setAttribute('aria-current', 'true');
+    };
+    const offset = card => card.offsetLeft - cards[0].offsetLeft;
+    const go = (index, announce = false) => {
+      const next = (index + count) % count;
+      if (phone.matches) {
+        const wrap = Math.abs(next - current) > 1 && !announce;
+        track.scrollTo({left: offset(cards[next]), behavior: reduced.matches || wrap ? 'instant' : 'smooth'});
+      }
+      if (next !== current) mark(next);
+      if (announce) status.innerHTML = `Item ${next + 1} de ${count}. ${esc(items[next].title)}`;
+    };
+
+    mark(0);
+    syncNewsCarousel = align => {
+      if (align && phone.matches) track.scrollTo({left: offset(cards[current]), behavior: 'instant'});
+      hovered = box.matches(':hover');
+      focused = box.contains(document.activeElement);
+      syncPlayback();
+    };
+    box.addEventListener('animationend', e => {
+      if (e.target === cards[current].querySelector('.news-progress') && box.classList.contains('is-running')) go(current + 1);
+    });
+    box.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { hovered = true; syncPlayback(); } });
+    box.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { hovered = false; syncPlayback(); } });
+    box.addEventListener('focusin', () => { focused = true; syncPlayback(); });
+    box.addEventListener('focusout', e => { focused = box.contains(e.relatedTarget); syncPlayback(); });
+    track.addEventListener('pointerdown', e => { if (phone.matches) { pointer = e.pointerId; syncPlayback(); } });
+    const releasePointer = e => {
+      if (e.pointerId !== pointer) return;
+      pointer = null;
+      syncPlayback();
+    };
+    addEventListener('pointerup', releasePointer);
+    addEventListener('pointercancel', releasePointer);
+    track.addEventListener('scroll', () => {
+      if (!phone.matches || box.hidden) return;
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        settle = undefined;
+        if (phone.matches && !box.hidden) {
+          const nearest = cards.reduce((best, card, i) =>
+            Math.abs(offset(card) - track.scrollLeft) < Math.abs(offset(cards[best]) - track.scrollLeft) ? i : best, current);
+          if (nearest !== current) mark(nearest);
+        }
+        syncPlayback();
+      }, 140);
+      syncPlayback();
+    }, {passive: true});
+    phone.addEventListener('change', () => {
+      if (phone.matches && !box.hidden) track.scrollTo({left: offset(cards[current]), behavior: 'instant'});
+    });
+    box.querySelector('.news-controls').addEventListener('click', e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      if (button === pause) {
+        paused = !paused;
+        pause.setAttribute('aria-label', paused ? 'Retomar' : 'Pausar');
+        pause.innerHTML = paused ? newsPlay : newsPause;
+        syncPlayback();
+      } else {
+        go(button.dataset.newsIndex === undefined ? current + Number(button.dataset.step) : Number(button.dataset.newsIndex), true);
+      }
+    });
+    box.querySelector('.news-method').addEventListener('click', () => C.showDialog('Como escolhemos', `<div class="text-content">
+      <p>Lemos os feeds RSS públicos de 11 veículos: Agência Câmara, Agência Senado, Agência Brasil, Folha, Estadão, G1, UOL, Poder360, piauí, CNN Brasil e Metrópoles.</p>
+      <p>Agrupamos manchetes sobre o mesmo fato e só mostramos fatos cobertos por pelo menos 2 veículos diferentes nas últimas 72 h.</p>
+      <p>Regras de palavras-chave selecionam assuntos do Congresso e da política brasileira. Mostramos até dois fatos por tema. Nunca vinculamos notícias a perfis de deputados ou senadores.</p>
+    </div>`));
+    reduced.addEventListener('change', syncPlayback);
+    document.addEventListener('visibilitychange', syncNews);
+    syncPlayback();
+  }
+  function syncDockFade() {
+    const dock=$('.section-dock');
+    if(!dock||dock.hidden)return;
+    dock.classList.toggle('is-end',dock.scrollLeft+dock.clientWidth>=dock.scrollWidth-2);
+  }
   function mount() {
     const main=$('#main');
-    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="#rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="#presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
+    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="/rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="/presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
+    $('.section-dock')?.addEventListener('scroll',syncDockFade,{passive:true});
     C.scopeChip();
-    main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section" id="${id}">${render()}</section>`).join('')}</div>`);
+    main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>`<section class="p-section${isCollapsible(id)?' is-collapsible':''}" id="${id}">${render()}</section>`).join('')}</div>`);
+    document.querySelectorAll('.full-portal > .is-collapsible').forEach(wrapSectionBody);
+    C.scrollToSection = scrollToSection;
+    C.landOnSection = landOnSection;
     if(state.favorites.size||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
     hydrateKeyVote();
     fillFooter();
-    document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta na busca':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
+    document.body.insertAdjacentHTML('beforeend',`<button class="assistant-launcher" data-p="assistant" aria-label="${editorial?'Fazer uma pergunta':'Abrir assistente de investigação'}"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><span>${editorial?'Fazer uma pergunta':'Pergunte ao Clareia'}</span>${icon('arrow')}</button>`);
     document.body.dataset.motion=state.motion?'on':'off';
-    watchMotion(); watchSections(); fitChartHits();
+    watchMotion(); watchSections(); fitChartHits(); syncDockFade(); document.fonts?.ready?.then(syncDockFade);
   }
   let observer;
   function watchMotion() {
@@ -729,8 +951,8 @@
   // Position-based spy: the current section is the last one whose top has passed 35% of the viewport; none above the first.
   function spySections() {
     const line=innerHeight*.35; let cur=null;
-    document.querySelectorAll('#rankings,.p-section').forEach(el=>{if(el.getBoundingClientRect().top<=line)cur=el.id;});
-    document.querySelectorAll('.section-dock a').forEach(a=>{const on=a.hash==='#'+cur;a.classList.toggle('current',on);if(on)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
+    document.querySelectorAll('#rankings,.p-section:not([hidden])').forEach(el=>{if(el.getBoundingClientRect().top<=line)cur=el.id;});
+    document.querySelectorAll('.section-dock a').forEach(a=>{const on=(a.hash?a.hash.slice(1):a.pathname.slice(1))===cur;a.classList.toggle('current',on);if(on)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
   }
   function watchSections() { spySections(); }
   // Each point gets a 44px square hit area in screen pixels (the SVG is scaled), trimmed at the midpoint to the nearest other point so areas never overlap.
@@ -757,7 +979,14 @@
       r.setAttribute('x',cx-l);r.setAttribute('y',cy-t);r.setAttribute('width',l+rt);r.setAttribute('height',t+b);
     }
   }
-  function renderPart(id,render) { const el=$('#'+id); if(el)el.innerHTML=render(); if(id==='comparacao')fitChartHits(); }
+  function renderPart(id,render) {
+    const el=$('#'+id);
+    if(el){
+      el.innerHTML=render();
+      if(el.matches?.('.is-collapsible'))wrapSectionBody(el);
+    }
+    if(id==='comparacao')fitChartHits();
+  }
   function updateSpending() {
     // Keep the actual range input mounted so dragging retains pointer capture.
     const temp=document.createElement('div');temp.innerHTML=spending();
@@ -785,6 +1014,7 @@
       [{ transform: 'scale(.85)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
       { duration: 260, easing: 'ease-out' }
     );
+    syncDockFade();
   }
   function updateSaved() { renderPart('acompanhar',following);updateFollowCount();document.querySelectorAll('[data-p-follow]').forEach(b=>{const on=state.favorites.has(b.dataset.pFollow);b.setAttribute('aria-pressed',on);b.classList.toggle('is-following',on);if(b.classList.contains('follow-button')){const full=b.textContent.trim().length>2;b.innerHTML=`<svg class="heart" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>${full?on?'Acompanhando':'Acompanhar':''}`;b.setAttribute('aria-label',`${on?'Deixar de acompanhar':'Acompanhar'} ${C.person(b.dataset.pFollow).name}`);}});watchMotion(); }
   function focusMatch(selector) { $(selector)?.focus({preventScroll:true}); }
@@ -887,13 +1117,31 @@
     }).join('');
   }
   function assistant() {C.showDialog('Sua investigação começa aqui',`<div class="assistant-intro"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><h3>Qual número você quer entender?</h3><p>Escolha uma pergunta ou escreva a sua. A busca consulta os registros oficiais desta versão, sem IA conectada.</p></div><form id="assistant-form"><label class="sr-only" for="assistant-query">Sua pergunta</label><textarea id="assistant-query" placeholder="Ex.: quem mais gastou por mês?" maxlength="300" required></textarea><button class="p-primary" type="submit">Investigar ${icon('arrow')}</button></form><div class="assistant-examples">${['Quem mais gastou por mês?','Quem mais gastou com passagens?','Quem gastou menos?'].map(q=>`<button data-p-ask="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div><p class="p-small">Cobertura: ${C.all().length} deputados, despesas de ${C.span()}.</p>`);setTimeout(()=>$('#assistant-query')?.focus(),30);}
-  function runAsk(q) {C.closeDialog().then(()=>{C.ask(q);$('#answer-slot').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'center'});});}
+  function runAsk(q) {C.closeDialog().then(()=>{C.ask(q);if(C.state.answer)$('#answer-slot').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'center'});});}
   C.portalActive=()=>state.month!==COVER||state.highlightCategory!==null||state.othersOpen||state.mapUF!==null||state.mapMetric!=='total'||state.from!==1||state.to!==COVERAGE.length;
   const homeTitle=document.title;
   const syncEstado=()=>C.setPath(state.mapUF?`/estado/${state.mapUF}`:'/',state.mapUF?`${UF[state.mapUF][0]} — Clareia`:homeTitle);
   document.addEventListener('clareia:reset',()=>{state.month=COVER;state.highlightCategory=null;state.othersOpen=false;state.catsOpen=false;state.mapUF=null;syncEstado();state.mapMetric='total';state.from=1;state.to=COVERAGE.length;});
   document.addEventListener('clareia:change',updateAll);
   document.addEventListener('clareia:change',fillFooter);
+  addEventListener('hashchange',syncNews);
+  addEventListener('hashchange',scrollToHash);
+  addEventListener('popstate',syncNews);
+  document.addEventListener('clareia:route',syncNews);
+  document.addEventListener('click',e=>{
+    if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    const link=e.target.closest('a[href]');
+    if(!link)return;
+    if(link.matches('.section-dock a[href="/rankings"],.section-dock a[href="/presenca"]')){
+      e.preventDefault();
+      const target=link.pathname+location.search;
+      if(target!==location.pathname+location.search+location.hash)history.pushState(null,'',target);
+      syncNews();
+      C.openRoute(C.parseRoute(link.pathname));
+    }else if(link.hash&&link.hash===location.hash&&link.origin===location.origin&&link.pathname===location.pathname&&link.search===location.search){
+      if(scrollToSection(link.hash.slice(1)))e.preventDefault();
+    }
+  });
   // Empty space in a directory card opens the profile; buttons, links and text selection keep their own behavior.
   document.addEventListener('click',e=>{
     const card=e.target.closest('.directory-card');
@@ -902,6 +1150,10 @@
   });
   document.addEventListener('click',e=>{
     const b=e.target.closest('[data-p-highlight],[data-p],[data-p-follow],[data-p-uf],[data-p-category],[data-p-supplier],[data-p-evidence-person],[data-p-drill],[data-p-month],[data-p-metric],[data-p-topic],[data-p-dossier],[data-p-event],[data-p-summary],[data-p-ask],[data-p-add-compare]');if(!b)return;
+    if(b.dataset.p==='toggle-section'){
+      setSectionOpen(b.closest('.is-collapsible'),b.getAttribute('aria-expanded')==='false');
+      return;
+    }
     if(b.dataset.p==='compare-cycle'){
       cycleComparisonReading();
       if(comparisonHoverTimer!==undefined)startComparisonHover(b);
@@ -912,7 +1164,7 @@
     if(b.dataset.pEvidencePerson){personEvidence(b.dataset.pEvidencePerson);return;}
     if(b.dataset.pSupplier){expenseEvidence(b.dataset.category,b.dataset.pSupplier);return;}
     if(b.dataset.pDrill){supplierDetail(b.dataset.pDrill);return;}
-    if(b.dataset.pAddCompare){state.a=b.dataset.pAddCompare;if(state.b===state.a)state.b=C.byTotal().find(p=>p.id!==state.a).id;renderPart('comparacao',comparison);if(editorial){C.toast(`${C.person(state.a).name.split(' ')[0]} entrou na comparação, ao lado de ${C.person(state.b).name.split(' ')[0]}.`);const h=$('#comparacao h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true});}}$('#comparacao').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'start'});return;}
+    if(b.dataset.pAddCompare){state.a=b.dataset.pAddCompare;if(state.b===state.a)state.b=C.byTotal().find(p=>p.id!==state.a).id;renderPart('comparacao',comparison);if(editorial){C.toast(`${C.person(state.a).name.split(' ')[0]} entrou na comparação, ao lado de ${C.person(state.b).name.split(' ')[0]}.`);const h=$('#comparacao h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true});}}scrollToSection('comparacao',state.motion?'smooth':'instant');return;}
     if(b.dataset.pFollow){const id=b.dataset.pFollow;state.favorites.has(id)?state.favorites.delete(id):state.favorites.add(id);visitNews.delete(id);visitDelta.delete(id);save('clareia-favorites',[...state.favorites]);if(state.favorites.has(id))saveVisit();else forgetVisit(id);const section=b.closest('.p-section');updateSaved();(section?.querySelector(`[data-p-follow="${id}"]`)||section?.querySelector('[data-p-follow]'))?.focus({preventScroll:true});C.toast(state.favorites.has(id)?'Perfil salvo neste navegador.':'Perfil removido do acompanhamento.');return;}
     if(b.dataset.pUf){state.mapUF=b.dataset.pUf;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch(`[data-p-uf="${state.mapUF}"]`);return;}
     if(b.dataset.pCategory){expenseEvidence(b.dataset.pCategory);return;}
@@ -1023,6 +1275,7 @@
   document.addEventListener('keydown',e=>{if(e.target.matches('.donut-legend [data-p-highlight]')&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const rows=[...document.querySelectorAll('.donut-legend [data-p-highlight]:not(:disabled)')],next=rows[rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)];next?.click();return;}if(e.target.matches('[data-p-uf]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!$('#detail').open&&C.state.house!=='senado'){e.preventDefault();$('#query').focus();$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});}});
   let ticking=false;
   addEventListener('scroll',()=>{if(!ticking){requestAnimationFrame(()=>{const max=document.documentElement.scrollHeight-innerHeight;const bar=$('.page-progress i');if(bar)bar.style.width=`${max?scrollY/max*100:0}%`;spySections();document.body.classList.toggle('past-hero',scrollY>innerHeight*.9);ticking=false;});ticking=true;}},{passive:true});
+  addEventListener('resize',syncDockFade,{passive:true});
   document.addEventListener('pointermove',e=>{if(C.model!=='explorador'||!state.motion||e.pointerType==='touch')return;const card=e.target.closest('.dossier-card,.project-card');if(!card)return;const r=card.getBoundingClientRect();card.style.setProperty('--tilt-x',`${-(e.clientY-r.top-r.height/2)/r.height*3}deg`);card.style.setProperty('--tilt-y',`${(e.clientX-r.left-r.width/2)/r.width*3}deg`);});
   document.addEventListener('pointerout',e=>{const card=e.target.closest('.dossier-card,.project-card');if(card&&!card.contains(e.relatedTarget)){card.style.setProperty('--tilt-x','0deg');card.style.setProperty('--tilt-y','0deg');}});
   reduced.addEventListener('change',e=>{if(e.matches){state.motion=false;document.body.dataset.motion='off';watchMotion();}});
@@ -1060,11 +1313,14 @@
   const route=C.parseRoute(location.pathname);
   if(route?.type==='page'){C.renderPage(route.name);fillFooter();return;}
   if(route?.type==='senador'){fillFooter();C.openRoute(route,{initial:true});}
+  if(route?.type==='partido'&&!$('#detail').open)C.openRoute(route,{initial:true});
   if(route?.type==='estado'&&UF[route.uf])state.mapUF=route.uf;
   function syncHouse() {
     const senado=C.state.house==='senado';
+    syncNews();
     const portal=$('.full-portal');if(portal)portal.hidden=senado;
     const dock=$('.section-dock');if(dock)dock.hidden=senado;
+    syncDockFade();
     const pending=$('.supplier-pending');if(pending)pending.hidden=senado;
     const launcher=$('.assistant-launcher');if(launcher)launcher.hidden=senado;
     for(const id of ['atlas','projetos','votacoes','presenca']){const el=$('#'+id);if(el)el.hidden=senado;}
@@ -1078,7 +1334,11 @@
     C.filterDirectory();
     updateFollowCount();
     syncHouse();
-    if(route?.type==='estado'&&UF[route.uf]){syncEstado();(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(()=>$('#atlas')?.scrollIntoView({block:'start'})));}
-    else if(route&&route.type!=='senador')C.openRoute(route,{initial:true});
+    const currentRoute=C.parseRoute(location.pathname);
+    const afterLayout=fn=>(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(fn));
+    if(currentRoute?.type!=='section'&&location.hash)afterLayout(()=>landOnSection(location.hash.slice(1)));
+    if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>scrollToSection('atlas'));}
+    else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
+    else if(currentRoute&&currentRoute.type!=='senador'&&currentRoute.type!=='partido')C.openRoute(currentRoute,{initial:true});
   },()=>{});
 })();

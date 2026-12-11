@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {readNewsPublication} from '../src/news-publication.ts';
+
+const now = Date.parse('2026-12-10T14:00:00Z');
+const generatedAt = new Date(now).toISOString();
+const item = {
+  topic: 'votacao', title: 'Câmara vota projeto', outlet: 'Agência Câmara',
+  url: 'https://camara.example/noticia', publishedAt: generatedAt,
+  outlets: ['Agência Câmara', 'Agência Brasil'],
+};
+const another = {...item, topic: 'politica', title: 'Lula anuncia reforma ministerial', url: 'https://brasil.example/reforma'};
+
+async function setup(t: import('node:test').TestContext) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clareia-news-publication-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  const run = async (name: string, carousel?: string) => {
+    const dir = path.join(root, name);
+    await fs.mkdir(dir);
+    if (carousel !== undefined) await fs.writeFile(path.join(dir, 'carousel.json'), carousel);
+  };
+  return {root, run};
+}
+
+test('news publication keeps politics, strips invalid items and private fields, and uses the newest folder', async t => {
+  const {root, run} = await setup(t);
+  await run('news-20261210-1200', JSON.stringify({
+    runId: 'private-run-id', generatedAt, items: [
+      {...item, url: 'http://camara.example/noticia'},
+      {...item, topic: 'fora-do-escopo'},
+      {...item, sources: [{outlet: 'Agência Brasil', url: 'https://brasil.example/noticia'}]},
+      {...another, sources: []},
+    ],
+  }));
+  await run('news-20261210-1100', JSON.stringify({generatedAt, items: [another, another]}));
+  await fs.writeFile(path.join(root, 'news-20261210-1300'), 'file');
+  assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [item, another]}});
+});
+
+test('news publication omits a stale newest run even when the older folder has fresh news', async t => {
+  const {root, run} = await setup(t);
+  await run('news-20261210-1100', JSON.stringify({generatedAt, items: [item, another]}));
+  const expired = new Date(now - 72 * 3600e3 - 1).toISOString();
+  await run('news-20261210-1200', JSON.stringify({generatedAt: expired, items: [item, another]}));
+  assert.deepEqual(await readNewsPublication(root, now), {reason: 'coleta com mais de 72 h'});
+});
+
+test('news publication requires two valid items', async t => {
+  const {root, run} = await setup(t);
+  await run('news-20261210-1200', JSON.stringify({generatedAt, items: [item, {...another, url: 'javascript:alert(1)'}]}));
+  assert.deepEqual(await readNewsPublication(root, now), {reason: 'menos de 2 itens válidos'});
+});
+
+test('news publication handles empty roots and unreadable or invalid carousel files', async t => {
+  const {root, run} = await setup(t);
+  assert.deepEqual(await readNewsPublication(root, now), {reason: 'nenhuma pasta de coleta'});
+  await run('news-20261210-1100');
+  assert.deepEqual(await readNewsPublication(root, now), {reason: 'carousel.json ilegível ou inválido'});
+  await run('news-20261210-1200', '{');
+  assert.deepEqual(await readNewsPublication(root, now), {reason: 'carousel.json ilegível ou inválido'});
+  await run('news-20261210-1300', JSON.stringify({generatedAt: 'bad date', items: []}));
+  assert.deepEqual(await readNewsPublication(root, now), {reason: 'carousel.json inválido'});
+});

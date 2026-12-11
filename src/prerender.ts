@@ -11,6 +11,7 @@ import type {SenatorYearRecord} from './senado-publication.ts';
 import {apiDocsInner,loadSpec} from './api-docs.ts';
 import {ceilingLine,DISCLAIMER} from './share-facts.ts';
 import type {ShareFact} from './share-facts.ts';
+import {PARTIES} from './parties.ts';
 
 const REPO=path.join(import.meta.dirname,'..');
 export const DEFAULT_SITE_URL='https://clareia.org';
@@ -47,6 +48,7 @@ export const slugOf=(name:string)=>norm(name).replace(/[^a-z0-9]+/g,'-').replace
 export const deputyPath=(officialId:number,name:string)=>`/deputado/${officialId}-${slugOf(name)}`;
 export const senatorPath=(senatorId:number,name:string)=>`/senador/${senatorId}-${slugOf(name)}`;
 export const statePath=(uf:string)=>`/estado/${uf}`;
+const partyPath=(slug:string)=>`/partido/${slug}`;
 const SAFE_VOTE_ID=/^[A-Za-z0-9._-]+$/;
 export function safeVoteId(id:string):string{
   if(!SAFE_VOTE_ID.test(id)||id==='.'||id==='..'||id.toLowerCase()==='index')throw new Error(`Identificador de votação inválido: ${id}`);
@@ -62,7 +64,7 @@ export type DeputyContent={years?:DeputyYear[];suppliers?:{cells:SupplierCell[];
 export type SenatorYearTotal={year:number;totalCents:number;records:number};
 export type Deputy={id:number;name:string;uf:string|null;ufNote:string|null;party:string|null;partyBefore:string|null;partyNote:string|null;partyInReview:boolean;lastConfirmedParty:string|null;partySource?:string|null;partySourceDate?:string|null;sourceUrl:string;exercisedMonths:number;noExercise:boolean;heldMonths:number[];exerciseReviewMonths:number[];comparable:boolean;cents:number;hasCells:boolean;projects:number|null;categories?:{category:string;cents:number}[];use?:CeilingUse;social?:{network:string;url:string}[]};
 export type Senator={senatorId:number;year:number;name:string|null;totalCents:number;records:number;months:SenatorYearRecord['months'];review:SenatorYearRecord['review'];collectedAt?:string|null;photo?:string|null;byType?:Record<string,number>;byMonth?:Record<string,Record<string,number>>;suppliers?:Record<string,number>;years?:SenatorYearTotal[]};
-export type PartyVote={id:string;date:string;description:string;objects:{billId:number|null;title:string|null;summary?:string|null}[];declared:{yes:number;no:number;other:number};approved:string|boolean|null;matchesDeclared:boolean};
+export type PartyVote={id:string;date:string;description:string;objects:{billId:number|null;title:string|null;summary?:string|null}[];declared:{yes:number;no:number;other:number};approved:string|boolean|null;matchesDeclared:boolean;note?:string};
 export type Period={year:string;coverage:number[];minMonths:number;collectedAt?:string|null};
 export const cutoffOf=(period:Period)=>cutoffLine(period.coverage.map(m=>m+1),Number(period.year),period.collectedAt);
 
@@ -96,11 +98,18 @@ export function deputyDescription(p:Deputy,period:Period):string{
   return [`${who}.`,spend,note,p.projects===null?'':`Projetos como proponente: ${p.projects.toLocaleString('pt-BR',{maximumFractionDigits:1})}.`,'Dados oficiais da Câmara dos Deputados.'].filter(Boolean).join(' ');
 }
 export function inState(deputies:Deputy[],uf:string):Deputy[]{return deputies.filter(p=>!p.noExercise&&p.uf===uf);}
-export function stateDescription(uf:string,deputies:Deputy[],period:Period):string{
+export function stateOverview(uf:string,deputies:Deputy[],period:Period){
   const people=inState(deputies,uf);
-  if(!people.length)return `${UFS[uf]}: nenhum deputado neste recorte. Indisponível não significa zero.`;
+  return {people,name:UFS[uf],span:spanOf(period),total:people.length?money(people.reduce((n,p)=>n+p.cents,0)):'indisponível'};
+}
+export function stateDescription(uf:string,deputies:Deputy[],period:Period):string{
+  const {people,name,span,total}=stateOverview(uf,deputies,period);
+  if(!people.length)return `${name}: nenhum deputado neste recorte. Indisponível não significa zero.`;
+  return [`${name}: ${people.length} ${people.length===1?'deputado':'deputados'} neste recorte.`,`Cota total em ${span}: ${total} (valor exato).`,...stateCaveats(people),'Dados oficiais da Câmara dos Deputados.'].join(' ');
+}
+export function stateCaveats(people:Deputy[]):string[]{
   const partial=people.filter(p=>p.heldMonths.length).length,unconfirmed=people.filter(p=>p.ufNote).length;
-  return [`${UFS[uf]}: ${people.length} ${people.length===1?'deputado':'deputados'} neste recorte.`,`Cota total em ${spanOf(period)}: ${money(people.reduce((n,p)=>n+p.cents,0))} (valor exato).`,partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:'',unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:'','Dados oficiais da Câmara dos Deputados.'].filter(Boolean).join(' ');
+  return [partial?`Inclui ${partial} ${partial===1?'deputado com total parcial':'deputados com total parcial'}; meses em revisão ficam fora da soma.`:'',unconfirmed?`Inclui ${unconfirmed} ${unconfirmed===1?'deputado':'deputados'} com UF não confirmada mês a mês.`:''].filter(Boolean);
 }
 
 type Image={url:string;width?:number;height?:number;alt:string;large?:boolean};
@@ -137,6 +146,8 @@ function page(shell:string,m:Meta,noscript?:string,ld?:object):string{
   return noscript?place(html,noscript):html;
 }
 const icon=(siteUrl:string):Image=>({url:siteUrl+ICON,width:512,height:512,alt:'Clareia'});
+type Share={url:string;alt:string};
+const shareImage=(share:Share):Image=>({...share,width:SHARE_WIDTH,height:SHARE_HEIGHT,large:true});
 // Same pages as NAV in real/pages.js; a test keeps the two in step.
 export const FIXED_PAGES=[['sobre','Sobre'],['metodologia','Metodologia'],['dados-abertos','Dados abertos'],['correcoes','Correções'],['apoie','Apoie'],['api','API'],['imprensa','Para a imprensa']] as const;
 type FixedRoute=typeof FIXED_PAGES[number][0];
@@ -242,7 +253,7 @@ export function renderDeputy(shell:string,p:Deputy,period:Period,siteUrl:string,
   const ld={'@type':'Person',name:p.name,jobTitle:'Deputado(a) federal',url,...portrait?{image:portrait.url}:{},...official||p.social?.length?{sameAs:[...official?[p.sourceUrl]:[],...(p.social??[]).map(l=>l.url)]}:{}};
   return page(shell,{title,description,url,type:'profile',image},noscript,ld);
 }
-export function renderState(shell:string,uf:string,deputies:Deputy[],period:Period,siteUrl:string):string{
+export function renderState(shell:string,uf:string,deputies:Deputy[],period:Period,siteUrl:string,share:Share|null=null):string{
   const description=stateDescription(uf,deputies,period),title=`${UFS[uf]} — Clareia`;
   const people=[...inState(deputies,uf)].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   const amount=(p:Deputy)=>p.heldMonths.length&&!p.hasCells?'Em revisão':`${money(p.cents)}${p.heldMonths.length?' (total parcial)':''}`;
@@ -252,7 +263,21 @@ export function renderState(shell:string,uf:string,deputies:Deputy[],period:Peri
   const top=[...sums].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).slice(0,5);
   const categories=top.length?`<h2>Principais categorias de despesa</h2><ul>${top.map(([name,cents])=>`<li>${esc(name)}: ${esc(money(cents))}</li>`).join('')}</ul>`:'';
   const noscript=`<noscript><main id="main"><h1>${esc(UFS[uf])}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.</p>${list}${categories}${homeLink}</main></noscript>`;
-  return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:icon(siteUrl)},noscript);
+  return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:share?shareImage(share):icon(siteUrl)},noscript);
+}
+
+function partiesOf(deputies:Deputy[]){
+  return Object.entries(PARTIES).flatMap(([sigla,party])=>{
+    const people=deputies.filter(p=>p.party===sigla);
+    return people.length?[{...party,sigla,people}]:[];
+  });
+}
+function renderParty(shell:string,{sigla,slug,name,people}:ReturnType<typeof partiesOf>[number],siteUrl:string):string{
+  const title=`${name} (${sigla}) | Clareia`;
+  const description=`${name} (${sigla}): ${people.length} ${people.length===1?'deputado':'deputados'}, gastos da cota parlamentar somados, quem mais gastou e como o partido votou.`;
+  const list=[...people].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(p=>`<li><a href="${esc(deputyPath(p.id,p.name))}">${esc(p.name)}</a></li>`).join('');
+  const noscript=`<noscript><main id="main"><h1>${esc(name)} (${esc(sigla)})</h1><p>${esc(description)}</p><h2>Deputados</h2><ul>${list}</ul>${homeLink}</main></noscript>`;
+  return page(shell,{title,description,url:siteUrl+partyPath(slug),type:'website',image:icon(siteUrl)},noscript);
 }
 
 export function renderEmbedState(uf:string,deputies:Deputy[],period:Period,publicationId:string):string{
@@ -349,6 +374,7 @@ const voteContext=(v:PartyVote)=>{
 };
 const voteDate=(value:string)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(value||'');return m?`${m[3]}/${m[2]}/${m[1]}`:value;};
 const voteResult=(v:PartyVote)=>`${v.approved==='1'||v.approved===true?'Aprovado':'Rejeitado'} ${v.declared.yes} a ${v.declared.no}`;
+export const voteDetails=(v:PartyVote)=>({name:plain(voteTitle(v)),date:voteDate(v.date),result:voteResult(v)});
 const voteListHtml=(votes:PartyVote[])=>votes.length?`<ul>${votes.map(v=>`<li><a href="${votePath(v.id)}">${esc(voteTitle(v))}</a> — ${esc(voteDate(v.date))} — ${esc(voteResult(v))}${voteContext(v)?`<p>${esc(voteContext(v))}</p>`:''}</li>`).join('')}</ul>`:'';
 
 export function renderVotesIndex(shell:string,votes:PartyVote[],siteUrl:string):string{
@@ -356,13 +382,25 @@ export function renderVotesIndex(shell:string,votes:PartyVote[],siteUrl:string):
   const noscript=`<noscript><main id="main"><h1>Votações por partido</h1><p>${esc(description)}</p><p>Ative o JavaScript para explorar os dados.</p>${voteListHtml(votes)}${homeLink}</main></noscript>`;
   return page(shell,{title,description,url:siteUrl+'/votacoes',type:'website',image:icon(siteUrl)},noscript);
 }
-export function renderVote(shell:string,v:PartyVote,siteUrl:string,votes:PartyVote[]=[]):string{
-  const url=siteUrl+votePath(v.id),name=plain(voteTitle(v)),date=voteDate(v.date),result=voteResult(v);
-  const title=`${name} — Clareia`,description=`${name}. ${date}. ${result}. Votação por partido na Câmara dos Deputados, com dados oficiais.`;
+const SECTION_PAGES={
+  rankings:['Rankings de gastos dos deputados','Quem mais e quem menos gastou da cota parlamentar, por ano e por estado, com dados oficiais da Câmara.'],
+  presenca:['Presença no plenário','Faltas sem justificativa dos deputados em sessões deliberativas do plenário, com dados oficiais da Câmara.']
+} as const;
+type SectionPage=keyof typeof SECTION_PAGES;
+const sectionPages=(hasAttendance:boolean):SectionPage[]=>hasAttendance?['rankings','presenca']:['rankings'];
+function renderSectionPage(shell:string,siteUrl:string,kind:SectionPage):string{
+  const [heading,description]=SECTION_PAGES[kind],title=`${heading} — Clareia`;
+  const noscript=`<noscript><main id="main"><h1>${esc(heading)}</h1><p>${esc(description)}</p><p>Ative o JavaScript para explorar os dados.</p>${homeLink}</main></noscript>`;
+  return page(shell,{title,description,url:`${siteUrl}/${kind}`,type:'website',image:icon(siteUrl)},noscript);
+}
+export function renderVote(shell:string,v:PartyVote,siteUrl:string,votes:PartyVote[]=[],share:Share|null=null):string{
+  const url=siteUrl+votePath(v.id),{name,date,result}=voteDetails(v);
+  const note=plain(v.note??'');
+  const title=`${name} — Clareia`,description=`${note?`${note}. `:''}${name}. ${date}. ${result}. Votação por partido na Câmara dos Deputados, com dados oficiais.`;
   const list=voteListHtml(votes.length?votes:[v]);
   const context=voteContext(v);
   const noscript=`<noscript><main id="main"><h1>${esc(name)}</h1><p>${esc(date)} · ${esc(result)}</p>${context?`<p>${esc(context)}</p>`:''}<p>Ative o JavaScript para explorar os dados.</p>${list}<p><a href="/votacoes">Votações por partido</a></p>${homeLink}</main></noscript>`;
-  return page(shell,{title,description,url,type:'website',image:icon(siteUrl)},noscript);
+  return page(shell,{title,description,url,type:'website',image:share?shareImage(share):icon(siteUrl)},noscript);
 }
 
 export function jpegSize(b:Buffer):{width:number;height:number}|null{
@@ -379,11 +417,12 @@ export function jpegSize(b:Buffer):{width:number;height:number}|null{
   return null;
 }
 
-export function sitemapXml(siteUrl:string,deputies:Deputy[],senators:Senator[]=[],votes:PartyVote[]=[]):string{
+export function sitemapXml(siteUrl:string,deputies:Deputy[],senators:Senator[]=[],votes:PartyVote[]=[],hasAttendance=false,currentDeputies=deputies):string{
   // Senators with name: null get no page or sitemap entry.
   const senatorUrls=[...senators].filter((s):s is Senator&{name:string}=>Boolean(s.name&&plain(s.name))).sort((a,b)=>a.senatorId-b.senatorId).map(s=>siteUrl+senatorPath(s.senatorId,plain(s.name)));
   const voteUrls=votes.length?[siteUrl+'/votacoes',...votes.map(v=>siteUrl+votePath(v.id))]:[];
-  const urls=[siteUrl+'/',...FIXED_PAGES.map(([route])=>`${siteUrl}/${route}`),...Object.keys(UFS).sort().map(uf=>siteUrl+statePath(uf)),...[...deputies].sort((a,b)=>a.id-b.id).map(p=>siteUrl+deputyPath(p.id,p.name)),...senatorUrls,...voteUrls];
+  const partyUrls=partiesOf(currentDeputies).map(({slug})=>siteUrl+partyPath(slug)).sort();
+  const urls=[siteUrl+'/',...sectionPages(hasAttendance).map(kind=>`${siteUrl}/${kind}`),...FIXED_PAGES.map(([route])=>`${siteUrl}/${route}`),...Object.keys(UFS).sort().map(uf=>siteUrl+statePath(uf)),...partyUrls,...[...deputies].sort((a,b)=>a.id-b.id).map(p=>siteUrl+deputyPath(p.id,p.name)),...senatorUrls,...voteUrls];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`  <url><loc>${esc(u)}</loc></url>`).join('\n')}\n</urlset>\n`;
 }
 export function slugsJson(deputies:Deputy[],senators:Senator[]):string{
@@ -480,7 +519,8 @@ async function writeEmbedPages(outDir:string,publicationId:string,deputies:Deput
   for(const uf of Object.keys(UFS))await fs.writeFile(path.join(dir,`${uf}.html`),renderEmbedState(uf,deputies,period,publicationId));
 }
 
-export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>,senatorShares:Map<number,{name:string;alt:string}>=new Map()):Promise<void>{
+type PageShares={states?:ReadonlyMap<string,{name:string;alt:string}>;votes?:ReadonlyMap<string,{name:string;alt:string}>};
+export async function writePrerendered(outDir:string,publicationId:string,deputies:Deputy[],period:Period,options:ResolvedOptions,shares:Map<number,{name:string;alt:string}>=new Map(),extras:{deputies:Deputy[];period:Period}[]=[],senators:Senator[]=[],votes:PartyVote[]=[],deputyContent?:Map<number,DeputyContent>,senatorShares:Map<number,{name:string;alt:string}>=new Map(),hasAttendance=false,pageShares:PageShares={}):Promise<void>{
   const shell=await fs.readFile(path.join(outDir,'index.html'),'utf8');
   const keyVoteIds=votes.length?new Set(votes.map(v=>v.id)):undefined;
   const groups=[{deputies,period},...extras];
@@ -508,18 +548,28 @@ export async function writePrerendered(outDir:string,publicationId:string,deputi
   }
   for(const uf of Object.keys(UFS)){
     await fs.mkdir(path.join(outDir,'estado'),{recursive:true});
-    await fs.writeFile(path.join(outDir,'estado',`${uf}.html`),renderState(shell,uf,deputies,period,options.siteUrl));
+    const share=pageShares.states?.get(uf);
+    await fs.writeFile(path.join(outDir,'estado',`${uf}.html`),renderState(shell,uf,deputies,period,options.siteUrl,share?{url:`${options.siteUrl}/estado/share/${share.name}.jpg`,alt:share.alt}:null));
+  }
+  for(const party of partiesOf(deputies)){
+    const file=path.join(outDir,`${partyPath(party.slug).slice(1)}.html`);
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file,renderParty(shell,party,options.siteUrl));
   }
   await writeEmbedPages(outDir,publicationId,deputies,period);
+  for(const kind of sectionPages(hasAttendance)){
+    await fs.writeFile(path.join(outDir,`${kind}.html`),renderSectionPage(shell,options.siteUrl,kind));
+  }
   if(votes.length){
     await fs.writeFile(path.join(outDir,'votacoes.html'),renderVotesIndex(shell,votes,options.siteUrl));
     await fs.mkdir(path.join(outDir,'votacao'),{recursive:true});
     for(const v of votes){
-      await fs.writeFile(path.join(outDir,'votacao',`${safeVoteId(v.id)}.html`),renderVote(shell,v,options.siteUrl,votes));
+      const share=pageShares.votes?.get(v.id);
+      await fs.writeFile(path.join(outDir,'votacao',`${safeVoteId(v.id)}.html`),renderVote(shell,v,options.siteUrl,votes,share?{url:`${options.siteUrl}/votacao/share/${share.name}.jpg`,alt:share.alt}:null));
     }
   }
   await fs.writeFile(path.join(outDir,'index.html'),renderHome(shell,options.siteUrl));
   await fs.writeFile(path.join(outDir,'robots.txt'),robotsTxt(options));
   await fs.writeFile(path.join(outDir,'slugs.json'),slugsJson([...deputies,...extras.flatMap(x=>x.deputies)],senators));
-  if(options.sitemap)await fs.writeFile(path.join(outDir,'sitemap.xml'),sitemapXml(options.siteUrl,[...deputies,...extras.flatMap(x=>x.deputies)],senators,votes));
+  if(options.sitemap)await fs.writeFile(path.join(outDir,'sitemap.xml'),sitemapXml(options.siteUrl,[...deputies,...extras.flatMap(x=>x.deputies)],senators,votes,hasAttendance,deputies));
 }

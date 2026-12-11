@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {deputyDescription,renderDeputy,senatorDescription} from '../src/prerender.ts';
-import type {Deputy,Period,Senator} from '../src/prerender.ts';
+import {deputyDescription,renderDeputy,renderState,resolveOptions,senatorDescription,writePrerendered} from '../src/prerender.ts';
+import type {Deputy,PartyVote,Period,Senator} from '../src/prerender.ts';
 import {ceilingUse,ufStandings} from '../src/ceiling-use.ts';
 import type {CeilingUse} from '../src/ceiling-use.ts';
 import {PORTAL_2026_NOTE} from '../src/cota-ceiling-2026-portal.ts';
 import {buildSiteCeiling} from '../src/ceiling-site.ts';
-import {ceilingLine,DISCLAIMER,FORMATS,SENATOR_SOURCE,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,valueSize} from '../src/share-facts.ts';
-import {generateSenatorShareImages,generateShareImages,loadShareAssets,openRenderer,shareBody,shareDocument} from '../src/share-images.ts';
+import {ceilingLine,DISCLAIMER,FORMATS,SENATOR_SOURCE,SOURCE,monogram,monogramColors,nameSize,senatorShareFactOf,shareFactOf,shareHash,shareName,stateShareFactOf,valueSize,voteShareFactOf} from '../src/share-facts.ts';
+import {generateSenatorShareImages,generateShareImages,generateVoteShareImages,loadShareAssets,openRenderer,shareBody,shareDocument} from '../src/share-images.ts';
 import {jpegSize} from '../src/prerender.ts';
 import type {Renderer} from '../src/share-images.ts';
 import {scanCpfs} from '../src/cpf-scan.ts';
@@ -32,6 +32,31 @@ const partial:Deputy={...normal,id:101,heldMonths:[2],cents:-5000};
 const none:Deputy={...normal,id:102,noExercise:true,exercisedMonths:0,cents:0};
 const assets=await loadShareAssets(PAGE);
 const jpeg=Buffer.from([0xff,0xd8,0xff,0xd9]);
+
+test('the state share fact uses the exact total and period printed on the state page',()=>{
+  const deputies=[normal,partial,{...normal,id:103,uf:'RJ'},{...none,cents:8000}];
+  const fact=stateShareFactOf('SP',deputies,period)!;
+  const html=renderState(shell,'SP',deputies,period,'https://example.test');
+  assert.ok(html.includes(`Cota total em Jan–Dez 2025: ${fact.value} (valor exato).`));
+  assert.equal(fact.value,'R$\u00a01.234.517,89');
+  assert.equal(fact.context,'2 deputados federais · Jan–Dez 2025');
+  const caveat='Inclui 1 deputado com total parcial; meses em revisão ficam fora da soma.';
+  assert.ok(html.includes(caveat));
+  assert.deepEqual(fact.notes,[caveat,DISCLAIMER]);
+  assert.equal(fact.status,'partial');
+  assert.ok(fact.alt.includes(caveat));
+  assert.deepEqual(stateShareFactOf('RJ',deputies,period)!.notes,[DISCLAIMER]);
+  assert.match(shareBody(fact,'wide',assets,null),/class="mono"[^>]*>SP<\/div>/);
+  assert.equal(stateShareFactOf('AC',deputies,period),null);
+});
+
+test('votes without a result or rejected with more Sim than Não get no share card',()=>{
+  const base:PartyVote={id:'v1',date:'2025-11-20',description:'PEC 1/2025',objects:[{billId:1,title:'PEC 1/2025'}],declared:{yes:300,no:150,other:0},approved:'1',matchesDeclared:true};
+  assert.equal(voteShareFactOf(base)!.value,'Aprovado 300 a 150');
+  assert.equal(voteShareFactOf({...base,approved:'0'}),null);
+  assert.equal(voteShareFactOf({...base,approved:null}),null);
+  assert.equal(voteShareFactOf({...base,approved:'0',declared:{yes:100,no:300,other:0}})!.value,'Rejeitado 100 a 300');
+});
 
 test('the fact of a normal deputy states the period and the exact total',()=>{
   const f=shareFactOf(normal,period);
@@ -137,6 +162,50 @@ const png=(width:number,height:number)=>{const b=Buffer.alloc(40);b.writeUInt16B
 function stub(log:string[]):Renderer{
   return {async render(job){log.push(`${job.fact.deputyId}:${job.format}`);const {width,height}=FORMATS[job.format];return png(width,height);},async close(){}};
 }
+test('a long vote title uses the clamped template and renders with a string id and no portrait',async()=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'share-vote-'));
+  try{
+    const name=`PL 42/2025 — ${'Proposta de alteração legislativa '.repeat(30).trim()}`;
+    const vote:PartyVote={id:'v_42.1',date:'2025-11-20',description:'Substitutivo',objects:[{billId:42,title:name.replace(' — ','\n —  ')}],declared:{yes:361,no:122,other:0},approved:'1',matchesDeclared:true};
+    const log:string[]=[],renderer=stub(log),render=renderer.render;
+    renderer.render=async job=>{
+      assert.equal(job.portrait,null);
+      assert.equal(job.fact.name,name);
+      assert.equal(job.fact.context,'20/11/2025 · Câmara dos Deputados');
+      assert.equal(job.fact.value,'Aprovado 361 a 122');
+      assert.deepEqual(job.fact.notes,[]);
+      const html=shareDocument(job.fact,job.format,assets,job.portrait);
+      assert.match(html,/-webkit-line-clamp:3/);
+      assert.match(html,/<h1 class="name xs clamp">/);
+      assert.match(html,/>Sim 361\nNão 122<\/div>/);
+      return render(job);
+    };
+    const outDir=path.join(tmp,'out');
+    const options={outDir,votes:[vote],pageDir:PAGE,cacheDir:path.join(tmp,'cache'),renderer};
+    const result=await generateVoteShareImages(options);
+    assert.deepEqual(log,[`${vote.id}:wide`,`${vote.id}:square`]);
+    const share=result.names.get(vote.id)!;
+    assert.match(share.name,/^v_42\.1-[a-f0-9]{12}$/);
+    assert.equal((await generateVoteShareImages(options)).reused,2);
+    await assert.rejects(generateVoteShareImages({...options,votes:[{...vote,id:'../unsafe'}]}),/Identificador de votação inválido/);
+
+    const siteUrl='https://example.test';
+    await fs.writeFile(path.join(outDir,'index.html'),shell);
+    await writePrerendered(outDir,'pub',[],period,resolveOptions({siteUrl,shareImages:true}),new Map(),[],[],[vote],undefined,undefined,false,{votes:result.names});
+    const page=await fs.readFile(path.join(outDir,'votacao',`${vote.id}.html`),'utf8');
+    assert.ok(page.includes(`<meta property="og:image" content="${siteUrl}/votacao/share/${share.name}.jpg">`));
+    assert.ok(page.includes(`<h1>${name}</h1>`));
+
+    await fs.writeFile(path.join(outDir,'manifest.json'),JSON.stringify({base:'data/pub'}));
+    await generateShareImages({outDir,publicationId:'pub',deputies:[normal],period,portraitsDir:tmp,pageDir:PAGE,cacheDir:path.join(tmp,'deputy-cache'),renderer:stub([])});
+    await checkShareImages(outDir);
+    const jpegPath=path.join(outDir,'votacao','share',`${share.name}.jpg`);
+    await fs.writeFile(jpegPath,png(10,10));
+    await assert.rejects(checkShareImages(outDir),/fora do tamanho 1200x630/);
+    await fs.unlink(jpegPath);
+    await assert.rejects(checkShareImages(outDir),/ausente.*votacao/);
+  }finally{await fs.rm(tmp,{recursive:true,force:true});}
+});
 test('images are cached by content and only changed deputies render again',async()=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'share-'));
   try{
@@ -319,7 +388,7 @@ test('senator share images write under senadores/share, reuse their cache, use m
     await fs.writeFile(path.join(portraits,'5899.jpg'),jpeg);
     const other:Senator={...senator,senatorId:5917,name:'Fernando Dueire',totalCents:10000,months:[{month:1,exercise:'full',uf:'PE',party:'MDB',codigoMandato:'526',participation:'1º Suplente'}],review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0}};
     const unnamed:Senator={...other,senatorId:9999,name:null};
-    const seen:{id:number;format:string;hasPortrait:boolean}[]=[];
+    const seen:{id:string|number;format:string;hasPortrait:boolean}[]=[];
     const fake:Renderer={
       async render(job){
         seen.push({id:job.fact.deputyId,format:job.format,hasPortrait:job.portrait!==null});
@@ -385,7 +454,7 @@ test('buildSite keeps deputy and senator share caches separate and never reads a
     await storeSenatorsVersion(db,senVer);
     await recordDomainAudit(db,senVer.id,'passed',{checkedAt:'2026-11-26T12:00:00.000Z'});
 
-    const jobs:{id:number;source:string|undefined;hasPortrait:boolean}[]=[];
+    const jobs:{id:string|number;source:string|undefined;hasPortrait:boolean}[]=[];
     const renderer:Renderer={
       async render(job){
         jobs.push({id:job.fact.deputyId,source:job.fact.source,hasPortrait:job.portrait!==null});
@@ -398,18 +467,22 @@ test('buildSite keeps deputy and senator share caches separate and never reads a
     const plan={defaultYear:2025,years:[{year:2025,publicationId:dep.id,ceiling:null}],senators:{publicationId:senVer.id}};
     await buildSite(db,dist,portraits,{siteUrl:'https://example.test',shareImages:true,approvedNames:[]},plan,renderer);
 
-    assert.equal(jobs.length,6);
+    assert.equal(jobs.length,6+1*2,'3 people and the one state with deputies, in both formats; empty states keep the icon');
     assert.deepEqual(jobs.filter(j=>j.source===undefined&&j.id===1).map(j=>j.hasPortrait),[true,true],'deputy 1 uses its portrait');
     assert.deepEqual(jobs.filter(j=>j.source===SENATOR_SOURCE&&j.id===1).map(j=>j.hasPortrait),[false,false],'senator 1 never reads deputy 1 portrait');
     assert.deepEqual(jobs.filter(j=>j.source===SENATOR_SOURCE&&j.id===5899).map(j=>j.hasPortrait),[true,true],'senator 5899 uses its senator portrait');
 
     assert.equal((await fs.readdir(dist+'.share-cache')).length,2,'deputy cache keeps its 2 JPEGs');
     assert.equal((await fs.readdir(dist+'.share-cache-senadores')).length,4,'senator cache keeps its 4 JPEGs');
+    assert.equal((await fs.readdir(dist+'.share-cache-estados')).length,1*2);
+    assert.equal(jobs.filter(j=>j.source===SOURCE&&!j.hasPortrait).length,1*2);
+    const state=await fs.readFile(path.join(dist,'estado','SP.html'),'utf8');
+    assert.match(state,/<meta property="og:image" content="https:\/\/example\.test\/estado\/share\/SP-[a-f0-9]{12}\.jpg">/);
     await checkShareImages(dist);
 
     jobs.length=0;
     await buildSite(db,dist,portraits,{siteUrl:'https://example.test',shareImages:true,approvedNames:[]},plan,renderer);
-    assert.deepEqual(jobs,[],'second build reuses both caches');
+    assert.deepEqual(jobs,[],'second build reuses all caches');
   }finally{
     await db.close();
     await fs.rm(dir,{recursive:true,force:true});

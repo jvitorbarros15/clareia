@@ -20,11 +20,12 @@ import {partyReviewItems,ufReviewItems} from './review-list.ts';
 import {deputiesOf,resolveOptions,writeImprensaPage,writePrerendered,writeStaticPages} from './prerender.ts';
 import type {Deputy,DeputyActivityBill,DeputyActivityVote,DeputyContent,DeputyYear,PartyVote,Period,Senator} from './prerender.ts';
 import type {SiteOptions} from './prerender.ts';
+import {PARTIES} from './parties.ts';
 import {readSenatorRows,writeSenatorsSite} from './senado-publication.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {isJpegBytes} from './senado-profiles.ts';
 import {writePortraitVariants} from './portrait-variants.ts';
-import {generateSenatorShareImages,generateShareImages} from './share-images.ts';
+import {generateSenatorShareImages,generateShareImages,generateStateShareImages,generateVoteShareImages} from './share-images.ts';
 import type {Renderer} from './share-images.ts';
 import {assertVotesMatchVersion,readBallots,readVotes} from './votes-publication.ts';
 import {buildPartyVotes,selectKeyVotes} from './party-votes.ts';
@@ -106,6 +107,18 @@ async function approvedCoverage(db:DB,id:string):Promise<CoverageRow[]>{
   if(row.status!=='passed')throw new Error(`Cobertura ${id} sem auditoria aprovada`);
   return assertCoverageMatchesVersion(db,id);
 }
+async function readVoteNotes():Promise<Map<string,string>>{
+  const file='config/vote-notes.json';
+  let notes:unknown;
+  try{
+    notes=JSON.parse(await fs.readFile(path.join(import.meta.dirname,'..',file),'utf8'));
+  }catch(cause){
+    throw new Error(`Não foi possível ler ${file} como JSON válido`,{cause});
+  }
+  if(!notes||typeof notes!=='object'||Array.isArray(notes)||Object.values(notes).some(note=>typeof note!=='string'||!note.trim()))
+    throw new Error(`${file} deve ser um objeto que associa identificadores de votação a textos não vazios`);
+  return new Map(Object.entries(notes));
+}
 export async function buildSite(db:DB,finalDir:string,portraitsDir:string,options:SiteOptions={},plan?:SitePlan,shareRenderer?:Renderer):Promise<{publicationId:string;files:number;years:YearResult[]}>{
   const siteOptions=resolveOptions(options);
   // Everything is built aside: a refusal at any step leaves the previous output in place.
@@ -113,6 +126,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   const portraitCache=finalDir+'.portrait-cache';
   const activeNow=await activePublication(db,'despesas');
   if(!activeNow)throw new Error('Nenhuma versão aprovada para publicar');
+  const voteNotes=await readVoteNotes();
   const sitePlan:SitePlan=plan??{defaultYear:activeNow.scope.year,years:[{year:activeNow.scope.year,publicationId:activeNow.id,ceiling:null}]};
   if(!sitePlan.years.length||new Set(sitePlan.years.map(y=>y.year)).size!==sitePlan.years.length)throw new Error('Anos da montagem repetidos ou vazios');
   const defaultEntry=sitePlan.years.find(y=>y.year===sitePlan.defaultYear);
@@ -253,8 +267,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     await fs.mkdir(dir,{recursive:true});
     for(const vote of selected){
       const {id,date,description,objects,approved}=vote;
-      const details=buildPartyVotes(vote,ballots,coverageRows);
-      const entry={id,date,description:redactCpf(description),objects:objects.map(({billId,title,summary})=>({billId,title:title===null?null:redactCpf(title),summary:summary==null?null:redactCpf(summary)})),declared:details.declared,approved,matchesDeclared:details.matchesDeclared};
+      const details=buildPartyVotes(vote,ballots,coverageRows),note=voteNotes.get(id);
+      const entry={id,date,description:redactCpf(description),objects:objects.map(({billId,title,summary})=>({billId,title:title===null?null:redactCpf(title),summary:summary==null?null:redactCpf(summary)})),declared:details.declared,approved,matchesDeclared:details.matchesDeclared,...(note===undefined?{}:{note})};
       const json=JSON.stringify({...entry,rows:details.rows,differences:details.differences});
       if(scanCpfs(json,new Set()))throw new Error('Identificador privado nas votações por partido');
       if(/[/\\:]/.test(id)||id.toLowerCase()==='index')throw new Error('Identificador de votação inválido para publicação');
@@ -286,7 +300,9 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   for(const file of ['index.html','404.html','data.js','pages.js','analytics.js','search.js','key-votes.js','app.js','portal.js','styles.css','_headers','icon.svg','apple-touch-icon.png','favicon-32.png','site.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','clareia-api.pdf'])await fs.copyFile(path.join(PAGE,file),path.join(outDir,file));
   await fs.mkdir(path.join(outDir,'fonts'));
   for(const font of (await fs.readdir(path.join(PAGE,'fonts'))).filter(f=>f.endsWith('.woff2')))await fs.copyFile(path.join(PAGE,'fonts',font),path.join(outDir,'fonts',font));
-  await build({entryPoints:[path.join(import.meta.dirname,'view.ts')],bundle:true,format:'iife',globalName:'ClareiaView',outfile:path.join(outDir,'view.js'),logLevel:'silent'});
+  await fs.mkdir(path.join(outDir,'partidos'));
+  for(const {slug} of Object.values(PARTIES))await fs.copyFile(path.join(PAGE,'partidos',`${slug}.webp`),path.join(outDir,'partidos',`${slug}.webp`));
+  await build({absWorkingDir:path.dirname(PAGE),entryPoints:[path.join(import.meta.dirname,'view.ts')],bundle:true,format:'iife',globalName:'ClareiaView',outfile:path.join(outDir,'view.js'),logLevel:'silent'});
   await versionAssets(outDir);
   const deputies=deputiesOf({ids:active.scope.ids,people:active.people,summary,suppliers:supplierSummary}),period={year:String(active.scope.year),coverage:active.scope.months.map(m=>m-1),minMonths:summary.minMonths,collectedAt:active.collectedAt};
   const seen=new Set(active.scope.ids),extras:{deputies:Deputy[];period:Period}[]=[];
@@ -369,11 +385,17 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     ?await generateSenatorShareImages({outDir,senators:prerenderSenators,portraitsDir:path.join(outDir,'senadores','portraits'),pageDir:PAGE,cacheDir:finalDir+'.share-cache-senadores',renderer:shareRenderer})
     :null;
   if(senatorShare)console.error(`Imagens de compartilhamento (senadores): ${senatorShare.rendered} geradas, ${senatorShare.reused} reaproveitadas, ${(senatorShare.ms/1000).toFixed(1)} s`);
+  const stateShare=siteOptions.shareImages
+    ?await generateStateShareImages({outDir,deputies,period,pageDir:PAGE,cacheDir:finalDir+'.share-cache-estados',renderer:shareRenderer})
+    :null;
+  const voteShare=siteOptions.shareImages&&prerenderVotes.length
+    ?await generateVoteShareImages({outDir,votes:prerenderVotes,pageDir:PAGE,cacheDir:finalDir+'.share-cache-votacoes',renderer:shareRenderer})
+    :null;
   await fs.writeFile(path.join(outDir,'manifest.json'),JSON.stringify({base:`data/${publicationId}`,domains,defaultYear:sitePlan.defaultYear,years:manifestYears,...sitePlan.senators?{senators:true}:{}}));
   // Static pages first: both read the bare index.html, and the prerender overwrites it with the home page.
   await writeStaticPages(outDir,siteOptions);
   await writeImprensaPage(outDir,publicationId,deputies,share?.facts,period,siteOptions);
-  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names);
+  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names,Boolean(defaultEntry.attendance),{states:stateShare?.names,votes:voteShare?.names});
   const files=await listFiles(outDir),sizes=await inBatches(files,async f=>(await fs.stat(f)).size);
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));
