@@ -2315,15 +2315,16 @@
     }
     document.title = pageTitle.value;
     const a = document.activeElement; if (dialogTrigger?.isConnected && (!a || a === document.body || $('#detail').contains(a))) dialogTrigger.focus({ preventScroll: true }); });
-  layout();
+  // Text pages (/sobre, /metodologia…) are drawn by portal.js; drawing the home first flashes it over the prerendered text (#327).
+  const onTextPage = parseRoute(location.pathname)?.type === 'page';
+  if (!onTextPage) layout();
   if (state.house === 'senado') ensureSenatorsLoaded();
   if (state.house === 'camara' && state.tab === 'emendas') ensureAmendmentsIndex();
-  markTab(false);
-  scopeChip();
+  if (!onTextPage) { markTab(false); scopeChip(); }
   document.fonts?.ready.then(() => markTab(false));
   window.Clareia = { yearSelector, yearCollectingNote, yearQuery, parseRoute, openRoute, deputyPath, senatorPath, pageTitle, setPath, exclusionNote, fewMonths, MIN_MONTHS, listMore, logo, label, context, model, state, all, person, comparable, partialNote, ranking, cells, count, loadRecords, withRecords, sum, money, compact, number, share, shareBase, escape, photo, avatar, icon, ask, evidence, profile, recordTable, recordRow, recordListHTML, byRecordOrder, recordDetail, rememberList, showDialog, closeDialog, methodology, renderPage, toast, refresh, scopeChip, sourceBlock, span, pending, approvedText, billsPeriod, byTotal, compareValues, loadVotesIndex, votePollMarkup, mountVotePoll, voteTitle, voteHeadingMarkup, voteContext, voteResult, voteMajorityNote, day, isSafeVoteId, loadPatrimony, patrimonyDeclarations, attendanceRanking, UF,
     get senatorPeriod() { const data = senatorState.data; return senatorState.status === 'ready' ? senatorPeriod(data) || String(data.year) : ''; }
   };
   window.addEventListener('resize', () => markTab(false));
-  if (state.query && state.house === 'camara' && parseRoute(location.pathname)?.type !== 'partido') ask(state.query, false, fromURL);
+  if (!onTextPage && state.query && state.house === 'camara' && parseRoute(location.pathname)?.type !== 'partido') ask(state.query, false, fromURL);
 })();

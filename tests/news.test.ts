@@ -38,7 +38,21 @@ test('a feed that is neither RSS nor Atom is an error',()=>{
 test('malformed XML falls back to a tolerant item reader',()=>{
   const xml=`<rss version="2.0"><channel><item><title>Áudio: CMO aprova</title><link>https://s.test/1</link><description><p">Texto com tag quebrada</description><pubDate>2026-12-03T21:03:33Z</pubDate></item></channel></rss>`;
   const {items}=parseFeed(xml,{id:'s',name:'S'});
-  assert.deepEqual(items.map(i=>[i.title,i.url,i.summary]),[['Áudio: CMO aprova','https://s.test/1','Texto com tag quebrada']]);
+  assert.deepEqual(items.map(i=>[i.title,i.url,i.summary]),[['CMO aprova','https://s.test/1','Texto com tag quebrada']]);
+});
+test('media prefixes like "Áudio:" and "Vídeo -" are dropped from titles, other prefixes stay',()=>{
+  const xml=rss(['Áudio: CCJ aprova projeto','VÍDEO - Senado vota PEC','Podcast | Semana no Congresso','ASSISTA: Senado aprova projeto','Ao vivo: Câmara vota orçamento','Câmara: comissão aprova PL'].map((t,i)=>rssItem(t,`https://a.test/${i}`,'Wed, 03 Dec 2026 10:00:00 GMT')).join(''));
+  assert.deepEqual(parseFeed(xml,{id:'a',name:'A'}).items.map(i=>i.title),['CCJ aprova projeto','Senado vota PEC','Semana no Congresso','Senado aprova projeto','Ao vivo: Câmara vota orçamento','Câmara: comissão aprova PL']);
+});
+test('the article host names the outlet: longest listed domain wins, unknown hosts keep the feed outlet',async()=>{
+  const sources:NewsSource[]=[{id:'uol',name:'UOL',feeds:['https://uol.test/feed'],domains:['uol.com.br']},{id:'folha',name:'Folha',feeds:[],domains:['folha.uol.com.br']},{id:'piaui',name:'piauí',feeds:[],domains:['piaui.folha.uol.com.br']}];
+  const feed=rss([['F','https://www1.folha.uol.com.br/poder/a.shtml'],['P','https://piaui.folha.uol.com.br/b/'],['U','https://noticias.uol.com.br/c.htm'],['X','https://outro.test/d']].map(([t,u])=>rssItem(t,u,hoursAgo(1))).join(''));
+  const {items}=await collectItems(sources,async()=>reply(feed),NOW);
+  assert.deepEqual(Object.fromEntries(items.map(i=>[i.title,[i.outlet,i.outletName]])),{F:['folha','Folha'],P:['piaui','piauí'],U:['uol','UOL'],X:['uol','UOL']});
+});
+test('every configured outlet lists the domains of its articles',async()=>{
+  const sources=JSON.parse(await fs.readFile('config/news-sources.json','utf8')) as NewsSource[];
+  for(const s of sources)assert.ok(s.domains?.length,s.id);
 });
 test('non-UTF-8 feeds are decoded by their declared charset and Portuguese dates parse',()=>{
   const latin1=Uint8Array.from([...'<?xml version="1.0" encoding="ISO-8859-1"?><rss><channel><item><title>A</title></item></channel></rss>'.replace('A','Petróleo')].map(c=>c.charCodeAt(0)));

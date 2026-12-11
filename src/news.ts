@@ -16,7 +16,7 @@ export const TOPICS=['votacao','projeto','gastos-emendas','agenda','parlamentare
 export type Topic=typeof TOPICS[number];
 export const OUT_OF_SCOPE:Topic='fora-do-escopo';
 
-export type NewsSource={id:string;name:string;feeds:string[];note?:string};
+export type NewsSource={id:string;name:string;feeds:string[];domains?:string[];note?:string};
 export type NewsItem={id:string;outlet:string;outletName:string;title:string;url:string;publishedAt:string;summary:string};
 export type ClassifiedItem=NewsItem&{topic:Topic;confidence:number;probability:number;clusterId:string};
 export type FeedStatus={outlet:string;url:string;ok:boolean;items:number;error?:string};
@@ -173,11 +173,19 @@ function feedNodes(xml:string):Node[]{
   if(!rss&&!atom&&!rdf)throw new Error('Feed não é RSS nem Atom');
   return ((rss?.channel as Node|undefined)?.item??atom?.entry??rdf?.item??[]) as Node[];
 }
+const MEDIA_PREFIX=/^(?:áudio|audio|vídeo|video|podcast|fotos|galeria|assista|ouça|ouca)\s*[:|–—-]\s*/i;
+// Some feeds carry articles of other outlets (the UOL feed links to Folha), so the article's host names the outlet; the longest matching domain wins.
+export function outletOf(url:string,sources:NewsSource[]):NewsSource|null{
+  let host:string;try{host=new URL(url).hostname;}catch{return null;}
+  let best:NewsSource|null=null,bestLength=0;
+  for(const s of sources)for(const d of s.domains??[])if((host===d||host.endsWith('.'+d))&&d.length>bestLength){best=s;bestLength=d.length;}
+  return best;
+}
 export function parseFeed(xml:string,source:Pick<NewsSource,'id'|'name'>):{items:NewsItem[];skipped:number}{
   const raw=feedNodes(xml);
   const items:NewsItem[]=[];let skipped=0;
   for(const n of raw){
-    const title=stripHtml(text(n.title),300),url=httpsUrl(linkOf(n)),when=parseDate(text(n.pubDate)||text(n.published)||text(n['dc:date'])||text(n.updated)||text(n.date));
+    const title=stripHtml(text(n.title),300).replace(MEDIA_PREFIX,''),url=httpsUrl(linkOf(n)),when=parseDate(text(n.pubDate)||text(n.published)||text(n['dc:date'])||text(n.updated)||text(n.date));
     if(!title||!url||Number.isNaN(when.valueOf())){skipped++;continue;}
     const summary=stripHtml(text(n.description)||text(n.summary)||text(n['content:encoded'])||text(n.content));
     items.push({id:createHash('sha256').update(url).digest('hex').slice(0,16),outlet:source.id,outletName:source.name,title,url,publishedAt:when.toISOString(),summary});
@@ -214,7 +222,7 @@ export async function collectItems(sources:NewsSource[],fetchImpl:FetchLike,now:
     try{const {items,skipped}=parseFeed(await fetchFeed(url,fetchImpl),s);return {items,status:{outlet:s.id,url,ok:true,items:items.length,...(skipped?{error:`${skipped} entradas ignoradas (sem título, data ou URL https)`}:{})} as FeedStatus};}
     catch(e){return {items:[] as NewsItem[],status:{outlet:s.id,url,ok:false,items:0,error:e instanceof Error?e.message:String(e)} as FeedStatus};}
   }));
-  const results=await pool(jobs,concurrency),all=results.flatMap(r=>r.items);
+  const results=await pool(jobs,concurrency),all=results.flatMap(r=>r.items).map(i=>{const o=outletOf(i.url,sources);return o&&o.id!==i.outlet?{...i,outlet:o.id,outletName:o.name}:i;});
   const recent=all.filter(i=>inWindow(i,now));
   return {items:dedupeByUrl(recent).sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)||a.url.localeCompare(b.url)),feeds:results.map(r=>r.status),outsideWindow:all.length-recent.length};
 }

@@ -1534,3 +1534,4 @@ body[data-model=explorador] .news-card-block{--news-block-ink:color-mix(in srgb,
   .news-card.is-active .news-progress,.news-live{animation:none}
   .news-card.is-active .news-progress{transform:scaleX(1)}
 }
+.p-year{color:var(--accent);font-weight:700}
