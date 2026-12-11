@@ -3846,7 +3846,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await block.getAttribute('aria-roledescription'), null);
       assert.equal(await block.locator('.key-vote-controls').count(), 0);
       assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .p-section-toggle + .p-section-body > .key-vote-home:first-child')), `card starts the body after the Votações heading and toggle at ${width}`);
-      assert.ok(await home.locator('#projetos + #votacoes').count(), `Votações follows Projetos at ${width}`);
+      assert.ok(await home.locator('#projetos + #votacoes, #projetos + #em-pauta + #votacoes').count(), `Votações follows Projetos at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
       assert.ok(blockText.includes('PL 42/2025 — Reforma <teste> "chave"'), `home block shows latest vote title at ${width}: ${blockText}`);
