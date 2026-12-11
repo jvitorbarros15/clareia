@@ -33,6 +33,11 @@ async function at(width, { height = 900, reducedMotion = 'no-preference', search
   return page;
 }
 
+async function openMobileSections(page, ...ids) {
+  if (page.viewportSize().width > 560) return;
+  for (const id of ids) await page.locator(`#${id} > .p-section-toggle[aria-expanded=false]`).click();
+}
+
 // Records are fetched when a list opens: wait until the loading note has been replaced.
 const recordsShown = page => page.waitForFunction(() => document.querySelector('#detail').open && !document.querySelector('#detail .records-loading'));
 // A Panorama list with several deputies opens on the per-deputy table; this opens its first deputy.
@@ -795,6 +800,7 @@ check('real footer newsletter link', async () => {
 for (const width of [1440, 768, 390]) {
   check(`real 44px targets (${width})`, async () => {
     const page = await at(width);
+    await openMobileSections(page, 'despesas', 'atlas', 'comparacao');
     await page.waitForTimeout(1200);
     const main = await measureTargets(page, [
       ['header search', '.header-search'], ['value button', '.value-button'], ['footer links', '.footer-links a, .footer-links button'],
@@ -821,6 +827,7 @@ for (const width of [1440, 768, 390]) {
 for (const width of [1440, 768, 390]) {
   check(`real 44px targets: month bars (${width})`, async () => {
     const page = await at(width);
+    await openMobileSections(page, 'despesas');
     await page.waitForTimeout(1200);
     const report = await measureTargets(page, [['month bar', '.p-mini-bars button']]);
     for (const e of report.exceptions) console.log(`  EXCEPTION (${width}) ${e}`);
@@ -832,6 +839,7 @@ for (const width of [1440, 768, 390]) {
 check('no "reembols" in the interface', async () => {
   for (const width of [1440, 390]) {
     const page = await at(width);
+    await openMobileSections(page, 'despesas', 'atlas', 'comparacao');
     const scan = () => page.evaluate(() => {
       const labels = [...document.querySelectorAll('[aria-label],[title],[alt],[placeholder]')].flatMap(e => ['aria-label', 'title', 'alt', 'placeholder'].map(a => e.getAttribute(a) || ''));
       return [document.body.innerText, ...labels, ...[...document.querySelectorAll('dialog')].map(d => d.textContent)].join('\n');
@@ -1000,6 +1008,7 @@ check('logo is vector', async () => {
 check('map starts neutral', async () => {
   for (const width of [1440, 390]) {
     const page = await at(width);
+    await openMobileSections(page, 'atlas');
     const data = await published(page);
     const state = await page.evaluate(async () => {
       const manifest = await fetch('/manifest.json').then(r => r.json());
@@ -1090,6 +1099,7 @@ check('closing band', async () => {
 
 check('mobile comparison', async () => {
   const page = await at(390);
+  await openMobileSections(page, 'comparacao');
   const m = await page.evaluate(() => {
     const board = document.querySelector('.comparison-board');
     const people = [...board.querySelectorAll('.compare-person')].map(e => e.getBoundingClientRect());
@@ -1320,6 +1330,7 @@ check('map explanation shows how to calculate the average', async () => {
   const cents = s => /^−?R\$ [\d.]+,\d{2}$/.test(s) ? Number(s.replace(/[^\d−]/g, '').replace('−', '-')) : NaN;
   for (const width of [390, 1440]) {
     const page = await at(width);
+    await openMobileSections(page, 'atlas');
     await page.locator('[data-p=map-metric][data-value=average]').click();
     await page.locator('[data-p=map-evidence]').click();
     const dialog = page.locator('#detail[open]');
@@ -3411,6 +3422,7 @@ check('unified search at 1440 and 390', async () => {
       const list = page.locator('#suggestions');
       const group = label => list.getByRole('group', { name: label });
       const option = label => group(label).getByRole('option').first();
+      await openMobileSections(page, 'votacoes');
       await page.locator('#votacao-chave').waitFor();
       assert.deepEqual([indexRequests, senateRequests, billRequests], [1, 0, 0]);
       assert.equal(await input.getAttribute('aria-controls'), 'suggestions');
@@ -3766,7 +3778,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await block.waitFor({ state: 'visible' });
       assert.equal(await block.getAttribute('aria-roledescription'), null);
       assert.equal(await block.locator('.key-vote-controls').count(), 0);
-      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .key-vote-home')), `card follows the Votações heading at ${width}`);
+      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .p-section-toggle + .p-section-body > .key-vote-home:first-child')), `card starts the body after the Votações heading and toggle at ${width}`);
       assert.ok(await home.locator('#votacoes').evaluate(el => el.matches('#projetos + #votacoes, #projetos + #em-pauta + #votacoes')), `Votações follows Projetos and optional Em pauta at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
@@ -3808,7 +3820,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       assert.equal(await block.evaluate(el => {
         document.dispatchEvent(new CustomEvent('clareia:change'));
-        return document.querySelector('#votacoes > .key-vote-home') === el;
+        return document.querySelector('#votacoes > .p-section-body > .key-vote-home') === el;
       }), true, `filter refresh keeps the live poll mounted at ${width}`);
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-resultado-${width}.png`) });
@@ -3827,8 +3839,12 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(homeResult.locator('[data-side="yes"] strong')), otherChoice === 'Sim' ? '80%' : '60%');
       assert.equal(home.turnstileLoads, 1, 'two votes load the Turnstile script once');
       await home.reload();
-      await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor({state: 'attached'});
+      await openedResult.waitFor();
       assert.match(await text(openedResult), new RegExp(`Seu voto foi ${otherChoice}`));
+      await home.keyboard.press('Escape');
+      await home.locator('#detail').waitFor({ state: 'hidden' });
+      await openMobileSections(home, 'votacoes');
+      await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor();
       assert.deepEqual(home.errors, [], `home party-vote errors at ${width}`);
     } finally { await home.close(); }
 
@@ -4047,14 +4063,16 @@ check('attendance: the ranking orders by days of unjustified absence, counts who
   needCase(people.some(p => p.own.totals), 'the published attendance has a deputy with the totals table');
   for (const width of [390, 1440]) {
     const page = await at(width);
-    await page.locator('#presenca').scrollIntoViewIfNeeded();
+    const dockLink = page.locator('.section-dock a[href="#votacoes"] + a');
+    assert.equal(await dockLink.getAttribute('href'), '/presenca', 'dock link after Votações at ' + width);
+    await dockLink.click();
+    await page.waitForURL(`${base}/presenca`);
     await page.waitForSelector('#presenca .attendance-row');
     const section = page.locator('#presenca');
     assert.equal(await text(section.locator('h2')), 'Presença no plenário');
     assert.ok((await text(section.locator('.p-description'))).includes(' em ' + index.scope.year + '.'), 'the section says its year at ' + width);
     assert.equal(await section.evaluate(el => el.previousElementSibling?.id), 'votacoes', 'Presença follows Votações at ' + width);
     assert.equal(await page.locator('#rankings .attendance-row').count(), 0, 'the spending rankings carry no attendance at ' + width);
-    assert.equal(await page.locator('.section-dock a[href="#votacoes"] + a').getAttribute('href'), '#presenca', 'dock link after Votações at ' + width);
     const expected = await page.evaluate(entries => window.ClareiaData.dataset().filter(p => entries[p.officialId]?.totals).map(p => ({ id: p.id, name: p.name, days: entries[p.officialId].totals[5][0], percent: entries[p.officialId].totals[5][1], justified: entries[p.officialId].totals[4][0] })).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name, 'pt-BR')), data.people);
     const read = () => section.locator('.attendance-row').evaluateAll(rows => rows.map(row => ({ id: row.dataset.id, name: row.querySelector('.attendance-who b').textContent, value: row.querySelector('.attendance-value').firstChild.textContent, detail: row.querySelector('.attendance-value small').textContent })));
     const first = await read();
