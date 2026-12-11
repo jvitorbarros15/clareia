@@ -107,6 +107,18 @@ async function approvedCoverage(db:DB,id:string):Promise<CoverageRow[]>{
   if(row.status!=='passed')throw new Error(`Cobertura ${id} sem auditoria aprovada`);
   return assertCoverageMatchesVersion(db,id);
 }
+async function readVoteNotes():Promise<Map<string,string>>{
+  const file='config/vote-notes.json';
+  let notes:unknown;
+  try{
+    notes=JSON.parse(await fs.readFile(path.join(import.meta.dirname,'..',file),'utf8'));
+  }catch(cause){
+    throw new Error(`Não foi possível ler ${file} como JSON válido`,{cause});
+  }
+  if(!notes||typeof notes!=='object'||Array.isArray(notes)||Object.values(notes).some(note=>typeof note!=='string'||!note.trim()))
+    throw new Error(`${file} deve ser um objeto que associa identificadores de votação a textos não vazios`);
+  return new Map(Object.entries(notes));
+}
 export async function buildSite(db:DB,finalDir:string,portraitsDir:string,options:SiteOptions={},plan?:SitePlan,shareRenderer?:Renderer):Promise<{publicationId:string;files:number;years:YearResult[]}>{
   const siteOptions=resolveOptions(options);
   // Everything is built aside: a refusal at any step leaves the previous output in place.
@@ -114,6 +126,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   const portraitCache=finalDir+'.portrait-cache';
   const activeNow=await activePublication(db,'despesas');
   if(!activeNow)throw new Error('Nenhuma versão aprovada para publicar');
+  const voteNotes=await readVoteNotes();
   const sitePlan:SitePlan=plan??{defaultYear:activeNow.scope.year,years:[{year:activeNow.scope.year,publicationId:activeNow.id,ceiling:null}]};
   if(!sitePlan.years.length||new Set(sitePlan.years.map(y=>y.year)).size!==sitePlan.years.length)throw new Error('Anos da montagem repetidos ou vazios');
   const defaultEntry=sitePlan.years.find(y=>y.year===sitePlan.defaultYear);
@@ -254,8 +267,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     await fs.mkdir(dir,{recursive:true});
     for(const vote of selected){
       const {id,date,description,objects,approved}=vote;
-      const details=buildPartyVotes(vote,ballots,coverageRows);
-      const entry={id,date,description:redactCpf(description),objects:objects.map(({billId,title,summary})=>({billId,title:title===null?null:redactCpf(title),summary:summary==null?null:redactCpf(summary)})),declared:details.declared,approved,matchesDeclared:details.matchesDeclared};
+      const details=buildPartyVotes(vote,ballots,coverageRows),note=voteNotes.get(id);
+      const entry={id,date,description:redactCpf(description),objects:objects.map(({billId,title,summary})=>({billId,title:title===null?null:redactCpf(title),summary:summary==null?null:redactCpf(summary)})),declared:details.declared,approved,matchesDeclared:details.matchesDeclared,...(note===undefined?{}:{note})};
       const json=JSON.stringify({...entry,rows:details.rows,differences:details.differences});
       if(scanCpfs(json,new Set()))throw new Error('Identificador privado nas votações por partido');
       if(/[/\\:]/.test(id)||id.toLowerCase()==='index')throw new Error('Identificador de votação inválido para publicação');
