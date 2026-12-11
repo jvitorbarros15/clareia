@@ -129,8 +129,8 @@ test('the carousel keeps at most 4 important in-scope clusters, newest first, on
   const all=[...pair(0,'votacao',6),...pair(1,'projeto',5),...pair(2,'gastos-emendas',4),...pair(3,'agenda',3),...pair(4,'votacao',2),...pair(5,'projeto',1)];
   const clusters=buildClusters(clusterItems(all).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
   assert.equal(clusters.filter(c=>c.important).length,6);
-  const picked=pickCarousel(clusters);
-  assert.equal(picked.length,CAROUSEL_MAX);
+  const picked=pickCarousel(clusters,4);
+  assert.equal(picked.length,4);
   assert.deepEqual(picked.map(c=>c.representative.title.endsWith('5a')||c.representative.title.endsWith('4a')||c.representative.title.endsWith('3a')||c.representative.title.endsWith('2a')),[true,true,true,true]);
   assert.ok(picked.every((c,i)=>i===0||picked[i-1].latest>=c.latest));
   assert.ok(picked.every(c=>c.outlets.length===2));
@@ -186,14 +186,14 @@ test('a full run writes items, carousel and review, never links news to a person
   }
   const fetchImpl:FetchLike=async url=>reply(feeds[url]);
   const result=await runCollection({sources,fetchImpl,classify:classifyByRules,now:NOW});
-  assert.equal(result.items.length,14);assert.equal(result.carousel.length,4);assert.equal(result.noFeed.length,1);
+  assert.equal(result.items.length,14);assert.equal(result.carousel.length,CAROUSEL_MAX);assert.equal(result.noFeed.length,1);
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-news-'));
   try{
     const run=await writeRun(result,dir);
     assert.match(path.basename(run),/^news-\d{8}-\d{4}$/);
     const items=JSON.parse(await fs.readFile(path.join(run,'items.json'),'utf8')),carousel=JSON.parse(await fs.readFile(path.join(run,'carousel.json'),'utf8')),review=await fs.readFile(path.join(run,'review.md'),'utf8');
     assert.equal(items.items.length,14);assert.ok(items.items.every((i:any)=>i.topic&&typeof i.confidence==='number'&&!('person' in i)));
-    assert.equal(carousel.items.length,4);assert.ok(carousel.items.every((c:any)=>c.outlets.length===2&&c.url.startsWith('https://')));
+    assert.equal(carousel.items.length,CAROUSEL_MAX);assert.ok(carousel.items.every((c:any)=>c.outlets.length===2&&c.url.startsWith('https://')));
     assert.match(review,/O Globo: sem feed/);assert.match(review,/Tema em escopo com confiança da regra abaixo de 25%/);
     assert.ok(carousel.items.some((c:any)=>c.topic==='politica'));
     await assert.rejects(writeRun(result,dir),/EEXIST/);

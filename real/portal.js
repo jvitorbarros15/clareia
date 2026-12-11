@@ -786,7 +786,7 @@
         const items = feed.items.filter(item => item && typeof item.topic === 'string' && Object.hasOwn(newsTopics, item.topic)
           && typeof item.title === 'string' && typeof item.url === 'string' && item.url.startsWith('https://')
           && typeof item.publishedAt === 'string' && Number.isFinite(Date.parse(item.publishedAt))
-          && Array.isArray(item.outlets) && item.outlets.every(outlet => typeof outlet === 'string') && new Set(item.outlets).size >= 2).slice(0, 4);
+          && Array.isArray(item.outlets) && item.outlets.every(outlet => typeof outlet === 'string') && new Set(item.outlets).size >= 2).slice(0, 6);
         if (items.length < 2 || Date.now() - Date.parse(feed.generatedAt) > newsMaxAge) return;
         newsFeed = {generatedAt: feed.generatedAt, items};
         const expiresIn = Date.parse(feed.generatedAt) + newsMaxAge - Date.now() + 1;

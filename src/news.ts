@@ -6,7 +6,7 @@ import {XMLParser} from 'fast-xml-parser';
 export const USER_AGENT='Clareia/1.0 (+https://clareia.org)';
 export const WINDOW_HOURS=72;
 export const SUMMARY_MAX=400;
-export const CAROUSEL_MAX=4;
+export const CAROUSEL_MAX=6;
 export const CAROUSEL_MIN_PROBABILITY=0.5;
 export const LOW_CONFIDENCE=0.25;
 export const CLUSTER_THRESHOLD=0.4;
