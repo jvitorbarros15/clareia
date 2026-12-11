@@ -53,7 +53,7 @@ function bootAppJs(opts: {
   const dialog = {
     open: false,
     scrollTop: 0,
-    classList: { remove() {}, add() {} },
+    classList: { remove() {}, add() {}, toggle() {} },
     showModal() { this.open = true; },
     close() { if (!this.open) return; this.open = false; for (const fn of dialogListeners.get('close') ?? []) fn(); },
     contains() { return false; },
@@ -62,6 +62,7 @@ function bootAppJs(opts: {
   const makeBox = () => ({
     id: '', className: '', innerHTML: '', textContent: '', hidden: false, value: '', href: '', download: '',
     attrs: {} as Record<string, string>,
+    classList: { remove() {}, toggle() {} },
     dataset: {} as Record<string, string>,
     setAttribute(k: string, v: string) { this.attrs[k] = String(v); },
     removeAttribute(k: string) { delete this.attrs[k]; },
@@ -69,6 +70,7 @@ function bootAppJs(opts: {
     matches() { return false; },
     focus(_opts?: unknown) {},
     scrollIntoView(_opts?: unknown) {},
+    insertAdjacentHTML(_position: string, html: string) { this.innerHTML += html; },
     before() {},
     click() {},
     getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 40 }; },
@@ -200,7 +202,10 @@ function bootAppJs(opts: {
     dispatchEvent(event: { type: string; target?: unknown; key?: string; preventDefault?: () => void }) { for (const fn of docListeners.get(event.type) ?? []) fn(event); },
   };
   class CustomEvent { type: string; constructor(type: string) { this.type = type; } }
-  const unrefTimeout = (fn: () => void, ms?: number) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
+  const unrefTimeout = (fn: () => void, ms?: number) => {
+    if (ms === 0) { queueMicrotask(fn); return; }
+    const t = setTimeout(fn, ms); t.unref?.(); return t;
+  };
 
   const requests: string[] = [];
   const fetchWrap: AppFetch = async url => {
@@ -212,6 +217,7 @@ function bootAppJs(opts: {
   const sandbox: Record<string, unknown> = {
     window: win, document: doc, location: loc, history, ClareiaView, URL: MockURL, Blob: MockBlob, URLSearchParams, CustomEvent,
     matchMedia: () => ({ matches: true, addEventListener() {} }), setTimeout: unrefTimeout, clearTimeout,
+    requestAnimationFrame: (fn: () => void) => setImmediate(fn),
     fetch: fetchWrap,
   };
   vm.runInNewContext(SEARCH_JS, win);
@@ -614,9 +620,14 @@ test('real/data.js exposes amendmentsUrl and amendmentsIndexUrl next to activity
 });
 
 test('profile loads amendments lazily, renders separate measures, restos a pagar, sorted escaped destinations and method/source lines', async () => {
+  let releaseIndex!: () => void;
+  const indexPending = new Promise<void>(resolve => { releaseIndex = resolve; });
   const app = bootAppJs({
     fetchImpl: async url => {
-      if (url === '/data/pub1/emendas/index.json') return { ok: true, json: async () => SAMPLE_INDEX };
+      if (url === '/data/pub1/emendas/index.json') {
+        await indexPending;
+        return { ok: true, json: async () => SAMPLE_INDEX };
+      }
       if (url === '/data/pub1/emendas/1.json') return { ok: true, json: async () => SAMPLE_DEPUTY_1 };
       return { ok: false, status: 404, json: async () => ({}) };
     },
@@ -625,8 +636,11 @@ test('profile loads amendments lazily, renders separate measures, restos a pagar
 
   app.clareia.profile('1');
   assert.equal(app.dialog.open, true, 'dialog opens immediately');
+  assert.deepEqual(app.requests, [], 'amendments wait until after the profile header');
+  await flush();
   assert.ok(app.amendmentsHtml().includes('Carregando…'), 'shows loading placeholder while fetching');
 
+  releaseIndex();
   await flush();
   const html = app.amendmentsHtml();
   assert.ok(html.indexOf('Emendas de 2025') < html.indexOf('Emendas de 2024'), 'years ordered newest first');
@@ -790,8 +804,8 @@ test('ranking tab ranks by year paid, omits absent deputies, handles empty state
   // Clicking evidence on emendas tab opens deputy profile amendments block, not cota gastos
   app.clickAction('evidence', '3');
   assert.equal(app.elements['#detail-title'].textContent, 'Perfil do representante');
-  assert.equal(app.scrolledToAmendments(), true);
   await flush();
+  assert.equal(app.scrolledToAmendments(), true);
   assert.match(app.amendmentsHtml(), /Pago<\/span><strong>R\$\s*2\.500,00<\/strong>/);
   await app.clareia.closeDialog();
 
