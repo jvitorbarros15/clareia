@@ -2282,7 +2282,7 @@
     const name = wrap.dataset?.fallbackName || '';
     const span = document.createElement('span');
     span.className = 'initials';
-    span.setAttribute('aria-label', `${name} — sem retrato`);
+    span.setAttribute('aria-label', `${name}, sem retrato`);
     span.textContent = initialsOf(name);
     wrap.replaceWith(span);
   }, true);

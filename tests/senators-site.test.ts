@@ -1117,7 +1117,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   assert.match(rankHtml,/<span class="photo" data-fallback-name="Vanderlan Cardoso"><picture><source type="image\/webp" srcset="\/senadores\/portraits\/5899-sm.webp"><img src="\/senadores\/portraits\/5899.jpg" [^>]* width="240" height="320" loading="lazy"><\/picture>/);
   assert.match(rankHtml,/Senador\(a\) · <button [^>]*>MDB<\/button><span [^>]*> Era PSD até jan\/2025\. Agora MDB\.<\/span> · GO/);
   assert.ok(rankHtml.includes('Senador(a) · PE'));
-  assert.ok(rankHtml.includes('class="initials" aria-label="Fernando Dueire — sem retrato">FD</span>'));
+  assert.ok(rankHtml.includes('class="initials" aria-label="Fernando Dueire, sem retrato">FD</span>'));
 
   // Open profile for 5899 and verify header photo, context line and per-month party
   app.clareia.openRoute({type:'senador',id:'5899',slug:'vanderlan-cardoso'});
@@ -1150,7 +1150,7 @@ test('real/app.js validates senator photo and party, renders photos/placeholder/
   assert.equal(replaced.length,1,'senator image error replaces photo wrapper');
   assert.equal(replaced[0].className,'initials');
   assert.equal(replaced[0].textContent,'VC');
-  assert.equal(replaced[0].attrs['aria-label'],'Vanderlan Cardoso — sem retrato');
+  assert.equal(replaced[0].attrs['aria-label'],'Vanderlan Cardoso, sem retrato');
 
   const deputyReplaced:unknown[]=[];
   const deputyWrap={dataset:{},replaceWith(el:unknown){deputyReplaced.push(el);}};
