@@ -92,9 +92,11 @@ test('classification uses the first matching topic and counts distinct keyword h
     ['Senado gasta R$ 1 milhão com compra de iPhones para gabinetes','gastos-emendas',0.9],
     ['Câmara aprova PEC da segurança em primeiro turno','votacao',0.9],
     ['Deputado apresenta projeto de lei que proíbe celulares nas escolas','projeto',0.6],
-    ['Lula anuncia reforma ministerial','politica',0.4],
-    ['STF julga recurso de ex-presidente sobre inelegibilidade','fora-do-escopo',0.9],
-    ['PF prende deputado em operação contra desvio de emendas','fora-do-escopo',0.9],
+    ['Prefeito anuncia reforma ministerial','politica',0.9],
+    ['STF julga recurso de ex-presidente sobre inelegibilidade','justica',0.9],
+    ['Polícia Civil prende suspeito de roubo em SP','fora-do-escopo',0.9],
+    ['Lula e Alckmin são diplomados no TSE para novo mandato','politica',0.9],
+    ['PF prende deputado em operação contra desvio de emendas','justica',0.9],
     ['Câmara aprova projeto que endurece pena para crimes contra mulheres','votacao',0.9],
     ['Flamengo vence o Palmeiras','fora-do-escopo',0.9],
     ['Parlamento de Israel aprova novo primeiro-ministro','fora-do-escopo',0.9],
@@ -104,7 +106,7 @@ test('classification uses the first matching topic and counts distinct keyword h
     ['PL 123 entra em tramitação','projeto',0.9],
     ['PL. 123 recebe parecer','projeto',0.6],
     ['Congresso divulga a pauta da semana','agenda',0.6],
-    ['STF publica nota sobre decisão do STF','fora-do-escopo',0.9],
+    ['STF publica nota sobre decisão do STF','justica',0.6],
     ['Ações da empresa sobem após compra de avião','fora-do-escopo',0.9],
     ['Oferta especial inclui plano PL sem desconto','fora-do-escopo',0.9],
     ['Galho partido ao meio cai na estrada','fora-do-escopo',0.9],
@@ -113,9 +115,9 @@ test('classification uses the first matching topic and counts distinct keyword h
     assert.deepEqual(classifyByRules(title),{topic,confidence,probability:confidence},title);
   }
 });
-test('cluster topic is the majority and a tie goes to out of scope',()=>{
+test('cluster topic is the majority and a tie goes to the in-scope topic',()=>{
   assert.equal(topicOf([item('a','x',1,'votacao'),item('b','x',1,'votacao'),item('c','x',1,'projeto')]),'votacao');
-  assert.equal(topicOf([item('a','x',1,'votacao',0.9),item('b','x',1,'fora-do-escopo',0.2)]),'fora-do-escopo');
+  assert.equal(topicOf([item('a','x',1,'votacao',0.9),item('b','x',1,'fora-do-escopo',0.2)]),'votacao');
 });
 
 const pair=(n:number,topic:Topic,hours:number)=>{

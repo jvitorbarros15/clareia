@@ -12,7 +12,7 @@ export const LOW_CONFIDENCE=0.25;
 export const CLUSTER_THRESHOLD=0.4;
 export const CLUSTER_MIN_SHARED=3;
 export const MAX_FEED_BYTES=8*1024*1024;
-export const TOPICS=['votacao','projeto','gastos-emendas','agenda','parlamentares','politica','fora-do-escopo'] as const;
+export const TOPICS=['votacao','projeto','gastos-emendas','agenda','parlamentares','politica','justica','fora-do-escopo'] as const;
 export type Topic=typeof TOPICS[number];
 export const OUT_OF_SCOPE:Topic='fora-do-escopo';
 
@@ -49,11 +49,16 @@ const RULE_KEYWORDS={
     /\bcassacao\b/, /\bmandato\b/, /\bconselho de etica\b/, /\blicenca\b/, /\bfiliacao\b/,
     /\btroca de partido\b/,
   ],
-  // Crime, investigations, accusations and court rulings stay out unless the story is about a vote or a bill.
-  excluded:[
+  // Crime, investigations and court rulings go to justica when a court or a political actor is named, unless the story is about a vote or a bill; otherwise they stay out.
+  crime:[
     /\bpf\b/, /\bpolicia (?:federal|civil|militar)\b/, /\boperacao\b/, /\bpres[oa]s?\b/, /\bprisao\b/, /\binvestigad[oa]s?\b/, /\binvestigacao\b/,
     /\bindiciad[oa]s?\b/, /\bdenuncia(?:do|da|dos|das)?\b/, /\bacusad[oa]s?\b/, /\bacusacao\b/, /\bcondenad[oa]s?\b/, /\bcondenacao\b/, /\breu\b/,
-    /\bcrimes?\b/, /\bcorrupcao\b/, /\blavagem\b/, /\bdelacao\b/, /\bstf\b/, /\btse\b/, /\bstj\b/, /\btribuna(?:l|is)\b/, /\bjulgamento\b/, /\bjulga\b/, /\binelegivel\b/, /\binelegibilidade\b/,
+    /\bcrimes?\b/, /\bcorrupcao\b/, /\blavagem\b/, /\bdelacao\b/, /\bjulgamento\b/, /\bjulga\b/, /\binelegivel\b/, /\binelegibilidade\b/,
+  ],
+  courts:[/\bstf\b/, /\bstj\b/, /\bsupremo\b/, /\btribuna(?:l|is) superior(?:es)?\b/, /\btse (?:julga|decide|cassa|condena|nega|rejeita|mantem|torna)\b/],
+  actors:[
+    /\bdeputad[oa]s?\b/, /\bsenador(?:a|es|as)?\b/, /\bministr[oa]s?\b/, /\blula\b/, /\bbolsonaro\b/, /\bex-presidente\b/, /\balckmin\b/,
+    /\bgovernador(?:a|es|as)?\b/, /\bprefeit[oa]s?\b/, /\bpartidos?\b/, /\bpolitic[oa]s?\b/, /\bcamara\b/, /\bsenado\b/, /\bcongresso\b/, /\bplanalto\b/,
   ],
   // International news and state or city legislatures are out unless the federal Congress is named.
   elsewhere:[
@@ -70,6 +75,7 @@ const RULE_KEYWORDS={
     /\bcongresso\b/, /\bcamara dos deputados\b/, /\bsenado federal\b/, /\bgovernador(?:a|es|as)?\b/,
     /\bprefeit[oa]s?\b/, /\boposicao\b/, /\bbase aliada\b/, /\breforma ministerial\b/,
     /\bimpeachment\b/, /\bcpi\b/, /\bpesquisa de inten(?:cao|coes) de voto\b/,
+    /\blula\b/, /\balckmin\b/, /\bbolsonaro\b/, /\bdiploma(?:cao|d[oa]s?)\b/, /\bposse presidencial\b/,
   ],
 };
 
@@ -92,8 +98,15 @@ export function classifyByRules(text:string):Classification{
     ['politica',hits(rules.politics)],
   ];
   const legislative=scores[1][1]>0||scores[2][1]>0;
-  const out=(hits(rules.excluded)&&!legislative)||(hits(rules.elsewhere)&&!hits(rules.federal));
-  const match=out?undefined:scores.find(([,count])=>count>0);
+  if(hits(rules.elsewhere)&&!hits(rules.federal))return {topic:OUT_OF_SCOPE,confidence:0.9,probability:0.9};
+  const justice=hits(rules.crime)+hits(rules.courts);
+  if(justice&&!legislative){
+    const named=hits(rules.courts)+hits(rules.actors);
+    if(!named)return {topic:OUT_OF_SCOPE,confidence:0.9,probability:0.9};
+    const confidence=justice+hits(rules.actors)>=2?0.9:0.6;
+    return {topic:'justica',confidence,probability:confidence};
+  }
+  const match=scores.find(([,count])=>count>0);
   // A single general-politics word is too weak for the carousel (probability below CAROUSEL_MIN_PROBABILITY).
   const confidence=match?.[1]===1?(match[0]==='politica'?0.4:0.6):0.9;
   return {topic:match?.[0]??OUT_OF_SCOPE,confidence,probability:confidence};
@@ -227,7 +240,7 @@ export function clusterItems<T extends NewsItem>(items:T[]):T[][]{
 export function topicOf(members:ClassifiedItem[]):Topic{
   const votes=new Map<Topic,{n:number;conf:number}>();
   for(const m of members){const v=votes.get(m.topic)??{n:0,conf:0};v.n++;v.conf+=m.confidence;votes.set(m.topic,v);}
-  const ranked=[...votes.entries()].sort((a,b)=>b[1].n-a[1].n||(a[0]===OUT_OF_SCOPE?-1:b[0]===OUT_OF_SCOPE?1:0)||b[1].conf-a[1].conf);
+  const ranked=[...votes.entries()].sort((a,b)=>b[1].n-a[1].n||(a[0]===OUT_OF_SCOPE?1:b[0]===OUT_OF_SCOPE?-1:0)||b[1].conf-a[1].conf);
   return ranked[0][0];
 }
 

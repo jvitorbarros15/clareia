@@ -1479,6 +1479,7 @@ body:has(#detail[open] .profile-head h1) #app h1{visibility:hidden}
 .news-card[data-topic=agenda]{--news-topic-hue:#2f8fb0}
 .news-card[data-topic=parlamentares]{--news-topic-hue:#8a4f7d}
 .news-card[data-topic=politica]{--news-topic-hue:#4a5568}
+.news-card[data-topic=justica]{--news-topic-hue:#9b4a3a}
 .news-card-block{--news-block-bg:color-mix(in srgb,var(--news-topic-hue) 20%,var(--soft));--news-block-ink:color-mix(in srgb,var(--news-topic-hue) 40%,var(--ink));position:relative;display:grid;grid-template-rows:auto 1fr;flex:none;height:112px;padding:12px 17px;border-radius:11px 11px 0 0;overflow:hidden;background:var(--news-block-bg);color:var(--news-block-ink)}
 body[data-model=explorador] .news-card-block{--news-block-ink:color-mix(in srgb,var(--news-topic-hue) 54%,var(--ink))}
 .news-card-block>svg{align-self:center;justify-self:center;width:44px;height:44px;stroke-width:1.6}

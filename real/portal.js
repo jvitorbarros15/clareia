@@ -747,6 +747,7 @@
     agenda: {label: 'Agenda', icon: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 4h2m4 0h2m-8 3h2'},
     parlamentares: {label: 'Parlamentares', icon: 'M14 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM2 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2M17 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 3 5v2'},
     politica: {label: 'Política', icon: 'M3 9l9-5 9 5H3zM6 12v5m6-5v5m6-5v5M3 20h18', link: ['#votacoes', 'Ver votações']},
+    justica: {label: 'Justiça', icon: 'M12 3v18M8 21h8M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z'},
   };
   const newsMaxAge = 72 * 3600e3;
   const newsAge = timestamp => {
