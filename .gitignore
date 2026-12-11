@@ -30,3 +30,4 @@ content/
 output/
 .verify-*/
 *.portrait-cache/
+real/news.json
