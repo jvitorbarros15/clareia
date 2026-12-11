@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {CAROUSEL_MAX,CAROUSEL_MIN_PROBABILITY,PAUSE_FILE,SUMMARY_MAX,USER_AGENT,buildClusters,clusterItems,collectItems,decodeFeed,inWindow,looksPolitical,parseDate,parseFeed,pauseReason,pickCarousel,runCollection,stripHtml,topicOf,tokens,writeRun} from '../src/news.ts';
+import {CAROUSEL_MAX,CAROUSEL_MIN_PROBABILITY,SUMMARY_MAX,USER_AGENT,buildClusters,classifyByRules,clusterItems,collectItems,decodeFeed,inWindow,looksPolitical,parseDate,parseFeed,pickCarousel,runCollection,stripHtml,topicOf,tokens,writeRun} from '../src/news.ts';
 import type {Classify,ClassifiedItem,FetchLike,NewsItem,NewsSource,Topic} from '../src/news.ts';
 
 const NOW=new Date('2026-12-03T20:00:00Z'),hoursAgo=(h:number)=>new Date(NOW.valueOf()-h*3600e3).toUTCString();
@@ -87,6 +87,32 @@ test('important needs at least two different outlets',()=>{
   const two=buildClusters(clusterItems([item('g1','Senado adia votação de projeto sobre agências reguladoras',2),item('poder360','Senado adia projeto sobre agências reguladoras',1)]).map(g=>g.map(i=>({...i,clusterId:'c1'}))));
   assert.equal(two[0].important,true);assert.deepEqual(two[0].outlets.sort(),['G1','PODER360']);
 });
+test('classification uses the first matching topic and counts distinct keyword hits',()=>{
+  const cases:[string,Topic,number][]=[
+    ['Senado gasta R$ 1 milhão com compra de iPhones para gabinetes','gastos-emendas',0.9],
+    ['Câmara aprova PEC da segurança em primeiro turno','votacao',0.9],
+    ['Deputado apresenta projeto de lei que proíbe celulares nas escolas','projeto',0.6],
+    ['Lula anuncia reforma ministerial','politica',0.6],
+    ['STF julga recurso de ex-presidente sobre inelegibilidade','fora-do-escopo',0.9],
+    ['PF prende deputado em operação contra desvio de emendas','fora-do-escopo',0.9],
+    ['Câmara aprova projeto que endurece pena para crimes contra mulheres','votacao',0.9],
+    ['Flamengo vence o Palmeiras','fora-do-escopo',0.9],
+    ['Parlamento de Israel aprova novo primeiro-ministro','fora-do-escopo',0.9],
+    ['Alerj adia votação de projeto que reajusta salário do governador','fora-do-escopo',0.9],
+    ['Conselho de Ética abre processo de cassação contra deputado','parlamentares',0.9],
+    ['Comissão aprova texto no Senado','projeto',0.6],
+    ['PL 123 entra em tramitação','projeto',0.9],
+    ['PL. 123 recebe parecer','projeto',0.6],
+    ['Congresso divulga a pauta da semana','agenda',0.6],
+    ['STF publica nota sobre decisão do STF','fora-do-escopo',0.9],
+    ['Ações da empresa sobem após compra de avião','fora-do-escopo',0.9],
+    ['Oferta especial inclui plano PL sem desconto','fora-do-escopo',0.9],
+    ['Galho partido ao meio cai na estrada','fora-do-escopo',0.9],
+  ];
+  for(const [title,topic,confidence] of cases){
+    assert.deepEqual(classifyByRules(title),{topic,confidence,probability:confidence},title);
+  }
+});
 test('cluster topic is the majority and a tie goes to out of scope',()=>{
   assert.equal(topicOf([item('a','x',1,'votacao'),item('b','x',1,'votacao'),item('c','x',1,'projeto')]),'votacao');
   assert.equal(topicOf([item('a','x',1,'votacao',0.9),item('b','x',1,'fora-do-escopo',0.2)]),'fora-do-escopo');
@@ -111,6 +137,13 @@ test('out-of-scope clusters and single-outlet clusters never reach the carousel'
   assert.equal(pickCarousel(clusters).length,0);
 });
 
+test('the carousel keeps the two newest important clusters per topic',()=>{
+  const all=[...pair(0,'politica',3),...pair(1,'politica',2),...pair(2,'politica',1),...pair(3,'agenda',4)];
+  const clusters=buildClusters(clusterItems(all).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
+  assert.ok(clusters.every(c=>c.important));
+  assert.deepEqual(pickCarousel(clusters.reverse()).map(c=>c.id),['c0','c1','c3']);
+});
+
 test('a cluster enters the carousel only if its representative has topic probability of at least 0.5',()=>{
   const cluster=(n:number,probability:number)=>pair(n,'votacao',n+1).map(i=>({...i,probability}));
   const clusters=buildClusters(clusterItems([...cluster(0,0.49),...cluster(1,0.5),...cluster(2,0.9)]).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
@@ -124,30 +157,13 @@ test('the floor looks at the representative, which is the newest item with the c
   assert.equal(c.representative.probability,0.3);
   assert.equal(pickCarousel([c]).length,0);
 });
-test('a run whose kev answers stay under the floor produces an empty carousel',async()=>{
+test('a run whose topic probabilities stay under the floor produces an empty carousel',async()=>{
   const feed=rss(rssItem('Senado adia votação de projeto sobre agências reguladoras','https://g1.test/1',hoursAgo(1))),feed2=rss(rssItem('Senado adia projeto sobre agências reguladoras','https://folha.test/1',hoursAgo(1)));
   const fetchImpl:FetchLike=async url=>reply(url.includes('g1')?feed:feed2);
   const low=await runCollection({sources:[source('g1'),source('folha')],fetchImpl,classify:async()=>({topic:'votacao',confidence:0.2,probability:0.45}),now:NOW});
   assert.equal(low.clusters.filter(c=>c.important).length,1);assert.equal(low.carousel.length,0);
   const ok=await runCollection({sources:[source('g1'),source('folha')],fetchImpl,classify:async()=>({topic:'votacao',confidence:0.2,probability:0.55}),now:NOW});
   assert.equal(ok.carousel.length,1);
-});
-
-test('the GPU pause file is found at the repo root and, from a worktree, in the main checkout',async()=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-news-pause-'));
-  try{
-    const main=path.join(dir,'main'),wt=path.join(dir,'wt');
-    await fs.mkdir(path.join(main,'.git','worktrees','wt'),{recursive:true});await fs.mkdir(wt,{recursive:true});
-    await fs.writeFile(path.join(wt,'.git'),'gitdir: '+path.join(main,'.git','worktrees','wt')+'');
-    assert.equal(await pauseReason(main),null);assert.equal(await pauseReason(wt),null);
-    await fs.mkdir(path.join(main,path.dirname(PAUSE_FILE)),{recursive:true});
-    await fs.writeFile(path.join(main,PAUSE_FILE),'paused: João needs the GPU');
-    assert.equal(await pauseReason(main),'paused: João needs the GPU');
-    assert.equal(await pauseReason(wt),'paused: João needs the GPU');
-    await fs.rm(path.join(main,PAUSE_FILE));
-    await fs.mkdir(path.join(wt,path.dirname(PAUSE_FILE)),{recursive:true});await fs.writeFile(path.join(wt,PAUSE_FILE),'');
-    assert.equal(await pauseReason(wt),'sem motivo');
-  }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
 
 test('political keywords are detected without accents or case',()=>{
@@ -161,13 +177,12 @@ test('a full run writes items, carousel and review, never links news to a person
   const feeds:Record<string,string>={};
   for(const out of ['g1','folha']){
     feeds[`https://${out}.test/feed`]=rss([0,1,2,3,4,5].map(n=>{
-      const w=['orcamento anual comissao mista','reforma tributaria regulamentacao imposto','emendas rastreio codigo unico','agenda semana plenario sessao','maioridade penal comissao constituicao','agencias reguladoras quarentena indicacao'][n];
+      const w=['Lula anuncia reforma ministerial','Senado aprova orçamento anual','Congresso votou a reforma tributária','Emendas de relator ganham código único','Pauta da semana inclui audiência pública','Projeto de lei altera a maioridade penal'][n];
       return rssItem(`${w} ${out==='g1'?'a':'b'}`,`https://${out}.test/${n}`,hoursAgo(n+1),'<p>Resumo</p>');
     }).join('')+rssItem('Time vence clássico','https://'+out+'.test/esporte',hoursAgo(1)));
   }
   const fetchImpl:FetchLike=async url=>reply(feeds[url]);
-  const classify:Classify=async state=>/Time vence/.test(state)?{topic:'fora-do-escopo',confidence:0.9,probability:0.9}:{topic:'projeto',confidence:0.1,probability:0.6};
-  const result=await runCollection({sources,fetchImpl,classify,now:NOW});
+  const result=await runCollection({sources,fetchImpl,classify:classifyByRules,now:NOW});
   assert.equal(result.items.length,14);assert.equal(result.carousel.length,4);assert.equal(result.noFeed.length,1);
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clareia-news-'));
   try{
@@ -176,14 +191,15 @@ test('a full run writes items, carousel and review, never links news to a person
     const items=JSON.parse(await fs.readFile(path.join(run,'items.json'),'utf8')),carousel=JSON.parse(await fs.readFile(path.join(run,'carousel.json'),'utf8')),review=await fs.readFile(path.join(run,'review.md'),'utf8');
     assert.equal(items.items.length,14);assert.ok(items.items.every((i:any)=>i.topic&&typeof i.confidence==='number'&&!('person' in i)));
     assert.equal(carousel.items.length,4);assert.ok(carousel.items.every((c:any)=>c.outlets.length===2&&c.url.startsWith('https://')));
-    assert.match(review,/O Globo: sem feed/);assert.match(review,/Tema em escopo com confiança do kev abaixo de 25%/);
+    assert.match(review,/O Globo: sem feed/);assert.match(review,/Tema em escopo com confiança da regra abaixo de 25%/);
+    assert.ok(carousel.items.some((c:any)=>c.topic==='politica'));
     await assert.rejects(writeRun(result,dir),/EEXIST/);
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
 test('when the classifier fails the whole run fails and nothing is written',async()=>{
   const fetchImpl:FetchLike=async()=>reply(rss(rssItem('Câmara vota projeto','https://g1.test/1',hoursAgo(1))));
-  const classify:Classify=async()=>{throw new Error('Ollama inacessível');};
-  await assert.rejects(runCollection({sources:[source('g1')],fetchImpl,classify,now:NOW}),/Ollama inacessível/);
+  const classify:Classify=async()=>{throw new Error('Falha de classificação');};
+  await assert.rejects(runCollection({sources:[source('g1')],fetchImpl,classify,now:NOW}),/Falha de classificação/);
 });
 test('items with no feed list are never fetched',async()=>{
   let calls=0;

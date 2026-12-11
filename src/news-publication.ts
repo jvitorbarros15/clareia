@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {OUT_OF_SCOPE, TOPICS} from './news.ts';
 import type {Topic} from './news.ts';
 
 type NewsItem = {
@@ -12,7 +13,7 @@ type NewsItem = {
 };
 type Publication = {generatedAt: string; items: NewsItem[]};
 
-const topics = new Set<unknown>(['votacao', 'projeto', 'gastos-emendas', 'agenda', 'parlamentares']);
+const topics = new Set<unknown>(TOPICS.filter(topic => topic !== OUT_OF_SCOPE));
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const dated = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const https = (value: unknown): value is string =>

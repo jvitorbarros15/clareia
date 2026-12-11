@@ -8,12 +8,11 @@ export const WINDOW_HOURS=72;
 export const SUMMARY_MAX=400;
 export const CAROUSEL_MAX=4;
 export const CAROUSEL_MIN_PROBABILITY=0.5;
-export const PAUSE_FILE='agents/fabrica/no-local';
 export const LOW_CONFIDENCE=0.25;
 export const CLUSTER_THRESHOLD=0.4;
 export const CLUSTER_MIN_SHARED=3;
 export const MAX_FEED_BYTES=8*1024*1024;
-export const TOPICS=['votacao','projeto','gastos-emendas','agenda','parlamentares','fora-do-escopo'] as const;
+export const TOPICS=['votacao','projeto','gastos-emendas','agenda','parlamentares','politica','fora-do-escopo'] as const;
 export type Topic=typeof TOPICS[number];
 export const OUT_OF_SCOPE:Topic='fora-do-escopo';
 
@@ -23,7 +22,81 @@ export type ClassifiedItem=NewsItem&{topic:Topic;confidence:number;probability:n
 export type FeedStatus={outlet:string;url:string;ok:boolean;items:number;error?:string};
 export type Cluster={id:string;topic:Topic;items:ClassifiedItem[];outlets:string[];latest:string;important:boolean;representative:ClassifiedItem};
 export type FetchLike=(url:string,init:{headers:Record<string,string>;signal:AbortSignal})=>Promise<{ok:boolean;status:number;headers:{get(name:string):string|null};arrayBuffer():Promise<ArrayBuffer>}>;
-export type Classify=(state:string)=>Promise<{topic:Topic;confidence:number;probability:number}>;
+type Classification=Pick<ClassifiedItem,'topic'|'confidence'|'probability'>;
+export type Classify=(text:string)=>Classification|Promise<Classification>;
+
+const RULE_KEYWORDS={
+  spending:[
+    /\bcotas?\b/, /\bceaps?\b/, /\breembolsos?\b/, /\bverbas? de gabinete\b/,
+    /\bemendas? parlamentar(?:es)?\b/, /\bemendas? pix\b/, /\bemendas? de relator\b/, /\bemendas? de bancada\b/, /\blicita(?:cao|coes)\b/,
+    /\bdiarias\b/, /\bpassagens pagas\b/, /\bauxilio[- ]moradia\b/, /\bsalario de parlamentar\b/,
+  ],
+  spendingActions:[/\b(?:compras?|comprou)\b/, /\b(?:gasta|gastou|gastos?)\b/],
+  spendingActors:[/\bcamara\b/, /\bsenado\b/, /\bdeputad[oa]s?\b/, /\bsenador(?:a|es|as)?\b/, /\bgabinetes?\b/, /\bcongresso\b/],
+  voteActions:[
+    /\b(?:(?<!\bcomissao )aprova|aprovou|aprovad[oa]s?)\b/, /\b(?:rejeita|rejeitou)\b/,
+    /\b(?:votacao|votou|votaram)\b/, /\bderrubou (?:o )?veto\b/, /\bplacar\b/,
+  ],
+  voteActors:[/\bcamara\b/, /\bsenado\b/, /\bdeputados\b/, /\bsenadores\b/, /\bplenario\b/, /\bcongresso\b/, /\bcpi\b/],
+  bills:[
+    /\bprojetos? de lei\b/, /\bpl(?: +\d+\b|\.)/, /\bplp +\d+\b/, /\bpec +\d+\b/,
+    /\bproposta de emenda\b/, /\bmedida provisoria\b/, /\brelator apresenta parecer\b/,
+    /\bprotocola projeto\b/, /\btramitacao\b/, /\bcomissao aprova\b/,
+  ],
+  agenda:[/\bpauta da semana\b/, /\bvai votar\b/, /\bdeve votar\b/, /\bsessao de\b/, /\bagenda do congresso\b/, /\bnesta semana o congresso\b/, /\bconvocada (?:a )?sessao\b/],
+  lawmakers:[/\bdeputad[oa]s?\b/, /\bsenador(?:a|es|as)?\b/],
+  lawmakerEvents:[
+    /\bcassacao\b/, /\bmandato\b/, /\bconselho de etica\b/, /\blicenca\b/, /\bfiliacao\b/,
+    /\btroca de partido\b/,
+  ],
+  // Crime, investigations, accusations and court rulings stay out unless the story is about a vote or a bill.
+  excluded:[
+    /\bpf\b/, /\bpolicia (?:federal|civil|militar)\b/, /\boperacao\b/, /\bpres[oa]s?\b/, /\bprisao\b/, /\binvestigad[oa]s?\b/, /\binvestigacao\b/,
+    /\bindiciad[oa]s?\b/, /\bdenuncia(?:do|da|dos|das)?\b/, /\bacusad[oa]s?\b/, /\bacusacao\b/, /\bcondenad[oa]s?\b/, /\bcondenacao\b/, /\breu\b/,
+    /\bcrimes?\b/, /\bcorrupcao\b/, /\blavagem\b/, /\bdelacao\b/, /\bstf\b/, /\btse\b/, /\bstj\b/, /\btribuna(?:l|is)\b/, /\bjulgamento\b/, /\bjulga\b/, /\binelegivel\b/, /\binelegibilidade\b/,
+  ],
+  // International news and state or city legislatures are out unless the federal Congress is named.
+  elsewhere:[
+    /\bisrael(?:ense)?s?\b/, /\bgaza\b/, /\bnetanyahu\b/, /\beua\b/, /\bestados unidos\b/, /\btrump\b/, /\bchina\b/, /\brussia\b/, /\bucrania\b/,
+    /\bargentina\b/, /\bvenezuela\b/, /\buniao europeia\b/, /\bpremie\b/, /\bprimeiro[- ]ministro\b/, /\bparlamento d[eoa]s?\b/,
+    /\balerj\b/, /\balesp\b/, /\bcldf\b/, /\bassembleia legislativa\b/, /\bcamara municipal\b/, /\bvereador(?:a|es|as)?\b/,
+  ],
+  federal:[/\bcamara dos deputados\b/, /\bsenado\b/, /\bcongresso\b/, /\bdeputad[oa]s? federa(?:l|is)\b/, /\bsenador(?:a|es|as)?\b/],
+  leadership:[/\bpresidente da camara\b/, /\bpresidente do senado\b/],
+  politics:[
+    /\bgoverno federal\b/, /\bplanalto\b/, /\bpresidente lula\b/, /\bministr[oa]s?\b/, /\bministerios?\b/,
+    /\b(?:eleicao|eleicoes|eleitoral)\b/,
+    /(?<!\b(?:tirar|tira|tirou) )\bpartidos?\b(?! (?:ao meio|em dois|em duas)\b)/,
+    /\bcongresso\b/, /\bcamara dos deputados\b/, /\bsenado federal\b/, /\bgovernador(?:a|es|as)?\b/,
+    /\bprefeit[oa]s?\b/, /\boposicao\b/, /\bbase aliada\b/, /\breforma ministerial\b/,
+    /\bimpeachment\b/, /\bcpi\b/, /\bpesquisa de inten(?:cao|coes) de voto\b/,
+  ],
+};
+
+const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+
+export function classifyByRules(text:string):Classification{
+  const normalized=normalize(text).replace(/\s+/g,' ');
+  const hits=(keywords:RegExp[])=>keywords.filter(keyword=>keyword.test(normalized)).length;
+  const pairedHits=(keywords:RegExp[],context:RegExp[])=>{
+    const count=hits(keywords),contextCount=hits(context);
+    return count&&contextCount?count+contextCount:0;
+  };
+  const rules=RULE_KEYWORDS;
+  const scores:[Topic,number][]=[
+    ['gastos-emendas',hits(rules.spending)+pairedHits(rules.spendingActions,rules.spendingActors)],
+    ['votacao',pairedHits(rules.voteActions,rules.voteActors)],
+    ['projeto',hits(rules.bills)],
+    ['agenda',hits(rules.agenda)],
+    ['parlamentares',hits(rules.leadership)+pairedHits(rules.lawmakers,rules.lawmakerEvents)],
+    ['politica',hits(rules.politics)],
+  ];
+  const legislative=scores[1][1]>0||scores[2][1]>0;
+  const out=(hits(rules.excluded)&&!legislative)||(hits(rules.elsewhere)&&!hits(rules.federal));
+  const match=out?undefined:scores.find(([,count])=>count>0);
+  const confidence=match?.[1]===1?0.6:0.9;
+  return {topic:match?.[0]??OUT_OF_SCOPE,confidence,probability:confidence};
+}
 
 const ENTITIES:Record<string,string>={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”'};
 const decodeEntities=(s:string)=>s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,(m,e:string)=>{
@@ -132,7 +205,7 @@ export async function collectItems(sources:NewsSource[],fetchImpl:FetchLike,now:
 }
 
 const STOP=new Set('de da do das dos a o as os e em no na nos nas para por com um uma uns umas que ao aos se sobre apos apos ate entre sem mais como mas ou foi sao ser tem diz vai ha pelo pela pelos pelas seu sua seus suas este esta esse essa isso apos contra sob desde quando onde cada ja ainda'.split(' '));
-export const tokens=(title:string)=>new Set(title.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').split(' ').filter(t=>t&&!STOP.has(t)&&(t.length>=3||/^\d+$/.test(t))));
+export const tokens=(title:string)=>new Set(normalize(title).replace(/[^a-z0-9]+/g,' ').split(' ').filter(t=>t&&!STOP.has(t)&&(t.length>=3||/^\d+$/.test(t))));
 export function similarity(a:Set<string>,b:Set<string>):{score:number;shared:number}{
   let shared=0;for(const t of a)if(b.has(t))shared++;
   const union=a.size+b.size-shared;
@@ -165,19 +238,15 @@ export function buildClusters(groups:ClassifiedItem[][]):Cluster[]{
 }
 
 export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
-  return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE&&c.representative.probability>=CAROUSEL_MIN_PROBABILITY).sort((a,b)=>b.latest.localeCompare(a.latest)||a.id.localeCompare(b.id)).slice(0,max);
-}
-
-export async function pauseReason(root:string):Promise<string|null>{
-  const roots=[root];
-  try{
-    const link=/^gitdir:\s*(.+)$/m.exec(await fs.readFile(path.join(root,'.git'),'utf8'))?.[1];
-    if(link)roots.push(path.resolve(root,link.trim(),'..','..','..'));
-  }catch{}
-  for(const r of roots){
-    try{return (await fs.readFile(path.join(r,PAUSE_FILE),'utf8')).trim()||'sem motivo';}catch{}
-  }
-  return null;
+  const perTopic=new Map<Topic,number>();
+  return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE&&c.representative.probability>=CAROUSEL_MIN_PROBABILITY)
+    .sort((a,b)=>b.latest.localeCompare(a.latest)||a.id.localeCompare(b.id))
+    .filter(c=>{
+      const count=perTopic.get(c.topic)??0;
+      if(count>=2)return false;
+      perTopic.set(c.topic,count+1);
+      return true;
+    }).slice(0,max);
 }
 
 export async function classifyAll(items:NewsItem[],groups:NewsItem[][],classify:Classify):Promise<ClassifiedItem[][]>{
@@ -192,7 +261,7 @@ export async function classifyAll(items:NewsItem[],groups:NewsItem[][],classify:
 }
 
 const POLITICAL=/\b(deputad[oa]s?|senador(?:a|es|as)?|camara dos deputados|senado|congresso|plenario|projeto de lei|pec|plp|medida provisoria|emendas?|votacao|votou|votam|cpi|lira|motta|alcolumbre)\b/;
-export const looksPolitical=(i:Pick<NewsItem,'title'|'summary'>)=>POLITICAL.test(`${i.title} ${i.summary}`.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase());
+export const looksPolitical=(i:Pick<NewsItem,'title'|'summary'>)=>POLITICAL.test(normalize(`${i.title} ${i.summary}`));
 
 export function runId(now:Date):string{
   const p=(n:number)=>String(n).padStart(2,'0');
@@ -208,10 +277,10 @@ export function reviewMarkdown(r:RunResult):string{
   return [
     `# Revisão ${r.runId}`,'',
     `Itens mantidos: ${r.items.length}. Grupos importantes: ${r.clusters.filter(c=>c.important).length}. No carrossel: ${r.carousel.length}.`,'',
-    `## Carrossel (${r.carousel.length})`,'',...(r.carousel.length?r.carousel.map(c=>`- ${c.representative.title} (${c.topic}, kev ${Math.round(Math.min(...c.items.filter(i=>i.topic===c.topic).map(i=>i.confidence))*100)}% no pior item) - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum item importante em escopo.']),'',
+    `## Carrossel (${r.carousel.length})`,'',...(r.carousel.length?r.carousel.map(c=>`- ${c.representative.title} (${c.topic}, ${Math.round(Math.min(...c.items.filter(i=>i.topic===c.topic).map(i=>i.confidence))*100)}% de confiança da regra no pior item) - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum item importante em escopo.']),'',
     `## Feeds com falha ou aviso (${failed.length})`,'',...(failed.length?failed.map(f=>`- ${f.outlet} ${f.url}: ${f.ok?'aviso':'FALHA'}${f.error?' - '+f.error:''}`):['Nenhum.']),'',
     `## Fontes sem feed público (${r.noFeed.length})`,'',...(r.noFeed.length?r.noFeed.map(s=>`- ${s.name}: ${s.note??'sem feed'}`):['Nenhuma.']),'',
-    `## Tema em escopo com confiança do kev abaixo de ${LOW_CONFIDENCE*100}% (${low.length})`,'',...(low.length?low.map(line):['Nenhum.']),'',
+    `## Tema em escopo com confiança da regra abaixo de ${LOW_CONFIDENCE*100}% (${low.length})`,'',...(low.length?low.map(line):['Nenhum.']),'',
     `## Fora do escopo com palavras políticas (${flagged.length})`,'',...(flagged.length?flagged.map(line):['Nenhum.']),'',
   ].join('\n');
 }

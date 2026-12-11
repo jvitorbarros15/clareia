@@ -746,6 +746,7 @@
     'gastos-emendas': {label: 'Gastos e emendas', icon: 'M2 6h20v12H2zM5 12h1m12 0h1M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0z', link: ['#despesas', 'Ver gastos']},
     agenda: {label: 'Agenda', icon: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 4h2m4 0h2m-8 3h2'},
     parlamentares: {label: 'Parlamentares', icon: 'M14 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM2 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2M17 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 3 5v2'},
+    politica: {label: 'Política', icon: 'M3 9l9-5 9 5H3zM6 12v5m6-5v5m6-5v5M3 20h18', link: ['#votacoes', 'Ver votações']},
   };
   const newsMaxAge = 72 * 3600e3;
   const newsAge = timestamp => {
@@ -798,7 +799,7 @@
     const count = items.length;
     votes.insertAdjacentHTML('beforebegin', `<section id="em-pauta" class="p-section" aria-label="Em pauta" aria-roledescription="carrossel">
       <div class="p-section-intro"><div><p class="p-kicker"><i class="news-live" aria-hidden="true"></i>Em pauta · atualizado há <b class="news-age">${esc(newsAge(generatedAt))}</b></p>
-      <h2>O que o Congresso discute agora.</h2></div></div>
+      <h2>O que está em pauta na política brasileira.</h2></div></div>
       <div class="news-track">${items.map((item, i) => {
         const {label, icon: topicIcon, link} = newsTopics[item.topic];
         const total = item.outlets.length;
@@ -909,7 +910,7 @@
     box.querySelector('.news-method').addEventListener('click', () => C.showDialog('Como escolhemos', `<div class="text-content">
       <p>Lemos os feeds RSS públicos de 11 veículos: Agência Câmara, Agência Senado, Agência Brasil, Folha, Estadão, G1, UOL, Poder360, piauí, CNN Brasil e Metrópoles.</p>
       <p>Agrupamos manchetes sobre o mesmo fato e só mostramos fatos cobertos por pelo menos 2 veículos diferentes nas últimas 72 h.</p>
-      <p>Um classificador local seleciona assuntos do Congresso (votações, projetos, gastos e emendas, agenda e parlamentares) e exclui notícias policiais e judiciais. Nunca vinculamos notícias a perfis de deputados ou senadores.</p>
+      <p>Regras de palavras-chave selecionam assuntos do Congresso e da política brasileira. Mostramos até dois fatos por tema. Nunca vinculamos notícias a perfis de deputados ou senadores.</p>
     </div>`));
     reduced.addEventListener('change', syncPlayback);
     document.addEventListener('visibilitychange', syncNews);
