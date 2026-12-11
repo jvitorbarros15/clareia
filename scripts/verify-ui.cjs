@@ -223,10 +223,10 @@ check('Em pauta carousel appears after the home following band and fits the page
       assert.ok(await page.locator('.editorial-hero + #home-following').count(), 'band follows the hero without a feed');
       releaseFeed();
       await carousel.waitFor({state: 'visible'});
-      assert.equal(await carousel.evaluate(section => section.previousElementSibling?.id), 'home-following');
+      assert.equal(await carousel.evaluate(section => section.previousElementSibling?.id), 'votacoes');
       assert.equal(await carousel.locator('.p-section-toggle').count(), 0);
       assert.equal(await text(dockLink), 'Em pauta');
-      assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.pathname), '/rankings');
+      assert.equal(await dockLink.evaluate(link => link.previousElementSibling?.getAttribute('href')), '#votacoes');
       await dockLink.click();
       await page.waitForFunction(() => {
         const {top} = document.querySelector('#em-pauta').getBoundingClientRect();

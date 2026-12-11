@@ -853,7 +853,9 @@
       syncNewsCarousel(visibilityChanged && visible);
     } else if (visible) {
       renderNews(band, newsFeed);
-      $('.section-dock').insertAdjacentHTML('afterbegin', '<a href="#em-pauta">Em pauta</a>');
+      const votesLink = $('.section-dock a[href="#votacoes"]');
+      if (votesLink) votesLink.insertAdjacentHTML('afterend', '<a href="#em-pauta">Em pauta</a>');
+      else $('.section-dock').insertAdjacentHTML('afterbegin', '<a href="#em-pauta">Em pauta</a>');
       syncDockFade();
       spySections();
       if (location.hash === '#em-pauta') landOnSection('em-pauta');
@@ -875,7 +877,7 @@
 
   function renderNews(band, {generatedAt, items}) {
     const count = items.length;
-    band.insertAdjacentHTML('afterend', `<section id="em-pauta" class="p-section" aria-label="Em pauta" aria-roledescription="carrossel">
+    ($('#votacoes') ?? band).insertAdjacentHTML('afterend', `<section id="em-pauta" class="p-section" aria-label="Em pauta" aria-roledescription="carrossel">
       <div class="p-section-intro"><div><p class="p-kicker"><i class="news-live" aria-hidden="true"></i>Em pauta · atualizado há <b class="news-age">${esc(newsAge(generatedAt))}</b></p>
       <h2>O que está em pauta na política brasileira.</h2></div></div>
       <div class="news-track">${items.map((item, i) => {
