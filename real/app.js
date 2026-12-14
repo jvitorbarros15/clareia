@@ -776,7 +776,7 @@
   function syncHouseElements() {
     const isSenado = state.house === 'senado';
     if (isSenado) closeSuggestions();
-    for (const sel of ['#universo', '#answer-slot', '.search-wrap', '.editorial-search-examples', '.header-search']) {
+    for (const sel of ['#universo', '#answer-slot', '.search-wrap', '.editorial-search-examples', '.hero-shortcuts', '.header-search']) {
       const el = $(sel);
       if (el) el.hidden = isSenado || (sel === '.editorial-search-examples' && Boolean($('#query').value.trim()));
     }
@@ -784,7 +784,7 @@
   function layout() {
     document.body.dataset.model = model;
     const senate = state.house === 'senado' ? senatorFeature() : null;
-    const main = `<section class="editorial-hero"><h1 class="editorial-title">O poder,<em>em números.</em></h1><div class="editorial-left"><p class="editorial-subtitle">Dados públicos para uma sociedade mais informada.</p>${searchForm()}<div class="editorial-search-examples" aria-label="Perguntas para experimentar"><span>Experimente:</span><button type="button" data-question="Quem mais gastou?">Quem mais gastou? ↗︎</button><button type="button" data-question="${escape(examples()[0])}">${escape(examples()[0])} ↗︎</button></div></div><div class="hero-portrait" id="hero-portrait">${senate?.portrait ?? photo(person(state.featured), false, 'lg')}</div>${handwrittenNote()}<div class="editorial-feature" id="editorial-feature">${senate?.html ?? editorialFeature()}</div></section><div id="answer-slot" aria-live="polite">${answerHTML()}</div>${universe()}<div id="rank-slot">${rankingSection()}</div>`;
+    const main = `<section class="editorial-hero"><h1 class="editorial-title">O poder,<em>em números.</em></h1><div class="editorial-left"><p class="editorial-subtitle">Dados públicos para uma sociedade mais informada.</p>${searchForm()}<div class="editorial-search-examples" aria-label="Perguntas para experimentar"><span>Experimente:</span><button type="button" data-question="Quem mais gastou?">Quem mais gastou? ↗︎</button><button type="button" data-question="${escape(examples()[0])}">${escape(examples()[0])} ↗︎</button></div><nav class="hero-shortcuts" aria-label="Atalhos"><a href="#atlas">Meu estado</a><a href="#comparacao">Comparar</a><a href="/rankings">Rankings</a></nav></div><div class="hero-portrait" id="hero-portrait">${senate?.portrait ?? photo(person(state.featured), false, 'lg')}</div>${handwrittenNote()}<div class="editorial-feature" id="editorial-feature">${senate?.html ?? editorialFeature()}</div></section><div id="answer-slot" aria-live="polite">${answerHTML()}</div>${universe()}<div id="rank-slot">${rankingSection()}</div>`;
     $('#app').innerHTML = `<div class="site">${header()}<main id="main">${main}</main><footer class="footer"></footer></div>`;
     syncHouseElements();
   }
@@ -844,7 +844,7 @@
     const scope = [state.uf === 'Brasil' ? null : state.uf, state.category === 'Todas' ? null : label(state.category), state.metric === 'mensal' ? 'Por mês' : null].filter(Boolean).join(' · ');
     chip.innerHTML = narrowed ? `<span>Filtrando: ${escape(scope)}</span><button type="button" data-action="reset" aria-label="Limpar filtros"><span aria-hidden="true">✕</span> Limpar</button>` : '';
     const dock = $('#dock-filter');
-    if (dock) { dock.hidden = !narrowed; dock.innerHTML = narrowed ? `<span>${escape(scope)}</span><span aria-hidden="true">✕</span>` : ''; dock.setAttribute('aria-label', `Filtro ativo: ${scope}. Limpar filtros`); }
+    if (dock) { dock.hidden = !narrowed; dock.innerHTML = narrowed ? `<span>${escape(scope)}</span><span aria-hidden="true">✕</span>` : ''; dock.setAttribute('aria-label', `Filtro ativo: ${scope}. Limpar filtros`); dock.parentElement?.dispatchEvent(new Event('scroll')); }
   }
   function markTab(animate = true) {
     const tabsEl = $('.editorial-rank .tabs'), on = tabsEl?.querySelector('[aria-selected="true"]');

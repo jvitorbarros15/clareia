@@ -1001,6 +1001,7 @@
     const dock=$('.section-dock');
     if(!dock||dock.hidden)return;
     dock.classList.toggle('is-end',dock.scrollLeft+dock.clientWidth>=dock.scrollWidth-2);
+    dock.classList.toggle('is-start',dock.scrollLeft<=2);
   }
   async function mount() {
     const main=$('#main');
@@ -1009,8 +1010,10 @@
     // Yield between aggregating expenses and building the portal DOM.
     await new Promise(resolve => setTimeout(resolve, 0));
     $('.editorial-hero').insertAdjacentHTML('afterend', `<section id="home-following" aria-labelledby="home-following-title" hidden>${homeFollowing()}</section>`);
-    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="/rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="/presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
+    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock is-start" aria-label="Seções da página"><button type="button" class="dock-back" aria-hidden="true" tabindex="-1">‹</button><a href="/rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="/presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button><button type="button" class="dock-more" aria-hidden="true" tabindex="-1">›</button></nav>`);
     $('.section-dock')?.addEventListener('scroll',syncDockFade,{passive:true});
+    $('.dock-more')?.addEventListener('click',e=>{const d=e.currentTarget.parentElement;d.scrollBy({left:d.clientWidth*.6,behavior:reduced.matches?'auto':'smooth'});});
+    $('.dock-back')?.addEventListener('click',e=>e.currentTarget.parentElement.scrollTo({left:0,behavior:reduced.matches?'auto':'smooth'}));
     C.scopeChip();
     main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>{
       const html = id === 'despesas' && C.state.uf === uf && C.state.category === category ? spendingHTML : render();
@@ -1040,10 +1043,15 @@
   // The count-up is visual only: each button carries the final value in aria-label.
   function animateCounter(el) { const target=el.querySelector('[data-counter]');if(!target)return;const value=+target.dataset.counter,start=performance.now();target.textContent=target.dataset.format==='money'?compact(value):number(value);target.style.display='inline-block';target.style.minWidth=target.getBoundingClientRect().width+'px';function frame(now){if(!target.isConnected)return;const t=Math.min(1,(now-start)/700),n=Math.round(value*(1-Math.pow(1-t,3)));target.textContent=target.dataset.format==='money'?compact(n):number(n);if(t<1&&state.motion)requestAnimationFrame(frame);else{target.textContent=target.dataset.format==='money'?compact(value):number(value);target.style.display=target.style.minWidth='';}}requestAnimationFrame(frame); }
   // Position-based spy: the current section is the last one whose top has passed 35% of the viewport; none above the first.
+  let spiedSection=null;
   function spySections() {
     const line=innerHeight*.35; let cur=null;
     document.querySelectorAll('#rankings,.p-section:not([hidden])').forEach(el=>{if(el.getBoundingClientRect().top<=line)cur=el.id;});
     document.querySelectorAll('.section-dock a').forEach(a=>{const on=(a.hash?a.hash.slice(1):a.pathname.slice(1))===cur;a.classList.toggle('current',on);if(on)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
+    // The dock scrolls sideways on phones: keep the current section's link in view, not under an arrow.
+    const dock=$('.section-dock'),a=dock?.querySelector('a.current');
+    if(a&&cur!==spiedSection&&dock.scrollWidth>dock.clientWidth)dock.scrollTo({left:a.offsetLeft-(dock.clientWidth-a.offsetWidth)/2});
+    spiedSection=cur;
   }
   // Each point gets a 44px square hit area in screen pixels (the SVG is scaled), trimmed at the midpoint to the nearest other point so areas never overlap.
   let watchedSvg=null;
@@ -1252,7 +1260,7 @@
       else location.hash = 'acompanhar';
       return;
     }
-    if(link.matches('.section-dock a[href="/rankings"],.section-dock a[href="/presenca"]')){
+    if(link.matches('.section-dock a[href="/rankings"],.section-dock a[href="/presenca"],.hero-shortcuts a[href="/rankings"]')){
       e.preventDefault();
       const target=link.pathname+location.search;
       if(target!==location.pathname+location.search+location.hash)history.pushState(null,'',target);
