@@ -1540,7 +1540,7 @@ test('renderSenator renders yearly totals, top types, escaped suppliers, monthly
   assert.equal(headOf(html),headOf(plainHtml));
   assert.equal(html.match(/rel="canonical"/g)?.length,1);
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
-  assert.equal(html.match(/<noscript>/g)?.length,1);
+  assert.equal(html.match(/<noscript>Ative/g)?.length,1);
   assert.ok(html.includes('2 lançamentos sem tipo de despesa ficam fora dos totais.'));
   assert.ok(html.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a09.133,83 (3 registros)</li><li>2024: R$\u00a05.000,00 (1 registro)</li></ul>'));
   assert.ok(html.includes('<li>Aluguel de imóveis: R$\u00a04.000,00</li>'));

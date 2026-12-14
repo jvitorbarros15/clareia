@@ -1050,7 +1050,7 @@ body[data-model=editorial] .directory-stats small.held-tag{position:static;width
 /* First paint: a static shell replaced by the app, and the waits for the supplier file. */
 .boot-shell{max-width:1080px;margin:auto;padding:0 44px;min-height:calc(100vh - 70px)}.boot-head{display:flex;align-items:center;height:70px;border-bottom:1px solid var(--line)}.boot-brand{font:700 30px/1 Arial,Helvetica,sans-serif;letter-spacing:-1.5px}.boot-tagline{margin:56px 0 0;font:400 clamp(44px,8vw,96px)/1.02 "Newsreader",Georgia,serif;color:var(--ink)}.boot-status,.loading-note{margin:16px 0 0;color:var(--muted);font-size:14px}.supplier-pending{padding:48px 0}
 @media(max-width:700px){.boot-shell{padding:0 19px}}
-.boot-shell:has(.boot-content) .boot-tagline{display:none}/* The prerendered page is for crawlers and visitors without JavaScript; hiding it for 2s stops it flashing before the app mounts. */.boot-shell{animation:boot-reveal 0s 2s both}@keyframes boot-reveal{from{visibility:hidden}to{visibility:visible}}
+.boot-shell:has(.boot-content) .boot-tagline{display:none}/* The prerendered page is for crawlers and visitors without JavaScript; hiding it for 2s stops it flashing before the app mounts. */.boot-content{animation:boot-reveal 0s 2s both}@keyframes boot-reveal{from{visibility:hidden}to{visibility:visible}}
 .boot-content{max-width:72ch;padding:32px 0 48px;color:var(--ink);line-height:1.5}
 .boot-content h1{font:400 clamp(32px,6vw,56px)/1.05 "Newsreader",Georgia,serif;margin:0 0 16px}
 .boot-content h2{font-size:18px;margin:28px 0 8px}
@@ -1448,7 +1448,7 @@ body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
 .home-following-heading a,.brief-person>a{display:inline-flex;align-items:center;min-width:44px;min-height:44px;color:var(--accent);font-size:13px}
 .home-following-people{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .home-following-people a{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);text-decoration:none;overflow-wrap:anywhere;font-size:13px}
-.home-following-people a:hover strong{text-decoration:underline}.home-following-card{position:relative}.home-following-card>a{height:100%;padding-right:44px}.home-following-card .follow-button{position:absolute;top:0;right:0}
+.home-following-people a:hover strong{text-decoration:underline}.home-following-card{position:relative}.home-following-card>a{height:100%;padding-right:44px}body[data-model=editorial] .home-following-card .follow-button{position:absolute;top:0;right:0}
 .home-following-people .avatar{display:block;width:40px;height:46px}
 .home-following-people :is(strong,small,.home-following-uf){display:block}
 .home-following-uf{margin:2px 0}

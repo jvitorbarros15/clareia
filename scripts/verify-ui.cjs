@@ -4223,6 +4223,11 @@ check('home following band shows suggestions, news and no changes at 390 and 144
       const [id] = suggestionIds;
       await suggestions.first().click();
       assert.equal(await text(cards.locator('small')), noNews);
+      assert.ok(await band.locator('.home-following-card').first().evaluate(card => {
+        card.scrollIntoView({ block: 'center' });
+        const heart = card.querySelector('.follow-button'), b = heart.getBoundingClientRect(), c = card.getBoundingClientRect();
+        return b.top >= c.top - 1 && b.bottom <= c.bottom + 1 && b.right <= c.right + 1 && heart.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      }), `unfollow heart sits inside its card and takes the tap at ${width}`);
       assert.equal(await cards.locator('.follow-new').count(), 0);
       await cards.first().click();
       const follow = page.locator('#detail[open] [data-p-follow]');
