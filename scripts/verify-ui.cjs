@@ -1802,6 +1802,21 @@ check('disabled legend rows never preview R$ 0,00', async () => {
   await page.close();
 });
 
+check('one full name in a comparison does not pull in namesakes', async () => {
+  const page = await at(1440);
+  const name = await page.evaluate(() => {
+    const words = n => n.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/).filter(w => w.length > 2);
+    const people = window.Clareia.all().map(p => ({ name: p.name, w: words(p.name) }));
+    const a = people.find(p => p.w.length > 1 && people.some(q => q !== p && q.w.some(w => p.w.includes(w))) && !people.some(q => q !== p && p.w.every(w => q.w.includes(w))));
+    return a && a.name;
+  });
+  assert.ok(name, 'a deputy who shares a name word with someone else');
+  await page.evaluate(q => window.Clareia.ask(q, false), `${name} gastou mais que?`);
+  const answer = clean(await page.locator('#answer-slot').innerText());
+  assert.match(answer, /Qual é o outro representante/, `asks for the second name: ${answer}`);
+  await page.close();
+});
+
 check('unanswerable question clears filters, says so, and resets portal state', async () => {
   const page = await at(1440, { search: `?categoria=${encodeURIComponent('TELEFONIA')}` });
   await page.locator('[data-p-uf="SP"]').click();
@@ -4208,6 +4223,11 @@ check('home following band shows suggestions, news and no changes at 390 and 144
       const [id] = suggestionIds;
       await suggestions.first().click();
       assert.equal(await text(cards.locator('small')), noNews);
+      assert.ok(await band.locator('.home-following-card').first().evaluate(card => {
+        card.scrollIntoView({ block: 'center' });
+        const heart = card.querySelector('.follow-button'), b = heart.getBoundingClientRect(), c = card.getBoundingClientRect();
+        return b.top >= c.top - 1 && b.bottom <= c.bottom + 1 && b.right <= c.right + 1 && heart.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      }), `unfollow heart sits inside its card and takes the tap at ${width}`);
       assert.equal(await cards.locator('.follow-new').count(), 0);
       await cards.first().click();
       const follow = page.locator('#detail[open] [data-p-follow]');

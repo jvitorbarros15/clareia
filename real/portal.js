@@ -63,7 +63,7 @@
   const D = window.ClareiaData;
   const publishedYears = D.years ?? [];
   const latestYear = publishedYears.length ? Math.max(...publishedYears.map(y => Number(y.year))) : Number(D.year);
-  const getJson = url => fetch(url).then(r => { if (!r.ok) throw new Error(); return r.json(); });
+  const getJson = url => fetch(url).then(r => { if (!r.ok) { r.body?.cancel(); throw new Error(); } return r.json(); });
   let latestPromise = null;
   const latestYearData = () => latestPromise ??= Promise.all([getJson(`${D.yearBase(latestYear)}/index.json`), getJson(`${D.yearBase(latestYear)}/summary.json`)])
     .then(([index, summary]) => ({ year: latestYear, index, summary, byId: new Map(summary.people.map(p => [String(p.id), p])) }))
@@ -643,9 +643,9 @@
     return `<div class="home-following-heading">${heading}${count > 4 ? `<a href="#acompanhar">Ver todos (${count})</a>` : ''}</div>
       <div class="home-following-people">${[...state.favorites].sort((a, b) => Boolean(visitNews.get(b)?.length) - Boolean(visitNews.get(a)?.length)).slice(0, 4).map(id => {
         const p = followedPerson(id), changes = visitNews.get(id);
-        return `<a ${followedProfileAttrs(p)}><span aria-hidden="true">${C.avatar(p)}</span><span><strong>${esc(p.name)}</strong>
+        return `<div class="home-following-card"><a ${followedProfileAttrs(p)}><span aria-hidden="true">${C.avatar(p)}</span><span><strong>${esc(p.name)}</strong>
           <span class="home-following-uf">${esc(p.uf ?? '')}${changes?.length ? ' <span class="follow-new">novo</span>' : ''}</span>
-          <small>${changes?.length ? followChangeLine(changes) : String(id).startsWith('senador-') ? 'Abrir perfil' : 'Sem novidades desde sua última visita'}</small></span></a>`;
+          <small>${changes?.length ? followChangeLine(changes) : String(id).startsWith('senador-') ? 'Abrir perfil' : 'Sem novidades desde sua última visita'}</small></span></a>${followButton(id)}</div>`;
       }).join('')}</div>`;
   }
   function savedList() {
@@ -719,7 +719,7 @@
     const senado=C.state.house==='senado', period=senado?C.senatorPeriod:C.span();
     const disclaimer=senado?`Dados oficiais do Senado Federal${period?` (CEAPS), ${period}`:''}`:`Dados oficiais da Câmara dos Deputados, ${period}.`;
     if($('.footer-disclaimer p')?.textContent===disclaimer)return;
-    $('.footer').innerHTML=`<div class="footer-brand"><span class="logo">${C.logo}</span><p>Entenda. Confira. Acompanhe.</p><p><a href="mailto:contato@clareia.org">contato@clareia.org</a></p></div><div class="footer-links"><a href="#despesas">Gastos por categoria</a><a href="#comparacao">Comparar</a><a href="/sobre">Sobre</a><a href="/correcoes">Correções</a><a href="/metodologia">Metodologia</a><a href="/dados-abertos">Dados abertos</a><a href="/apoie">Apoie o projeto</a><a href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Resumo semanal por e-mail</a><button data-p="coverage">Cobertura desta versão</button><button data-p="reset-saved">Apagar favoritos locais</button></div><div class="footer-disclaimer">${period?`<span>Versão ${esc(period)}</span>`:''}<p>${esc(disclaimer)}</p><button data-p="top">Voltar ao topo ↑</button></div>`;
+    $('.footer').innerHTML=`<div class="footer-brand"><span class="logo">${C.logo}</span><p>Entenda. Confira. Acompanhe.<svg class="festive-tree" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0 11 7H8.5L12 12H0l3.5-5H1z" fill="#2f7d4f"/><rect x="5" y="12" width="2" height="3" fill="#8a5a3b"/><circle cx="6" cy="1" r="1" fill="#e8b341"/></svg></p><p><a href="mailto:contato@clareia.org">contato@clareia.org</a></p></div><div class="footer-links"><a href="#despesas">Gastos por categoria</a><a href="#comparacao">Comparar</a><a href="/sobre">Sobre</a><a href="/correcoes">Correções</a><a href="/metodologia">Metodologia</a><a href="/dados-abertos">Dados abertos</a><a href="/apoie">Apoie o projeto</a><a href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Resumo semanal por e-mail</a><button data-p="coverage">Cobertura desta versão</button><button data-p="reset-saved">Apagar favoritos locais</button></div><div class="footer-disclaimer">${period?`<span>Versão ${esc(period)}</span>`:''}<p>${esc(disclaimer)}</p><button data-p="top">Voltar ao topo ↑</button></div>`;
   }
   let syncKeyVote, clearKeyVote;
   function renderKeyVoteHome(votes) {

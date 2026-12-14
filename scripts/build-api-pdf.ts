@@ -7,7 +7,7 @@ import {apiDocsInner,loadSpec} from '../src/api-docs.ts';
 const REPO=path.join(import.meta.dirname,'..'),SITE='https://clareia.org';
 const sha=crypto.createHash("sha256").update((await fs.readFile(path.join(REPO,"api","openapi.yaml"),"utf8")).replace(/\r\n/g,"\n")).digest("hex").slice(0,16);
 const spec=await loadSpec(REPO),version=spec.info.version;
-const logo=(await fs.readFile(path.join(REPO,'real','app.js'),'utf8')).match(/const logo = '(<svg class="logo-mark"[\s\S]*?<\/svg>)'/)![1];
+const logo=(await fs.readFile(path.join(REPO,'real','app.js'),'utf8')).match(/const logo = '(<svg class="logo-mark"[\s\S]*?<\/svg>)'/)![1].replace(/<g class="festive-hat"[\s\S]*?<\/g>/,'');
 // The header template cannot reach the page's CSS, so the logo travels as a standalone image with its colors inline.
 const headerLogo='data:image/svg+xml;base64,'+Buffer.from(logo.replace('<svg class="logo-mark"','<svg xmlns="http://www.w3.org/2000/svg" fill="#0b0e18"').replace('class="brand-rays"','fill="none" stroke="#e8ac43" stroke-width="3.3" stroke-linecap="round"')).toString('base64');
 const font=async(f:string)=>`url(data:font/woff2;base64,${(await fs.readFile(path.join(REPO,'real','fonts',f))).toString('base64')}) format("woff2")`;

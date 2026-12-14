@@ -44,6 +44,7 @@ const GENERATED_IMAGES=['banner.jpg','votacao.jpg'] as const;
 const VOTE_VIEWPORT={width:1100,height:900} as const;
 // Compact screenshot CSS keeps the official result and first 3 party rows inside 1100x900 without a sticky header occluding them.
 const VOTE_SCREENSHOT_CSS=[
+  '.snow { display: none !important; }',
   '#detail[open] { overflow-y: auto !important; }',
   '#detail .visitor-poll, #detail .vote-more { display: none !important; }',
   '#detail .dialog-header { position: static !important; padding: 14px 26px 12px !important; }',

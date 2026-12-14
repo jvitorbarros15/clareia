@@ -837,7 +837,7 @@ test('renderDeputy fills noscript sections with expected amounts, escaped suppli
   assert.equal(headOf(html),headOf(base));
   assert.equal(html.match(/rel="canonical"/g)?.length,1);
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/deputado/100-maria-da-silva">`));
-  assert.equal(html.match(/<noscript>/g)?.length,1);
+  assert.equal(html.match(/<noscript>Ative/g)?.length,1);
 
   assert.ok(html.includes('<li>Jan–Dez 2025: R$\u00a01.500,00 · 25,0% do teto da cota de SP</li>'));
   assert.ok(html.includes('<li>Jan–Dez 2024: R$\u00a0500,00 (total parcial)</li>'));
@@ -961,7 +961,7 @@ test('a worst-case deputy page stays under 60 KB',()=>{
   assert.ok(html.includes(`${'&quot;'.repeat(279)}…`));
   assert.ok(!html.includes('<>&'));
   assert.equal(html.match(/rel="canonical"/g)?.length,1);
-  assert.equal(html.match(/<noscript>/g)?.length,1);
+  assert.equal(html.match(/<noscript>Ative/g)?.length,1);
 });
 
 test('buildSite writes monthly tables only for default-year deputies, not historical-only pages',async()=>{
@@ -1005,7 +1005,7 @@ test('buildSite writes monthly tables only for default-year deputies, not histor
     const carlos=await fs.readFile(path.join(dist,'deputado','3-carlos-antigo.html'),'utf8');
     assert.ok(carlos.includes(`<link rel="canonical" href="${SITE}/deputado/3-carlos-antigo">`));
     assert.equal(carlos.match(/rel="canonical"/g)?.length,1);
-    assert.equal(carlos.match(/<noscript>/g)?.length,1);
+    assert.equal(carlos.match(/<noscript>Ative/g)?.length,1);
     assert.ok(carlos.includes('<h2>Despesas por ano</h2><ul><li>Jan–Jan 2024: R$\u00a04,00</li></ul>'));
     assert.ok(carlos.includes('<h2>Principais categorias de despesa</h2><ul><li>TEST: R$\u00a04,00</li></ul>'));
     assert.ok(carlos.includes('<h2>Principais fornecedores</h2><ul><li>Nome não exibido pelo Clareia: R$\u00a04,00</li></ul>'));
