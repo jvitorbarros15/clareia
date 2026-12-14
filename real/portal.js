@@ -63,7 +63,7 @@
   const D = window.ClareiaData;
   const publishedYears = D.years ?? [];
   const latestYear = publishedYears.length ? Math.max(...publishedYears.map(y => Number(y.year))) : Number(D.year);
-  const getJson = url => fetch(url).then(r => { if (!r.ok) throw new Error(); return r.json(); });
+  const getJson = url => fetch(url).then(r => { if (!r.ok) { r.body?.cancel(); throw new Error(); } return r.json(); });
   let latestPromise = null;
   const latestYearData = () => latestPromise ??= Promise.all([getJson(`${D.yearBase(latestYear)}/index.json`), getJson(`${D.yearBase(latestYear)}/summary.json`)])
     .then(([index, summary]) => ({ year: latestYear, index, summary, byId: new Map(summary.people.map(p => [String(p.id), p])) }))
