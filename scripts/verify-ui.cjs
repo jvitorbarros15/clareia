@@ -1802,6 +1802,21 @@ check('disabled legend rows never preview R$ 0,00', async () => {
   await page.close();
 });
 
+check('one full name in a comparison does not pull in namesakes', async () => {
+  const page = await at(1440);
+  const name = await page.evaluate(() => {
+    const words = n => n.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/).filter(w => w.length > 2);
+    const people = window.Clareia.all().map(p => ({ name: p.name, w: words(p.name) }));
+    const a = people.find(p => p.w.length > 1 && people.some(q => q !== p && q.w.some(w => p.w.includes(w))) && !people.some(q => q !== p && p.w.every(w => q.w.includes(w))));
+    return a && a.name;
+  });
+  assert.ok(name, 'a deputy who shares a name word with someone else');
+  await page.evaluate(q => window.Clareia.ask(q, false), `${name} gastou mais que?`);
+  const answer = clean(await page.locator('#answer-slot').innerText());
+  assert.match(answer, /Qual é o outro representante/, `asks for the second name: ${answer}`);
+  await page.close();
+});
+
 check('unanswerable question clears filters, says so, and resets portal state', async () => {
   const page = await at(1440, { search: `?categoria=${encodeURIComponent('TELEFONIA')}` });
   await page.locator('[data-p-uf="SP"]').click();
