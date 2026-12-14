@@ -26,27 +26,29 @@
 
 O **Clareia** transforma dados públicos sobre representantes brasileiros em uma experiência de investigação acessível e transparente. A proposta é aproximar a pergunta da evidência: encontrar um número, entender o contexto e chegar aos registros que o compõem.
 
-A interface combina direção editorial, retratos, gráficos interativos e a pergunta **“Como chegamos nisso?”**. Hoje, ela cobre as despesas da Cota para o Exercício da Atividade Parlamentar (CEAP) da Câmara dos Deputados e, separadamente, a atividade legislativa: projetos apresentados e votos nominais. Atividade legislativa mostra produção e posicionamento; ela nunca é relacionada a dinheiro.
+A interface combina direção editorial, retratos, gráficos interativos e a pergunta **“Como chegamos nisso?”**. Hoje, ela cobre as despesas da Cota para o Exercício da Atividade Parlamentar (CEAP) da Câmara dos Deputados, as despesas da cota dos senadores (CEAPS), a presença no plenário da Câmara e, separadamente, a atividade legislativa: projetos apresentados e votos nominais. Atividade legislativa mostra produção e posicionamento; ela nunca é relacionada a dinheiro.
 
 ### O que você pode explorar
 
 | Recurso | Experiência |
 | --- | --- |
-| **Busca investigativa** | Perguntas como “Quem mais gastou com passagens?” e comparações entre os representantes da amostra. As respostas usam regras locais sobre os registros publicados. |
+| **Busca investigativa** | Perguntas como “Quem mais gastou com passagens?” e comparações entre deputados. Perguntas sobre votos e projetos levam à seção certa; a busca não deduz votos. As respostas usam regras locais sobre os registros publicados. |
 | **Comparações interativas** | Ordenação por despesas, comparação lado a lado e filtros de categoria para entender como o resultado muda. |
 | **Gráficos conectados** | Composição das despesas, evolução mensal e destaques por categoria, com valores e registros acessíveis a partir da interface. |
 | **Atlas de representantes** | Mapa de hexágonos por UF de representação. Não indica onde o dinheiro foi gasto. |
 | **Fornecedores** | Fornecedores de cada categoria, com busca por nome e lista que cresce aos poucos. |
 | **Projetos de lei** | Proposições de cada deputado, separando autoria e coautoria, com situação e norma gerada quando houver. Lista com busca, cinco itens por vez. |
+| **Senadores** | Despesas da cota dos senadores (CEAPS), ranking e perfil, com as regras e as fontes próprias do Senado. |
+| **Presença** | Faltas sem justificativa no plenário da Câmara, por deputado e em ranking, como a Câmara publica. |
 | **Votações nominais** | Como cada deputado votou em cada votação nominal, com busca por assunto, tipo ou voto. |
 | **Evidências e exportação** | Painéis “Como chegamos nisso?”, do total ao deputado e do deputado a cada lançamento, com referências oficiais e download em CSV. |
 | **Acompanhamento pessoal** | Perfis salvos no navegador, sem conta. Interface responsiva e ícones para adicionar o site à tela inicial no iOS e Android. |
 
 ### Cobertura atual
 
-O site publicado cobre os deputados da legislatura 57 em 2025 e 2026, sendo 2026 um ano parcial, ainda em andamento. Um seletor de ano permite alternar entre os dois períodos.
+O site publicado cobre deputados e senadores de 2023 a 2026, sendo 2026 um ano parcial, ainda em andamento. Um seletor de ano permite alternar entre os períodos. O ano padrão e a cobertura de cada ano estão em [`/manifest.json`](https://clareia.org/manifest.json) e na página [Dados abertos](https://clareia.org/dados-abertos).
 
-- A amostra é técnica: as ordenações não representam um ranking nacional.
+- O destaque da página inicial é uma posição do ranking do recorte (maior ou menor gasto), não uma escolha editorial.
 - Os valores medem despesas registradas na CEAP no período, não o custo total nem a qualidade de um mandato.
 - Com uma cobertura de pessoas aprovada, partido e UF são os de cada mês de competência; sem ela, o site mostra o cadastro atual, marcado como “(atual)”. Quem não tem exercício confirmado no ano aparece assim, nunca com R$ 0,00.
 - Projetos de lei e votações nominais têm coletores e publicações próprios e só aparecem no site depois de aprovados. Emendas e patrimônio declarado aparecem no perfil quando a montagem inclui suas coletas auditadas. Resultados eleitorais ainda não foram integrados.
@@ -228,9 +230,9 @@ Cada navegador guarda uma chave aleatória por votação. Para cada voto, o D1 g
 
 A expansão segue a validação das fontes e das regras de cada domínio:
 
-1. Ampliar a cobertura de despesas para 2023 e 2024.
-2. Exibir as emendas depois da revisão da identificação dos autores, distinguindo ano da emenda, execução e pagamento.
-3. Incluir os senadores, com as regras e as fontes próprias do Senado.
+1. Mostrar o custo dos gabinetes (verba de gabinete), com as regras e as fontes próprias.
+2. Abrir a API pública, hoje documentada em [/api](https://clareia.org/api).
+3. Levar presença, votações e projetos também aos senadores.
 
 A busca com IA e RAG é uma direção futura: respostas numéricas deverão vir de consultas verificáveis, com contexto e fontes explícitas.
 
