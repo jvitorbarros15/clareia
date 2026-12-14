@@ -1001,6 +1001,7 @@
     const dock=$('.section-dock');
     if(!dock||dock.hidden)return;
     dock.classList.toggle('is-end',dock.scrollLeft+dock.clientWidth>=dock.scrollWidth-2);
+    dock.classList.toggle('is-start',dock.scrollLeft<=2);
   }
   async function mount() {
     const main=$('#main');
@@ -1009,8 +1010,10 @@
     // Yield between aggregating expenses and building the portal DOM.
     await new Promise(resolve => setTimeout(resolve, 0));
     $('.editorial-hero').insertAdjacentHTML('afterend', `<section id="home-following" aria-labelledby="home-following-title" hidden>${homeFollowing()}</section>`);
-    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock" aria-label="Seções da página"><a href="/rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="/presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button></nav>`);
+    main.insertAdjacentHTML('afterbegin',`<div class="page-progress" aria-hidden="true"><i></i></div><nav class="section-dock is-start" aria-label="Seções da página"><button type="button" class="dock-back" aria-label="Voltar ao início das seções" tabindex="-1">‹</button><a href="/rankings">Rankings</a><a href="#despesas">${editorial?'Gastos':'Despesas'}</a><a href="#atlas">Mapa</a>${editorial?'':'<a href="#comparacao">Comparar</a>'}<a href="#projetos">Projetos</a><a href="#votacoes">Votações</a>${window.ClareiaData.attendanceVersion?'<a href="/presenca">Presença</a>':''}<a href="#acompanhar" class="follow-nav">Acompanhar <span class="follow-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg><span id="saved-count">${state.favorites.size||''}</span></span></a><button type="button" id="dock-filter" class="dock-filter" data-action="reset" hidden></button><button type="button" class="dock-more" aria-label="Mais seções" tabindex="-1">›</button></nav>`);
     $('.section-dock')?.addEventListener('scroll',syncDockFade,{passive:true});
+    $('.dock-more')?.addEventListener('click',e=>{const d=e.currentTarget.parentElement;d.scrollBy({left:d.clientWidth*.6,behavior:reduced.matches?'auto':'smooth'});});
+    $('.dock-back')?.addEventListener('click',e=>e.currentTarget.parentElement.scrollTo({left:0,behavior:reduced.matches?'auto':'smooth'}));
     C.scopeChip();
     main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>{
       const html = id === 'despesas' && C.state.uf === uf && C.state.category === category ? spendingHTML : render();
