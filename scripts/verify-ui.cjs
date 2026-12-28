@@ -2815,7 +2815,7 @@ check('the open data page links every download, shows each SHA-256 and documents
   await page.goto(base);
   await page.waitForSelector('.footer');
   await page.locator('.footer a[href="/dados-abertos"]').click();
-  await page.waitForSelector('#main h1');
+  await page.waitForFunction(() => document.querySelector('main.text-page h1')?.innerText.trim() === 'Dados abertos');
   assert.equal(new URL(page.url()).pathname, '/dados-abertos');
   assert.equal(clean(await page.locator('#main h1').innerText()), 'Dados abertos');
   await page.waitForSelector('.doc-table a[download]');

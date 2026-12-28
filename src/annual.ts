@@ -16,7 +16,7 @@ export function unionRecords(annual:Expense[],api:Expense[]) {
   if(unknownAnnual.length)throw new Error(`O arquivo anual contém tipos sem par na API e sem revisão (${unknownAnnual.join(', ')}); publicação retida`);
   const records:Expense[]=[...pairing.matched.map(m=>({...m.annual.record,origin:'both' as const})),...pairing.onlyAnnual.map(o=>({...o.record,origin:'annual' as const})),...pairing.onlyApi.map(o=>({...o.record,origin:'api' as const}))];
   const sum=(origin:Expense['origin'])=>records.filter(r=>r.origin===origin).reduce((n,r)=>n+r.cents,0);
-  return {records,paired:pairing.matched.length,onlyAnnual:pairing.onlyAnnual.length,onlyApi:pairing.onlyApi.length,onlyApiCents:pairing.onlyApiCents,originCents:{both:sum('both'),annual:sum('annual'),api:sum('api')}};
+  return {records,pairs:pairing.matched.map(m=>[m.annual.record,m.api.record] as const),paired:pairing.matched.length,onlyAnnual:pairing.onlyAnnual.length,onlyApi:pairing.onlyApi.length,onlyApiCents:pairing.onlyApiCents,originCents:{both:sum('both'),annual:sum('annual'),api:sum('api')}};
 }
 // After the normal match, an inverted API leftover (net = -(document - glosa)) takes the annual value: it pairs with an annual row of the same key at cents = document - glosa, the same document value and the same glosa (a zero glosa may be blank in the annual file).
 export function pairApiSign(annual:Expense[],api:Expense[]):{api:Expense[];fixed:number}{
