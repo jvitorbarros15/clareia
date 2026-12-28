@@ -1067,6 +1067,8 @@ check('map starts neutral', async () => {
     }
     await page.locator('[data-p-uf=SP]').click();
     assert.equal(await page.locator('.uf-tile.selected').count(), 1, 'clicking a tile selects it');
+    // On phones the map closes behind its button once a state is chosen.
+    if (width < 800) await page.locator('[data-p=map-toggle]').click();
     await page.locator('[data-p=map-reset]').click();
     assert.equal(await page.locator('.uf-tile.selected').count(), 0, 'reset returns to neutral');
     assert.match(await text(page.locator('#atlas-detail')), /Escolha um estado/);
@@ -2804,7 +2806,7 @@ check('the open data page links every download, shows each SHA-256 and documents
   await page.goto(base);
   await page.waitForSelector('.footer');
   await page.locator('.footer a[href="/dados-abertos"]').click();
-  await page.waitForFunction(() => document.querySelector('#main h1')?.innerText.trim() === 'Dados abertos');
+  await page.waitForFunction(() => document.querySelector('main.text-page h1')?.innerText.trim() === 'Dados abertos');
   assert.equal(new URL(page.url()).pathname, '/dados-abertos');
   assert.equal(clean(await page.locator('#main h1').innerText()), 'Dados abertos');
   await page.waitForSelector('.doc-table a[download]');
