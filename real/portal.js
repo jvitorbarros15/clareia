@@ -42,6 +42,20 @@
     };
   }
   globalThis.ClareiaFollow = { diffSnapshot, newSince, SNAPSHOT_CHANGES };
+  // A direct visit lands only after the marked lists have their data: growing after the scroll moves what is on screen.
+  function whenSettled(root, run) {
+    const pending = () => root.querySelector('[data-pending]');
+    if (!pending()) return run();
+    const events = ['wheel','touchstart','keydown','pointerdown'];
+    let observer, timer;
+    const end = land => { observer.disconnect(); clearTimeout(timer); for (const type of events) removeEventListener(type, cancel); if (land) run(); };
+    const cancel = () => end(false);
+    observer = new MutationObserver(() => { if (!pending()) end(true); });
+    observer.observe(root, {subtree:true, childList:true, attributes:true, attributeFilter:['data-pending']});
+    timer = setTimeout(() => end(true), 4000);
+    for (const type of events) addEventListener(type, cancel, {passive:true});
+  }
+  globalThis.ClareiaLanding = { whenSettled };
   if (typeof window === 'undefined' || !window.Clareia) return;
   const C = window.Clareia;
   const { compact, money, number, escape: esc, icon } = C;
@@ -467,7 +481,7 @@
   }
 
   function projectSection() {
-    if(window.ClareiaData.billsApproved){queueMicrotask(hydrateActivity);return `${intro('05','Atividade do mandato','Ideias em movimento.',`PL, PLP e PEC de ${window.ClareiaData.billsYears.join(', ')}. Quantidade mostra atividade, não qualidade, e não é comparada com gastos.`)}${activitySelect('bills')}<div id="bills-list" aria-live="polite"><p class="p-small">Carregando…</p></div>`;}
+    if(window.ClareiaData.billsApproved){queueMicrotask(hydrateActivity);return `${intro('05','Atividade do mandato','Ideias em movimento.',`PL, PLP e PEC de ${window.ClareiaData.billsYears.join(', ')}. Quantidade mostra atividade, não qualidade, e não é comparada com gastos.`)}${activitySelect('bills')}<div id="bills-list" aria-live="polite"><p class="p-small" data-pending>Carregando…</p></div>`;}
     return `${intro('05','Além da quantidade','Ideias em movimento.','Apresentar um projeto é só o começo. Explore a proposta, a autoria e cada etapa do caminho.',badge('Próxima etapa'))}<div class="empty-state real-pending"><b>Projetos de lei ainda não foram coletados.</b><p>A próxima etapa traz PL, PLP e PEC da Câmara, separando autoria principal de coautoria e mostrando quais viraram lei. Nenhum número aparece aqui antes de ser conferido com a fonte oficial.</p></div>`;
   }
 
@@ -476,11 +490,11 @@
     const heading = window.ClareiaData.votesApproved
       ? intro('06','O voto e seu contexto','Como decidiram?',`Votações nominais de ${window.ClareiaData.votesYears.join(', ')}. Voto registrado não é presença nem falta.`)
       : intro('06','O voto e seu contexto','Como decidiram?','O objeto da votação vem antes do placar. Veja a etapa, o texto em discussão e a participação de cada pessoa.',badge('Próxima etapa'));
-    return `${heading}<aside class="key-vote-home" id="votacao-chave" aria-label="Última votação-chave" hidden></aside><div id="vote-activity">${voteActivity()}</div>`;
+    return `${heading}<aside class="key-vote-home" id="votacao-chave" aria-label="Última votação-chave" hidden data-pending></aside><div id="vote-activity">${voteActivity()}</div>`;
   }
   const presence=()=>`${intro('06','Sessões deliberativas','Presença no plenário',`Faltas sem justificativa em sessões deliberativas do plenário em <strong class="p-year">${esc(C.state.year)}</strong>. As faltas justificadas aparecem ao lado, separadas.`)}${C.attendanceRanking()}`;
   function voteActivity() {
-    if(window.ClareiaData.votesApproved){queueMicrotask(hydrateActivity);return `${activitySelect('votes')}<div id="votes-list" aria-live="polite"><p class="p-small">Carregando…</p></div>`;}
+    if(window.ClareiaData.votesApproved){queueMicrotask(hydrateActivity);return `${activitySelect('votes')}<div id="votes-list" aria-live="polite"><p class="p-small" data-pending>Carregando…</p></div>`;}
     return '<div class="empty-state real-pending"><b>Votações nominais ainda não foram coletadas.</b><p>A próxima etapa separa a votação do projeto da votação de requerimentos e destaques. Nenhum número aparece aqui antes de ser conferido com a fonte oficial.</p></div>';
   }
 
@@ -751,6 +765,7 @@
     syncKeyVote = clearKeyVote = undefined;
     const box = $('#votacao-chave');
     if (!box) return;
+    box.removeAttribute('data-pending');
     box.removeAttribute('role');
     box.removeAttribute('aria-roledescription');
     box.removeAttribute('aria-live');
@@ -1510,13 +1525,25 @@
   if(C.state.house==='senado'){if($('.footer'))fillFooter();syncHouse();}
   // Every section reads the monthly and supplier cells, so the page is drawn only once they are loaded.
   function mountPortal() {
+    // What a direct visit waits for is fetched beside the supplier file, not after the sections are drawn.
+    if(location.hash||['section','estado'].includes(C.parseRoute(location.pathname)?.type)){
+      const data=window.ClareiaData;
+      if(data.attendanceVersion)C.attendanceRanking();
+      if(data.votesApproved)C.loadVotesIndex().catch(()=>{});
+      if(data.billsApproved||data.votesApproved)activityData(C.person(activityPerson()).officialId).catch(()=>{});
+    }
     D.loadSuppliers().then(async ()=>{
       await mount();
       C.filterDirectory();
       updateFollowCount();
       syncHouse();
       const currentRoute=C.parseRoute(location.pathname);
-      const afterLayout=fn=>(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(fn));
+      // Two frames: the settled lists have to be painted once before the jump, or the browser counts the jump as a layout shift.
+      const afterLayout=fn=>(document.fonts?.ready??Promise.resolve()).then(()=>{const here=location.href;whenSettled($('#main'),()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(location.href===here)fn();})));});
+      // A collapsed target opens before the wait, so opening it and jumping to it are never in the same frame.
+      const landing=currentRoute?.type==='section'?currentRoute.id:currentRoute?.type==='estado'&&UF[currentRoute.uf]?'atlas':location.hash.slice(1);
+      const section=landing&&document.getElementById(landing)?.closest('#rankings,.p-section');
+      if(section)setSectionOpen(section,true);
       if(currentRoute?.type!=='section'&&location.hash)afterLayout(()=>landOnSection(location.hash.slice(1)));
       if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>landOnSection(narrow.matches?'atlas-state':'atlas'));}
       else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
