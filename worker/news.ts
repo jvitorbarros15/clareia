@@ -13,12 +13,13 @@ const text=(value:unknown):value is string=>typeof value==='string'&&value.trim(
 const newsItem=(item:any)=>!!item&&[item.topic,item.title,item.outlet,item.url,item.publishedAt].every(text)&&item.url.startsWith('https://')
   &&Number.isFinite(Date.parse(item.publishedAt))&&Array.isArray(item.outlets)&&item.outlets.every(text)&&new Set(item.outlets).size>=2;
 // The generatedAt of a publication the site can show, or null. The publisher refuses to write what this refuses to serve.
+// An empty list is valid: it hides the strip, also when the file of the last deploy still has items.
 export function newsTime(body:string,now=Date.now()):number|null{
   try{
     if(new TextEncoder().encode(body).length>NEWS_MAX_BYTES)return null;
     const feed=JSON.parse(body);
     const time=text(feed?.generatedAt)?Date.parse(feed.generatedAt):NaN;
     if(!(now-time<=NEWS_MAX_AGE&&time-now<=3600e3))return null;
-    return Array.isArray(feed.items)&&feed.items.length>=2&&feed.items.length<=6&&feed.items.every(newsItem)?time:null;
+    return Array.isArray(feed.items)&&feed.items.length!==1&&feed.items.length<=6&&feed.items.every(newsItem)?time:null;
   }catch{return null;}
 }

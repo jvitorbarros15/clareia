@@ -6,7 +6,7 @@ import {XMLParser} from 'fast-xml-parser';
 export const USER_AGENT='Clareia/1.0 (+https://clareia.org)';
 export const WINDOW_HOURS=72;
 export const SUMMARY_MAX=400;
-export const CAROUSEL_MAX=6;
+export const CAROUSEL_MAX=6,TOPIC_MAX=2;
 export const CAROUSEL_MIN_PROBABILITY=0.5;
 export const LOW_CONFIDENCE=0.25;
 export const CLUSTER_THRESHOLD=0.4;
@@ -84,25 +84,26 @@ const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,
 // Nobody reads a headline before it is published, so this list errs on the side of holding. It does not change the topic of an item.
 const HOLD=[
   // Accusation, police and courts
-  /\bprend(?:e|eu|em|eram)\b/, /\b(?:detid[oa]s?|detencao)\b/, /\bbusca e apreensao\b/, /\balvo d[aeo]s?\b/, /\bsuspeit/, /\binquerito\b/,
-  /\binvestiga(?:m|r|ndo|ram)?\b/, /\bprocessad[oa]s?\b/, /\bacus(?:a|am|ou|aram|acoes)\b/, /\bdenunci(?:a|am|ou|aram|as|ar)\b/, /\bindici(?:a|ou|amento)\b/,
-  /\bconden(?:a|am|ou|aram)\b/, /\breus\b/, /\b(?:vira|virou|virar|torna|tornou|tornar)(?:-se)? res?\b/, /\bcassa(?:do|da|r|m|cao|coes)?\b/,
-  /\bafast(?:ad[oa]s?|amento)\b/, /\btornozeleira\b/, /\bforagid[oa]s?\b/, /\bsigilo\b/, /\bbloque(?:ia|io|ou)\b.{0,20}\bbens\b/, /\bindeniza/,
+  /\bprend/, /\b(?:detid[oa]s?|detencao)\b/, /\bbusca e apreensao\b/, /\balvos?\b/, /\bsuspeit/, /\binquerito\b/,
+  /\binvestig/, /\bprocessad[oa]s?\b/, /\b(?:processo|representacao|queixa) contra\b/, /\bacus[ao]/, /\bdenunci/, /\bindici(?:a|ou)/,
+  /\bconden[aeo]/, /\breus\b/, /\b(?:vira|virou|virar|torna|tornou|tornar)(?:-se)? res?\b/, /\bcass(?:a|ou)/, /\bneg(?:a|am|ou|aram)\b/,
+  /\bafast/, /\bsuspens[oa]s?\b/, /\bexpuls/, /\btornozeleira\b/, /\bforagid[oa]s?\b/, /\bsigilo\b/, /\bbloque(?:ia|io|ou)\b.{0,20}\bbens\b/, /\bindeniza/,
   /\bjustica (?:manda|determina|decide|suspende|bloqueia)\b/, /\b(?:mpf|pgr|ministerio publico)\b/, /\bflagrad[oa]s?\b/,
   // Wrongdoing
-  /\b(?:propinas?|subornos?|peculato|rachadinha|improbidade|irregularidades?|esquema)\b/, /\bdesvi(?:o|os|ou|a|ar|ad[oa]s?)\b/, /\bfraud/,
-  /\bsuperfatur/, /\bcaixa (?:dois|2)\b/, /\bgolp(?:e|es|ista|istas)\b/, /\bassedi/, /\bestupr/, /\b(?:agress|agrid)/, /\bviolencia domestica\b/,
-  /\b(?:socos?|tapas?|cuspiu|cuspe|bebad[oa]|embriag\w*|peg[oa]s? com)\b/, /\bameac/, /\bracis/, /\b(?:homofob|transfob|nazis|pedofil|criminos|milicia)/, /\b(?:injuria|calunia|difamacao)\b/,
-  /\b(?:matou|matar|assassin\w*|homicidio|feminicidio|trafico|organizacao criminosa)\b/,
+  /\b(?:propinas?|subornos?|peculato|rachadinha|improbidade|irregularidades?|esquema)\b/, /\bdesvi/, /\broub/, /\bfraud/,
+  /\bsuperfatur/, /\bcaixa (?:dois|2)\b/, /\bgolp(?:e|es|ista|istas)\b/, /\bassedi/, /\bestupr/, /\bagr(?:ess|id|ed)/, /\bviolencia (?:domestica|sexual)\b/,
+  /\b(?:socos?|tapas?|cuspiu|cuspe|bebad[oa]|embriag\w*|peg[oa]s? com|(?:bate|bateu|bater) (?:em|n[oa]))\b/, /\b(?:espanc|atir(?:a|ou)\b)/, /\bameac/, /\bracis/, /\b(?:homofob|transfob|nazis|pedofil|criminos|milicia)/, /\b(?:injuria|calunia|difamacao)\b/,
+  /\b(?:matou|matar|assassin\w*|homicidio|feminicidio|trafico|organizacao criminosa)\b/, /(?<!\bzona da )\bmata\b(?! (?:atlantica|ciliar))/,
   // Insults and loaded words, which would read as Clareia taking a side
-  /\b(?:ladr(?:ao|a|oes)|bandid[oa]s?|corrupt[oa]s?|genocidas?|mentiros[oa]s?|canalhas?|fascistas?)\b/, /\b(?:mente|mentiu|mentiras?|fake news)\b/,
-  /\bcham(?:a|am|ou|aram)\b.{0,60}\bde\b/, /\b(?:xing|ofend|ofensa)/, /\b(?:ataca|atacam|atacou|atacar|ataques?)\b/,
-  /\b(?:vergonh|escandalo)/, /\b(?:farra|mamata|regalias?)\b/,
+  /\b(?:ladr(?:ao|a|oes)|bandid[oa]s?|corrupt[oa]s?|genocidas?|mentiros[oa]s?|canalhas?|fascistas?|traidor(?:a|as|es)?|covardes?|hipocritas?|vagabund[oa]s?|idiotas?|imbeci(?:l|s))\b/, /\b(?:mente|mentiu|mentiras?|fake news)\b/,
+  /\bcham\w*\b.{0,60}\bde\b/, /\b(?:xing|ofend|ofensa)/, /\bata(?:c|qu)/,
+  /\b(?:vergonh|escandalo|polemic|revolt)/, /\b(?:farra|mamata|regalias?)\b/,
   // Opinion pieces and voting polls
   /^(?:opiniao|analise|editorial|coluna|artigo|charge)\b/, /\| ?(?:opiniao|analise|coluna)\b/,
-  /\b(?:intencao de voto|intencoes de voto|datafolha|quaest)\b/,
+  /\b(?:intencao de voto|intencoes de voto|pesquisa eleitoral|datafolha|quaest|ipec|atlas ?intel|parana pesquisas|poderdata|real time big data|vox populi)\b/,
+  /\b(?:des)?aprovacao d[eo] (?:governo|lula)\b/,
 ];
-const OPINION_PATH=/\/(?:opiniao|editorial|colunas?|colunistas?|blogs?|charges?)\//i;
+const OPINION_PATH=/\/(?:opiniao|editorial|colunas?|colunistas?|blogs?|charges?|analises?|vozes)[-\/]/i;
 export const needsApproval=(title:string,url='')=>{
   const normalized=normalize(title).replace(/\s+/g,' ');
   return OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...HOLD].some(keyword=>keyword.test(normalized));
@@ -288,19 +289,21 @@ export function topicOf(members:ClassifiedItem[]):Topic{
 export function buildClusters(groups:ClassifiedItem[][]):Cluster[]{
   return groups.map(items=>{
     const topic=topicOf(items),outlets=[...new Set(items.map(i=>i.outletName))],pool=items.filter(i=>i.topic===topic);
-    return {id:items[0].clusterId,topic,items,outlets,latest:items.reduce((m,i)=>i.publishedAt>m?i.publishedAt:m,''),important:outlets.length>=2,representative:pool[0]??items[0]};
+    // A column counts as an outlet that covered the fact, but the headline shown comes from a news item when there is one.
+    return {id:items[0].clusterId,topic,items,outlets,latest:items.reduce((m,i)=>i.publishedAt>m?i.publishedAt:m,''),important:outlets.length>=2,representative:pool.find(i=>!OPINION_PATH.test(i.url))??pool[0]??items[0]};
   });
 }
 
 const awaitsApproval=(c:Cluster)=>c.topic==='justica'||needsApproval(c.representative.title,c.representative.url);
 export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
-  const perTopic=new Map<Topic,number>();
+  const perTopic=new Map<string,number>();
   return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE&&c.representative.probability>=CAROUSEL_MIN_PROBABILITY)
     .sort((a,b)=>b.latest.localeCompare(a.latest)||a.id.localeCompare(b.id))
     .filter(c=>{
-      const count=perTopic.get(c.topic)??0;
-      if(count>=2)return false;
-      perTopic.set(c.topic,count+1);
+      // Held groups have slots of their own: they must not take the place of a group that can be published.
+      const key=c.topic+(awaitsApproval(c)?' retido':''),count=perTopic.get(key)??0;
+      if(count>=TOPIC_MAX)return false;
+      perTopic.set(key,count+1);
       return true;
     })
     // justica waits for the owner's approval at publication, so it must not push other topics out of the run.

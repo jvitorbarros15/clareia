@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {readNewsPublication} from '../src/news-publication.ts';
+import {needsApproval} from '../src/news.ts';
 
 const now = Date.parse('2026-12-10T14:00:00Z');
 const generatedAt = new Date(now).toISOString();
@@ -110,7 +111,58 @@ test('news publication keeps ordinary legislative headlines', async t => {
   const items = [
     'Senado aprova orçamento anual', 'Congresso votou a reforma tributária', 'Emendas de relator ganham código único',
     'Pauta da semana inclui audiência pública', 'Câmara aprova PEC da segurança em primeiro turno', 'Deputado apresenta projeto sobre a Mata Atlântica',
-  ].map((title, n) => ({...item, title, url: `https://camara.example/noticia/${n}`}));
+  ].map((title, n) => ({...item, topic: ['votacao', 'projeto', 'agenda'][n % 3], title, url: `https://camara.example/noticia/${n}`}));
   await run('news-20261210-1200', JSON.stringify({generatedAt, items}));
   assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items}});
+});
+
+test('the hold rule covers the other forms of a word, and not the words that only look like it', () => {
+  for (const title of [
+    'Deputado Fulano agrediu jornalista na Câmara', 'Jornalista é agredido por deputado Fulano', 'Câmara cassou o mandato de Fulano',
+    'Deputados cassados recorrem ao plenário', 'Corregedor quer prender deputado Fulano', 'Corregedoria investigou deputado Fulano por dois anos',
+    'Deputado Fulano vai acusar ministro na CPI', 'Relator quer condenar deputado Fulano no Conselho de Ética', 'Câmara afasta deputado Fulano por 60 dias',
+    'Deputado Fulano foi atacado por colega', 'Ministra foi chamada de burra por deputado Fulano', 'Senador Fulano desviaria emendas, diz relatório',
+    'Deputado Fulano nega ter recebido dinheiro de empresário', 'Conselho de Ética abre processo contra deputado Fulano', 'Deputado é alvo no Conselho de Ética',
+    'Deputado Fulano é suspenso por 30 dias', 'Deputado Fulano é expulso do PL', 'Senador responde por violência sexual', 'Deputado bateu na ex-mulher',
+    'Deputado Fulano espancou vizinho', 'Senador atirou em vizinho', 'Deputado mata ciclista em Brasília', 'Senador roubou dinheiro público, diz colega',
+    'Paraná Pesquisas: Lula tem 40% e governador 35%', 'Pesquisa Ipec mostra Lula à frente', 'AtlasIntel: aprovação de Lula cai', 'Aprovação do governo sobe para 45%',
+    'Senador Sicrano é traidor, diz líder', 'Fala de deputada sobre mulheres gera revolta',
+  ]) assert.equal(needsApproval(title), true, title);
+  for (const title of [
+    'Câmara aprova suspensão do pagamento da dívida do Rio Grande do Sul', 'Senado vota projeto que libera cassinos', 'Comissão debate poluição acústica nas cidades',
+    'Câmara aprova projeto contra a violência nas escolas', 'Senado aprova proteção da Mata Atlântica', 'Emenda leva asfalto à Zona da Mata',
+    'Congresso analisa imposto do leite condensado', 'Câmara aprova regra para agregados familiares',
+  ]) assert.equal(needsApproval(title), false, title);
+});
+
+test('the hold rule reads opinion pages from the URL', () => {
+  for (const url of [
+    'https://www.estadao.com.br/politica/blog-do-fulano/camara/', 'https://www.estadao.com.br/politica/coluna-do-estadao/camara/', 'https://jovempan.example/opiniao-jovem-pan/camara',
+    'https://www.gazetadopovo.com.br/vozes/fulano/camara/', 'https://www.poder360.com.br/analise/camara/', 'https://www.metropoles.com/colunas/grande-angular/camara',
+  ]) assert.equal(needsApproval('O que esperar da Câmara', url), true, url);
+  for (const url of [
+    'https://g1.globo.com/politica/noticia/2026/12/28/camara.ghtml', 'https://www1.folha.uol.com.br/poder/2026/12/camara.shtml', 'https://www.estadao.com.br/politica/camara/',
+    'https://www.camara.leg.br/noticias/1-camara/', 'https://www12.senado.leg.br/noticias/materias/2026/12/28/senado',
+  ]) assert.equal(needsApproval('Câmara vota projeto', url), false, url);
+});
+
+test('news publication never shows a blocked URL, even an approved one, and stops when the list is unreadable', async t => {
+  const {root, run} = await setup(t), third = {...item, topic: 'agenda', title: 'Pauta da semana', url: 'https://camara.example/pauta'};
+  await run('news-20261210-1200', JSON.stringify({generatedAt, items: [item, another, third]}));
+  await fs.writeFile(path.join(root, 'approved.json'), JSON.stringify([another.url]));
+  await fs.writeFile(path.join(root, 'blocked.json'), JSON.stringify([another.url]));
+  assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [item, third]}});
+  for (const broken of ['{', '{}', '[1]']) {
+    await fs.writeFile(path.join(root, 'blocked.json'), broken);
+    assert.deepEqual(await readNewsPublication(root, now), {reason: 'blocked.json ilegível ou inválido'}, broken);
+  }
+});
+
+test('news publication shows two items per topic at most, also when held ones were approved', async t => {
+  const {root, run} = await setup(t), politics = ['Lula ataca Congresso', 'Datafolha: Lula lidera', 'Lula anuncia reforma', 'Planalto fecha acordo']
+    .map((title, n) => ({...another, title, url: `https://brasil.example/${n}`}));
+  await run('news-20261210-1200', JSON.stringify({generatedAt, items: [...politics, item]}));
+  assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [politics[2], politics[3], item]}});
+  await fs.writeFile(path.join(root, 'approved.json'), JSON.stringify([politics[0].url]));
+  assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [politics[0], politics[2], item]}});
 });

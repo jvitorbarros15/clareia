@@ -992,6 +992,7 @@
       <p>Lemos os feeds RSS públicos de 11 veículos: Agência Câmara, Agência Senado, Agência Brasil, Folha, Estadão, G1, UOL, Poder360, piauí, CNN Brasil e Metrópoles.</p>
       <p>Agrupamos manchetes sobre o mesmo fato e só mostramos fatos cobertos por pelo menos 2 veículos diferentes nas últimas 72 h.</p>
       <p>Regras de palavras-chave selecionam assuntos do Congresso e da política brasileira. Mostramos até dois fatos por tema. Nunca vinculamos notícias a perfis de deputados ou senadores.</p>
+      <p>Manchetes sobre crime, Justiça, acusação, ataque pessoal, opinião ou pesquisa eleitoral ficam de fora até uma revisão manual.</p>
     </div>`));
     reduced.addEventListener('change', syncPlayback);
     document.addEventListener('visibilitychange', syncNews);

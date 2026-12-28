@@ -375,6 +375,10 @@ test('a static file newer than the stored publication wins, for GET and HEAD',as
   assert.equal(r.headers.get('X-From'),'asset');assert.equal(await r.text(),file);
   assert.equal((await getNews(feed(3600e3),file,'HEAD')).headers.get('X-From'),'asset');
 });
+test('an empty stored publication hides the strip even when the file of the deploy has items',async()=>{
+  const empty=feed(0,{items:[]}),r=await getNews(empty,feed(3600e3));
+  assert.equal(r.headers.get('X-From'),null);assert.equal(await r.text(),empty);
+});
 test('/news.json behaves as before when the stored publication cannot be served',async()=>{
   const valid=JSON.parse(feed());
   const bad:[string,string|null|Error|undefined][]=[

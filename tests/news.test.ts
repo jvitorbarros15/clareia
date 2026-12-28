@@ -170,6 +170,19 @@ test('the carousel keeps the two newest important clusters per topic',()=>{
   assert.deepEqual(pickCarousel(clusters.reverse()).map(c=>c.id),['c0','c1','c3']);
 });
 
+test('held clusters do not take the topic slots of clusters that can be published',()=>{
+  const held=(n:number,h:number)=>pair(n,'politica',h).map(i=>({...i,title:'Lula ataca '+i.title}));
+  const clusters=buildClusters(clusterItems([...held(0,1),...held(1,2),...held(2,3),...pair(3,'politica',4),...pair(4,'politica',5),...pair(5,'politica',6)]).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
+  assert.equal(clusters.length,6);
+  assert.deepEqual(pickCarousel(clusters).map(c=>c.id),['c0','c1','c3','c4']);
+});
+test('the headline shown comes from a news item when a column is the newest item of the cluster',()=>{
+  const [a,b]=pair(0,'votacao',1),column={...a,publishedAt:NOW.toISOString(),url:'https://g1.test/colunas/fulano/1'};
+  const [c]=buildClusters([[column,b]]);
+  assert.equal(c.representative.url,b.url);assert.equal(c.outlets.length,2);
+  assert.equal(buildClusters([[column]])[0].representative.url,column.url);
+});
+
 test('a cluster enters the carousel only if its representative has topic probability of at least 0.5',()=>{
   const cluster=(n:number,probability:number)=>pair(n,'votacao',n+1).map(i=>({...i,probability}));
   const clusters=buildClusters(clusterItems([...cluster(0,0.49),...cluster(1,0.5),...cluster(2,0.9)]).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
