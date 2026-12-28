@@ -366,10 +366,29 @@ body[data-model=editorial] .atlas-detail{padding:32px 0 32px 40px}
 @media (max-width:800px){
   body[data-model=editorial] .atlas-grid{grid-template-columns:1fr}
   body[data-model=editorial] .map-canvas{display:flex;flex-direction:column;padding:20px 16px;margin:0 -16px}
-  body[data-model=editorial] .map-canvas>.map-select{order:-1;margin:0 0 16px}
+  body[data-model=editorial] .map-canvas>.map-select{margin:0 0 16px}
   body[data-model=editorial] .atlas-detail{padding:28px 0 0}
 }
 body[data-model=editorial] .atlas-detail{align-self:start}
+.atlas-detail .atlas-title{margin:0 0 15px;max-width:340px;font:400 20px/1.15 var(--serif);letter-spacing:-.4px}
+@media (max-width:800px){
+  #atlas:has(.has-state)>.p-section-intro{display:none}
+  body[data-model=editorial] .has-state .atlas-detail{padding-top:0}
+  body[data-model=editorial] .map-canvas[hidden]{display:none}
+  body[data-model=editorial] .has-state .map-canvas{margin-bottom:16px}
+  .atlas-row{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}
+  .atlas-row>div{flex:1;min-width:0}
+  .atlas-detail .atlas-row .atlas-title{margin:0;font-size:24px}
+  .atlas-row .atlas-numbers{flex-direction:column;gap:8px;margin:12px 0 0}
+  .atlas-row .atlas-numbers strong{font-size:24px;line-height:1.2}
+  .atlas-row .atlas-numbers span{display:block;line-height:1.35}
+  .atlas-mini{flex:none;width:112px;min-height:44px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--accent);font:600 13px/1.3 var(--sans);cursor:pointer}
+  .atlas-mini:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .mini-map{display:block;width:100%;height:auto;margin-bottom:6px;fill:var(--line)}
+  .mini-map .selected{fill:var(--accent);stroke:var(--accent);stroke-width:14}
+}
+/* A collapsed section keeps its title, or nothing would say what it holds. */
+@media (max-width:560px){#atlas:not(.is-open):has(.has-state)>.p-section-intro{display:block}}
 
 /* Mobile pass on the closing sections. */
 body[data-model=editorial] .linked-totals strong{font:400 32px/1.1 var(--serif);letter-spacing:-.02em}
