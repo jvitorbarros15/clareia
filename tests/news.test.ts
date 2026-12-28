@@ -138,7 +138,7 @@ test('cluster topic is the majority and a tie goes to the in-scope topic',()=>{
 });
 
 const pair=(n:number,topic:Topic,hours:number)=>{
-  const words=['orcamento anual comissao mista','reforma tributaria regulamentacao imposto','emendas rastreio codigo unico','agenda semana plenario sessao','maioridade penal comissao constituicao','agencias reguladoras quarentena indicacao'][n];
+  const words=['orcamento anual comissao mista','reforma tributaria regulamentacao imposto','emendas rastreio codigo unico','sessao agenda semana plenario','comissao maioridade penal constituicao','senado agencias reguladoras quarentena'][n];
   return [item('g1',`${words} ${n}a`,hours,topic),item('folha',`${words} ${n}b`,hours+1,topic)];
 };
 test('the carousel keeps at most 4 important in-scope clusters, newest first, one representative each',()=>{
@@ -168,6 +168,19 @@ test('the carousel keeps the two newest important clusters per topic',()=>{
   const clusters=buildClusters(clusterItems(all).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
   assert.ok(clusters.every(c=>c.important));
   assert.deepEqual(pickCarousel(clusters.reverse()).map(c=>c.id),['c0','c1','c3']);
+});
+
+test('held clusters do not take the topic slots of clusters that can be published',()=>{
+  const held=(n:number,h:number)=>pair(n,'politica',h).map(i=>({...i,title:'Lula ataca '+i.title}));
+  const clusters=buildClusters(clusterItems([...held(0,1),...held(1,2),...held(2,3),...pair(3,'politica',4),...pair(4,'politica',5),...pair(5,'politica',6)]).map((g,i)=>g.map(it=>({...it,clusterId:'c'+i}))));
+  assert.equal(clusters.length,6);
+  assert.deepEqual(pickCarousel(clusters).map(c=>c.id),['c0','c1','c3','c4']);
+});
+test('the headline shown comes from a news item when a column is the newest item of the cluster',()=>{
+  const [a,b]=pair(0,'votacao',1),column={...a,publishedAt:NOW.toISOString(),url:'https://g1.test/colunas/fulano/1'};
+  const [c]=buildClusters([[column,b]]);
+  assert.equal(c.representative.url,b.url);assert.equal(c.outlets.length,2);
+  assert.equal(buildClusters([[column]])[0].representative.url,column.url);
 });
 
 test('a cluster enters the carousel only if its representative has topic probability of at least 0.5',()=>{

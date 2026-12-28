@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {CAROUSEL_MAX, OUT_OF_SCOPE, TOPICS, mentionsCrime} from './news.ts';
+import {CAROUSEL_MAX, OUT_OF_SCOPE, TOPICS, TOPIC_MAX, needsApproval} from './news.ts';
 import type {Topic} from './news.ts';
 
 type NewsItem = {
@@ -27,11 +27,42 @@ function publicItem(value: unknown): NewsItem[] {
   return [{topic, title, outlet, url, publishedAt, outlets}];
 }
 
+export async function readBlocked(root: string): Promise<string[]> {
+  let text;
+  try {
+    text = await fs.readFile(path.join(root, 'blocked.json'), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  const list: unknown = JSON.parse(text);
+  if (!Array.isArray(list) || !list.every(nonempty)) throw new Error('blocked.json não é uma lista de URLs');
+  return list;
+}
+
+type Clustered = {url?: unknown; sources?: unknown};
+// Every address of one story: the item shown and the other outlets that covered it.
+export function storyUrls(value: unknown): string[] {
+  const {url, sources} = (value ?? {}) as Clustered;
+  return [url, ...Array.isArray(sources) ? sources.map(source => (source as Clustered | null)?.url) : []].filter(nonempty);
+}
+async function newestFolder(root: string): Promise<string | undefined> {
+  const entries = await fs.readdir(root, {withFileTypes: true});
+  return entries.filter(entry => entry.isDirectory() && entry.name.startsWith('news-')).map(entry => entry.name).sort().at(-1);
+}
+export async function newestStories(root: string): Promise<string[][]> {
+  try {
+    const newest = await newestFolder(root), run = newest && JSON.parse(await fs.readFile(path.join(root, newest, 'carousel.json'), 'utf8'));
+    return Array.isArray(run?.items) ? run.items.map(storyUrls) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function readNewsPublication(root: string, now = Date.now()): Promise<{news: Publication} | {reason: string}> {
   let newest;
   try {
-    const entries = await fs.readdir(root, {withFileTypes: true});
-    newest = entries.filter(entry => entry.isDirectory() && entry.name.startsWith('news-')).map(entry => entry.name).sort().at(-1);
+    newest = await newestFolder(root);
   } catch (error) {
     return {reason: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'nenhuma pasta de coleta' : 'pasta de coleta ilegível'};
   }
@@ -45,7 +76,7 @@ export async function readNewsPublication(root: string, now = Date.now()): Promi
   }
   if (!dated(run?.generatedAt) || !Array.isArray(run?.items)) return {reason: 'carousel.json inválido'};
   if (now - Date.parse(run.generatedAt) > 72 * 3600e3) return {reason: 'coleta com mais de 72 h'};
-  // Headlines about crime and courts name people; they reach the home only after the owner lists their URL
+  // Headlines about crime, courts, accusations and opinion name people; they reach the home only after the owner lists their URL
   // in approved.json at the root of the collections, which outlives each new collection folder.
   let approved = new Set<string>();
   try {
@@ -55,8 +86,21 @@ export async function readNewsPublication(root: string, now = Date.now()): Promi
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('approved.json ilegível; nenhuma notícia de crime ou tribunal será publicada');
   }
-  const held = (item: NewsItem) => (item.topic === 'justica' || mentionsCrime(item.title)) && !approved.has(item.url);
-  const items = run.items.flatMap(publicItem).filter((item: NewsItem) => !held(item)).slice(0, CAROUSEL_MAX);
+  // URLs the owner took off the air. If the list cannot be read, nothing is published.
+  let blocked = new Set<string>();
+  try {
+    blocked = new Set(await readBlocked(root));
+  } catch {
+    return {reason: 'blocked.json ilegível ou inválido'};
+  }
+  const held = (item: NewsItem) => (item.topic === 'justica' || needsApproval(item.title, item.url)) && !approved.has(item.url);
+  const perTopic = new Map<string, number>();
+  const items = run.items.filter((raw: unknown) => !storyUrls(raw).some(url => blocked.has(url))).flatMap(publicItem).filter((item: NewsItem) => {
+    if (held(item)) return false;
+    const count = perTopic.get(item.topic) ?? 0;
+    perTopic.set(item.topic, count + 1);
+    return count < TOPIC_MAX;
+  }).slice(0, CAROUSEL_MAX);
   if (items.length < 2) return {reason: 'menos de 2 itens válidos'};
   return {news: {generatedAt: run.generatedAt, items}};
 }

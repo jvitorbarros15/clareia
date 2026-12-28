@@ -6,7 +6,7 @@ import {XMLParser} from 'fast-xml-parser';
 export const USER_AGENT='Clareia/1.0 (+https://clareia.org)';
 export const WINDOW_HOURS=72;
 export const SUMMARY_MAX=400;
-export const CAROUSEL_MAX=6;
+export const CAROUSEL_MAX=6,TOPIC_MAX=2;
 export const CAROUSEL_MIN_PROBABILITY=0.5;
 export const LOW_CONFIDENCE=0.25;
 export const CLUSTER_THRESHOLD=0.4;
@@ -79,9 +79,51 @@ const RULE_KEYWORDS={
   ],
 };
 
-const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+// NFKD turns full-width letters into plain ones; soft hyphens and zero-width marks would split a word the rules look for.
+const normalize=(text:string)=>text.normalize('NFKD').replace(/[\u0300-\u036f\u00ad\u200b-\u200d\u2060\ufeff]/g,'').toLowerCase();
 
-export const mentionsCrime=(text:string)=>{const normalized=normalize(text).replace(/\s+/g,' ');return RULE_KEYWORDS.crime.some(keyword=>keyword.test(normalized));};
+// Nobody reads a headline before it is published, so this list errs on the side of holding. It does not change the topic of an item.
+const HOLD=[
+  // One person in the headline: praise or blame for a named politician is never published without a reading. Plurals and the houses stay.
+  /\b(?:deputad[oa]|senadora?|ministr[oa]|vereadora?|lula|bolsonaro|(?:ex-)?assessora?)\b/,
+  // Accusation, police and courts
+  /\bprend/, /\b(?:detid[oa]s?|detencao)\b/, /\bbusca e apreensao\b/, /\balvos?\b/, /\bsuspeit/, /\binquerito\b/,
+  /\binvestig/, /\bprocessad[oa]s?\b/, /\b(?:processo|representacao|queixa) contra\b/, /\bacus[ao]/, /\bdenunci/, /\bindici(?:a|ou)/,
+  /\bconden[aeo]/, /\breus\b/, /\b(?:vira|virou|virar|torna|tornou|tornar)(?:-se)? res?\b/, /\bcass(?:a|ou)/, /\bneg(?:a|am|ou|aram)\b/,
+  /\bafast/, /\bsuspens[oa]s?\b/, /\bexpuls/, /\btornozeleira\b/, /\bforagid[oa]s?\b/, /\bsigilo\b/, /\bbloque(?:ia|io|ou)\b.{0,20}\bbens\b/, /\bindeniza/,
+  /\bjustica (?:manda|determina|decide|suspende|bloqueia)\b/, /\b(?:mpf|pgr|ministerio publico)\b/, /\bflagrad[oa]s?\b/,
+  // Wrongdoing
+  /\b(?:propinas?|subornos?|peculato|rachadinha|improbidade|irregularidades?|esquema)\b/, /\bdesvi/, /\broub/, /\bfraud/,
+  /\bsuperfatur/, /\bcaixa (?:dois|2)\b/, /\bgolp(?:e|es|ista|istas)\b/, /\bassedi/, /\bestupr/, /\bagr(?:ess|id|ed)/, /\bviolencia (?:domestica|sexual)\b/,
+  /\b(?:socos?|tapas?|cuspiu|cuspe|bebad[oa]|embriag\w*|peg[oa]s? com|(?:bate|bateu|bater) (?:em|n[oa]))\b/, /\b(?:espanc|atir(?:a|ou)\b)/, /\bameac/, /\bracis/, /\b(?:homofob|transfob|nazis|pedofil|criminos|milicia)/, /\b(?:injuria|calunia|difamacao)\b/,
+  /\b(?:matou|matar|assassin\w*|homicidio|feminicidio|trafico|organizacao criminosa)\b/, /(?<!\bzona da )\bmata\b(?! (?:atlantica|ciliar))/,
+  // Insults and loaded words, which would read as Clareia taking a side
+  /\b(?:ladr(?:ao|a|oes)|bandid[oa]s?|corrupt[oa]s?|genocidas?|mentiros[oa]s?|canalhas?|fascistas?|traidor(?:a|as|es)?|covardes?|hipocritas?|vagabund[oa]s?|idiotas?|imbeci(?:l|s))\b/, /\b(?:mente|mentiu|mentiras?|fake news)\b/,
+  /\bcham\w*\b.{0,60}\bde\b/, /\b(?:xing|ofend|ofensa)/, /\bata(?:c|qu)/,
+  /\b(?:vergonh|escandalo|polemic|revolt|vexame|deton|humilh|debocha|surt[ao]|chantag)/, /\b(?:farra|mamata|regalias?|privilegios?|lagosta|bate-boca|briga|empurr(?:a|am|ou|oes|ao)|chut(?:a|am|ou))\b/,
+  /\b(?:nepotismo|soneg|embols|enriquec|lavagem de dinheiro|quebra de decoro)/, /\bcompra(?:r|m|va)? (?:de )?votos\b/, /\bcomprou votos\b/,
+  // Tone about the houses themselves
+  /\b(?:horror|inimig|impunidade|mordaca|balcao de negocios|orcamento secreto)/, /\bcompra\w* (?:de |o )?apoio\b/,
+  // Opinion pieces and voting polls
+  /^(?:opiniao|analise|editorial|coluna|artigo|charge)\b/, /\| ?(?:opiniao|analise|coluna)\b/,
+  /\b(?:intencao de voto|intencoes de voto|pesquisa eleitoral|datafolha|quaest|ipec|atlas ?intel|parana pesquisas|poderdata|real time big data|vox populi)\b/,
+  /\b(?:des)?aprovacao d[eo] (?:governo|lula)\b/,
+];
+// A word list cannot know every politician by name, so only a headline about an institution or its work goes out unread. "Senado: Fulano..." is about Fulano.
+const INSTITUTION=/^(?:[ao]s? )?(?:camara(?! legislativa| municipal)|senado|congresso|plenario|comissao|cpi|cpmi|deputad[oa]s(?= )|senador[ae]s|parlamentares|governo|planalto|orcamento|pec|pl(?= \d)|plp|mp(?= \d)|medidas? provisorias?|projetos?|emendas?|pauta|votacao|sessao|reforma|lei)\b(?!:)/;
+// Headlines are in sentence case, so a capital after the first word is a proper name. Only these names go out unread; a person or a party does not.
+const NAMES=new Set(('a o as os camara deputados senado senadores federal congresso nacional plenario comissao cpi cpmi ccj cae conselho etica mesa diretora '
+  +'governo uniao planalto executivo legislativo judiciario ministerio fazenda saude educacao previdencia constituicao justica stf supremo tse tcu '
+  +'orcamento loa ldo diretrizes orcamentarias lei pec pl plp mp r pix imposto renda ir inss sus fgts fundeb mei simples bolsa familia banco central '
+  +'brasil brasilia estado estados df rio grande sul norte nordeste sudeste amazonia mata atlantica zona dia natal').split(' '));
+const namesSomeone=(title:string)=>title.trim().split(/[\s/\u2010-\u2015-]+/).slice(1).some(word=>{
+  const name=word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu,'');return /(?:^|['’])\p{Lu}/u.test(name)&&!NAMES.has(normalize(name));
+});
+const OPINION_PATH=/\/\/piaui\.|\/(?:forum-opiniao|opiniao|editorial|colunas?|colunistas?|blogs?|charges?|analises?|vozes)[-\/]/i;
+export const needsApproval=(title:string,url='')=>{
+  const normalized=normalize(title).replace(/\s+/g,' ');
+  return !INSTITUTION.test(normalized)||namesSomeone(title)||OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...RULE_KEYWORDS.elsewhere,...HOLD].some(keyword=>keyword.test(normalized));
+};
 
 export function classifyByRules(text:string):Classification{
   const normalized=normalize(text).replace(/\s+/g,' ');
@@ -263,19 +305,21 @@ export function topicOf(members:ClassifiedItem[]):Topic{
 export function buildClusters(groups:ClassifiedItem[][]):Cluster[]{
   return groups.map(items=>{
     const topic=topicOf(items),outlets=[...new Set(items.map(i=>i.outletName))],pool=items.filter(i=>i.topic===topic);
-    return {id:items[0].clusterId,topic,items,outlets,latest:items.reduce((m,i)=>i.publishedAt>m?i.publishedAt:m,''),important:outlets.length>=2,representative:pool[0]??items[0]};
+    // A column counts as an outlet that covered the fact, but the headline shown comes from a news item when there is one.
+    return {id:items[0].clusterId,topic,items,outlets,latest:items.reduce((m,i)=>i.publishedAt>m?i.publishedAt:m,''),important:outlets.length>=2,representative:pool.find(i=>!OPINION_PATH.test(i.url))??pool[0]??items[0]};
   });
 }
 
-const awaitsApproval=(c:Cluster)=>c.topic==='justica'||mentionsCrime(c.representative.title);
+const awaitsApproval=(c:Cluster)=>c.topic==='justica'||needsApproval(c.representative.title,c.representative.url);
 export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
-  const perTopic=new Map<Topic,number>();
+  const perTopic=new Map<string,number>();
   return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE&&c.representative.probability>=CAROUSEL_MIN_PROBABILITY)
     .sort((a,b)=>b.latest.localeCompare(a.latest)||a.id.localeCompare(b.id))
     .filter(c=>{
-      const count=perTopic.get(c.topic)??0;
-      if(count>=2)return false;
-      perTopic.set(c.topic,count+1);
+      // Held groups have slots of their own: they must not take the place of a group that can be published.
+      const key=c.topic+(awaitsApproval(c)?' retido':''),count=perTopic.get(key)??0;
+      if(count>=TOPIC_MAX)return false;
+      perTopic.set(key,count+1);
       return true;
     })
     // justica waits for the owner's approval at publication, so it must not push other topics out of the run.
@@ -312,7 +356,7 @@ export function reviewMarkdown(r:RunResult):string{
     `# Revisão ${r.runId}`,'',
     `Itens mantidos: ${r.items.length}. Grupos importantes: ${r.clusters.filter(c=>c.important).length}. No carrossel: ${r.carousel.length}.`,'',
     `## Carrossel (${r.carousel.length})`,'',...(r.carousel.length?r.carousel.map(c=>`- ${c.representative.title} (${c.topic}, ${Math.round(Math.min(...c.items.filter(i=>i.topic===c.topic).map(i=>i.confidence))*100)}% de confiança da regra no pior item) - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum item importante em escopo.']),'',
-    `## Justiça aguardando aprovação (${held.length})`,'','Só entram na home as URLs listadas em approved.json na pasta das coletas (data/private/news/approved.json), por exemplo ["https://..."]. Manchetes de outros temas com palavras de crime também ficam retidas até a aprovação.','',...(held.length?held.map(c=>`- ${c.representative.title} - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum.']),'',
+    `## Justiça aguardando aprovação (${held.length})`,'','Só entram na home as URLs listadas em approved.json na pasta das coletas (data/private/news/approved.json), por exemplo ["https://..."]. Manchetes de outros temas com palavras de crime, acusação, ataque ou opinião também ficam retidas até a aprovação.','',...(held.length?held.map(c=>`- ${c.representative.title} - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum.']),'',
     `## Feeds com falha ou aviso (${failed.length})`,'',...(failed.length?failed.map(f=>`- ${f.outlet} ${f.url}: ${f.ok?'aviso':'FALHA'}${f.error?' - '+f.error:''}`):['Nenhum.']),'',
     `## Fontes sem feed público (${r.noFeed.length})`,'',...(r.noFeed.length?r.noFeed.map(s=>`- ${s.name}: ${s.note??'sem feed'}`):['Nenhuma.']),'',
     `## Tema em escopo com confiança da regra abaixo de ${LOW_CONFIDENCE*100}% (${low.length})`,'',...(low.length?low.map(line):['Nenhum.']),'',

@@ -1,4 +1,5 @@
 import {servePoll,type PollEnv} from './polls.ts';
+import {NEWS_HEADERS,NEWS_KEY,newsTime} from './news.ts';
 
 type Assets={fetch(request:Request):Promise<Response>};
 
@@ -45,8 +46,26 @@ export async function serve(request:Request,assets:Assets):Promise<Response>{
   if((request.method==='GET'||request.method==='HEAD')&&APP_ROUTE.test(url.pathname))return withAsset(request,assets,'/');
   return withAsset(request,assets,'/404');
 }
+type News={get(key:string):Promise<string|null>};
+async function assetNewsTime(url:string,assets:Assets):Promise<number>{
+  try{
+    const response=await assets.fetch(new Request(url));
+    return response.status===200?Date.parse((await response.json()).generatedAt):NaN;
+  }catch{return NaN;}
+}
+export async function serveNews(request:Request,env:{ASSETS:Assets;NEWS?:News}):Promise<Response>{
+  if(env.NEWS&&(request.method==='GET'||request.method==='HEAD')){
+    try{
+      const body=await env.NEWS.get(NEWS_KEY),time=body===null?null:newsTime(body);
+      // A deploy can carry a newer collection than the last one published.
+      if(time!==null&&!(await assetNewsTime(request.url,env.ASSETS)>time))
+        return new Response(request.method==='HEAD'?null:body,{headers:NEWS_HEADERS});
+    }catch{}
+  }
+  return serve(request,env.ASSETS);
+}
 type Visits={writeDataPoint(point:{blobs:string[];indexes:string[];doubles:number[]}):void};
-type Env=PollEnv&{VISITS?:Visits};
+type Env=PollEnv&{VISITS?:Visits;NEWS?:News};
 const BOT=/bot|crawl|spider|headless/i;
 const IP_HOST=/^[\d.]+$|^\[/;
 // Cloud and hosting networks: AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode/Akamai, Vultr, Hetzner, OVH, Contabo, Alibaba, Tencent, Huawei Cloud.
@@ -86,6 +105,7 @@ export async function serveEmbed(request:Request,assets:Assets):Promise<Response
 export default {fetch:async(request:Request,env:Env)=>{
   const path=new URL(request.url).pathname;
   if(path.startsWith('/api/enquetes/'))return servePoll(request,env);
+  if(path==='/news.json')return serveNews(request,env);
   const response=path.startsWith('/embed/')?await serveEmbed(request,env.ASSETS):await serve(request,env.ASSETS);
   trackVisit(request,response,env);
   return response;
