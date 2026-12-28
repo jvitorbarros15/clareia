@@ -124,7 +124,7 @@
   });
   const followedPerson = id => savedSenators.get(id) ?? C.person(id);
   const state = {
-    highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, timelineTypes: new Set(['gastos','votos','projetos','presenca']), timelineLimit: TIMELINE_STEP, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
+    highlightCategory: null, othersOpen: false, catsOpen: false, mapLimit: MAP_STEP, rosterLimit: ROSTER_STEP, supplierLimit: 8, supplierQuery: '', month: COVER, mapUF: null, mapOpen: false, mapMetric: 'total', from: 1, to: COVERAGE.length, a: C.byTotal()[0].id, b: C.byTotal()[1].id, topic: 'Todos', stage: 'Todos', projectQuery: '', voter: C.byTotal()[0].id, timeline: C.byTotal()[0].id, timelineTypes: new Set(['gastos','votos','projetos','presenca']), timelineLimit: TIMELINE_STEP, rosterQuery: '', rosterUF:'Todos', rosterParty:'Todos',
     favorites: new Set(favoriteIds),
     motion: !reduced.matches,
     compareMode: 'percent'
@@ -299,6 +299,13 @@
     }).join('')}</svg>`;
   }
   const tileValue=v=>compact(v).replace(/R\$\s/,'').replace(/\smilh(?:ão|ões)$/,' mi');
+  const UF_OF={AC:'do',AM:'do',AP:'do',CE:'do',DF:'do',ES:'do',MA:'do',PA:'do',PI:'do',PR:'do',RJ:'do',RN:'do',RS:'do',TO:'do',BA:'da',PB:'da'};
+  const narrow=matchMedia('(max-width:800px)');
+  // Only a direct visit to a state address makes the state name the page title.
+  let stateTitle='h3', selectKeys=false;
+  function miniMap() {
+    return `<svg class="mini-map" viewBox="0 0 410 384" aria-hidden="true" focusable="false">${Object.entries(UF).map(([uf,[,c,r]])=>`<path ${state.mapUF===uf?'class="selected" ':''}transform="translate(${10+c*28.5} ${10+r*44})" d="M0 12 25 0 50 12 50 40 25 52 0 40Z"/>`).join('')}</svg>`;
+  }
   const ufNoteLine=list=>{const n=list.filter(p=>p.ufNote).length;return n?`<p class="p-small">Inclui ${n} ${n===1?'deputado':'deputados'} com UF não confirmada mês a mês.</p>`:'';};
   function mapValue(uf) {
     const people=C.all().filter(p=>!p.noExercise&&p.uf===uf);
@@ -329,15 +336,32 @@
     const ranges=COVERAGE.length<3?'':`<div class="linked-ranges"><label>De <output id="linked-from-label">${months[COVERAGE[state.from-1]]}</output><input id="linked-from" type="range" min="1" max="${COVERAGE.length}" value="${state.from}" aria-label="Mês inicial da comparação"></label><label>Até <output id="linked-to-label">${months[COVERAGE[state.to-1]]}</output><input id="linked-to" type="range" min="1" max="${COVERAGE.length}" value="${state.to}" aria-label="Mês final da comparação"></label></div>`;
     return `<div class="linked-explorer"><h3>O que mudou mês a mês?</h3><p class="p-small">As duas pessoas escolhidas acima alimentam este gráfico.</p>${ranges}<div id="linked-result">${linkedChart()}</div></div>`;
   }
-  function atlasDetail() {
+  function atlasDetail(map) {
     if(!state.mapUF)return `<p class="p-kicker">Brasil</p><h3>Escolha um estado.</h3><p class="p-small">Toque num estado do mapa, ou use a lista, para conhecer os deputados dele neste recorte. A UF indica o estado de representação, não o local onde a despesa ocorreu.</p>`;
     const ppl=C.all().filter(p=>!p.noExercise&&p.uf===state.mapUF);
-    return `<p class="p-kicker">${state.mapUF} / ${UF[state.mapUF][0]}</p><h3>${ppl.length?'Conheça quem está no seu recorte.':'Ainda não há dados neste recorte.'}</h3><p class="p-small">A UF indica o estado de representação. Não é o local onde a despesa ocorreu.</p>
-      ${ppl.length?`<div class="atlas-numbers"><div><strong>${ppl.length}</strong><span>${ppl.length===1?'deputado neste recorte':'deputados neste recorte'}</span></div><div><strong>${mapFormat(mapValue(state.mapUF))}</strong><span>${state.mapMetric==='average'?'cota por representante':'cota total'} · ${C.span()}${editorial?' · valor exato':''}</span></div></div>${ufNoteLine(ppl)}<div class="atlas-people">${[...ppl].sort(byName).slice(0,state.mapLimit).map(p=>`<div>${C.avatar(p)}<button data-action="profile" data-id="${p.id}"><b>${esc(p.name)}</b><small>Deputado(a) federal · ${esc([p.uf,p.ufNote].filter(Boolean).join(" · "))}</small></button>${followButton(p.id)}</div>`).join('')}</div>${C.listMore(ppl.length,state.mapLimit,MAP_STEP,'map','deputados')}<button type="button" class="outline-button" data-action="csv-state" data-uf="${state.mapUF}">Baixar CSV</button><button class="p-primary" data-p="apply-state">Explorar ${UF[state.mapUF][0]} ${icon('arrow')}</button>`:`<div class="map-empty">${icon('database')}<p>Indisponível não significa zero.</p><span>Nenhum deputado desta amostra representa este estado.</span></div>`}`;
+    const title=`<${stateTitle} class="atlas-title" tabindex="-1">Deputados federais ${UF_OF[state.mapUF]??'de'} ${UF[state.mapUF][0]}</${stateTitle}>`;
+    const note='<p class="p-small">A UF indica o estado de representação. Não é o local onde a despesa ocorreu.</p>';
+    const numbers=ppl.length?`<div class="atlas-numbers"><div><strong>${ppl.length}</strong><span>${ppl.length===1?'deputado neste recorte':'deputados neste recorte'}</span></div><div><strong>${mapFormat(mapValue(state.mapUF))}</strong><span>${state.mapMetric==='average'?'cota por representante':'cota total'} · ${C.span()}${editorial?' · valor exato':''}</span></div></div>`:'';
+    const head=map===undefined?`${title}${note}${numbers}`:`<div class="atlas-row" id="atlas-state"><div>${title}${numbers}</div><button type="button" class="atlas-mini" data-p="map-toggle" aria-expanded="${state.mapOpen}" aria-controls="atlas-map">${miniMap()}<span>${state.mapOpen?'Fechar mapa':'Abrir mapa'}</span></button></div>${map}${note}`;
+    return `${head}
+      ${ppl.length?`${ufNoteLine(ppl)}<div class="atlas-people">${[...ppl].sort(byName).slice(0,state.mapLimit).map(p=>`<div>${C.avatar(p)}<button data-action="profile" data-id="${p.id}"><b>${esc(p.name)}</b><small>Deputado(a) federal · ${esc([p.uf,p.ufNote].filter(Boolean).join(" · "))}</small></button>${followButton(p.id)}</div>`).join('')}</div>${C.listMore(ppl.length,state.mapLimit,MAP_STEP,'map','deputados')}<button type="button" class="outline-button" data-action="csv-state" data-uf="${state.mapUF}">Baixar CSV</button><button class="p-primary" data-p="apply-state">Explorar ${UF[state.mapUF][0]} ${icon('arrow')}</button>`:`<div class="map-empty">${icon('database')}<p>Indisponível não significa zero.</p><span>Nenhum deputado desta amostra representa este estado.</span></div>`}`;
   }
   function atlas() {
     const values = new Map(Object.keys(UF).map(uf => [uf, mapValue(uf)]));
-    return `${intro('03','Atlas de representantes','O Brasil, mais perto.','Escolha um estado. Descubra as pessoas por trás dos números e leve o recorte para o restante da página.',badge(`27 UFs · ${new Set(C.all().map(p=>p.uf).filter(Boolean)).size} com deputados neste recorte`))}<div class="atlas-grid"><div class="map-canvas"><div class="map-topline"><span>BRASIL / UNIDADES FEDERATIVAS</span><button data-p="map-reset">Visão inicial ↺</button></div>${mapControls()}${tileMap(values)}<div class="map-key"><span><i class="filled"></i>Com dados</span><span><i></i>Sem dados</span>${[...values.values()].some(value=>value<0)?'<span><i class="negative"></i>Valor líquido negativo</span>':''}</div><p class="p-small">Mapa esquemático por UF, não geográfico.</p>${ufNoteLine(C.all().filter(p=>!p.noExercise))}<label class="map-select">Escolher estado<select id="map-select"><option value="" ${state.mapUF?'':'selected'}>Escolha um estado</option>${Object.entries(UF).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR')).map(([uf,[name]])=>`<option value="${uf}" ${state.mapUF===uf?'selected':''}>${name}</option>`).join('')}</select></label></div><div class="atlas-detail" id="atlas-detail" aria-live="polite">${atlasDetail()}</div></div>`;
+    const select=`<label class="map-select">Escolher estado<select id="map-select"><option value="" ${state.mapUF?'':'selected'}>Escolha um estado</option>${Object.entries(UF).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR')).map(([uf,[name]])=>`<option value="${uf}" ${state.mapUF===uf?'selected':''}>${name}</option>`).join('')}</select></label>`;
+    const canvas=`<div class="map-topline"><span>BRASIL / UNIDADES FEDERATIVAS</span><button data-p="map-reset">Visão inicial ↺</button></div>${mapControls()}${tileMap(values)}<div class="map-key"><span><i class="filled"></i>Com dados</span><span><i></i>Sem dados</span>${[...values.values()].some(value=>value<0)?'<span><i class="negative"></i>Valor líquido negativo</span>':''}</div><p class="p-small">Mapa esquemático por UF, não geográfico.</p>${ufNoteLine(C.all().filter(p=>!p.noExercise))}`;
+    // On narrow screens the state list comes first, so it is also first in reading order.
+    const inner=narrow.matches?select+canvas:canvas+select;
+    const compact=narrow.matches&&state.mapUF;
+    const body=compact?`<div class="atlas-detail" id="atlas-detail">${atlasDetail(`<div class="map-canvas" id="atlas-map"${state.mapOpen?'':' hidden'}>${inner}</div>`)}</div>`:`<div class="map-canvas">${inner}</div><div class="atlas-detail" id="atlas-detail" aria-live="polite">${atlasDetail()}</div>`;
+    return `${intro('03','Atlas de representantes','O Brasil, mais perto.','Escolha um estado. Descubra as pessoas por trás dos números e leve o recorte para o restante da página.',badge(`27 UFs · ${new Set(C.all().map(p=>p.uf).filter(Boolean)).size} com deputados neste recorte`))}<div class="atlas-grid${compact?' has-state':''}">${body}</div>`;
+  }
+  function pickState(uf, browsing=false) {
+    state.mapUF=uf;state.mapLimit=MAP_STEP;state.mapOpen=browsing;syncEstado();renderPart('atlas',atlas);
+    if(!uf||!narrow.matches||browsing)return false;
+    $('#atlas .atlas-title')?.focus({preventScroll:true});
+    $('#atlas .atlas-row')?.scrollIntoView({block:'start',behavior:state.motion&&!reduced.matches?'smooth':'instant'});
+    return true;
   }
   const comparisonModes=['percent','ratio','amount'];
   let comparisonHoverTimer;
@@ -719,7 +743,7 @@
     const senado=C.state.house==='senado', period=senado?C.senatorPeriod:C.span();
     const disclaimer=senado?`Dados oficiais do Senado Federal${period?` (CEAPS), ${period}`:''}`:`Dados oficiais da Câmara dos Deputados, ${period}.`;
     if($('.footer-disclaimer p')?.textContent===disclaimer)return;
-    $('.footer').innerHTML=`<div class="footer-brand"><span class="logo">${C.logo}</span><p>Entenda. Confira. Acompanhe.<svg class="festive-tree" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0 11 7H8.5L12 12H0l3.5-5H1z" fill="#2f7d4f"/><rect x="5" y="12" width="2" height="3" fill="#8a5a3b"/><circle cx="6" cy="1" r="1" fill="#e8b341"/></svg></p><p><a href="mailto:contato@clareia.org">contato@clareia.org</a></p></div><div class="footer-links"><a href="#despesas">Gastos por categoria</a><a href="#comparacao">Comparar</a><a href="/sobre">Sobre</a><a href="/correcoes">Correções</a><a href="/metodologia">Metodologia</a><a href="/dados-abertos">Dados abertos</a><a href="/apoie">Apoie o projeto</a><a href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Resumo semanal por e-mail</a><button data-p="coverage">Cobertura desta versão</button><button data-p="reset-saved">Apagar favoritos locais</button></div><div class="footer-disclaimer">${period?`<span>Versão ${esc(period)}</span>`:''}<p>${esc(disclaimer)}</p><button data-p="top">Voltar ao topo ↑</button></div>`;
+    $('.footer').innerHTML=`<div class="footer-brand"><span class="logo">${C.logo}</span><p>Entenda. Confira. Acompanhe.<svg class="festive-tree" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0 11 7H8.5L12 12H0l3.5-5H1z" fill="#2f7d4f"/><rect x="5" y="12" width="2" height="3" fill="#8a5a3b"/><circle cx="6" cy="1" r="1" fill="#e8b341"/></svg></p><p><a href="mailto:contato@clareia.org">contato@clareia.org</a></p></div><div class="footer-links"><a href="#despesas">Gastos por categoria</a><a href="#comparacao">Comparar</a><a href="/sobre">Sobre</a><a href="/correcoes">Correções</a><a href="/metodologia">Metodologia</a><a href="/dados-abertos">Dados abertos</a><a href="/apoie">Apoie o projeto</a><a href="https://clareiaorg.substack.com" target="_blank" rel="noopener">Resumo semanal por e-mail</a><a href="https://www.instagram.com/clareiaorg/" target="_blank" rel="noopener">Instagram</a><button data-p="coverage">Cobertura desta versão</button><button data-p="reset-saved">Apagar favoritos locais</button></div><div class="footer-disclaimer">${period?`<span>Versão ${esc(period)}</span>`:''}<p>${esc(disclaimer)}</p><button data-p="top">Voltar ao topo ↑</button></div>`;
   }
   let syncKeyVote, clearKeyVote;
   function renderKeyVoteHome(votes) {
@@ -1243,7 +1267,7 @@
   C.portalActive=()=>state.month!==COVER||state.highlightCategory!==null||state.othersOpen||state.mapUF!==null||state.mapMetric!=='total'||state.from!==1||state.to!==COVERAGE.length;
   const homeTitle=document.title;
   const syncEstado=()=>C.setPath(state.mapUF?`/estado/${state.mapUF}`:'/',state.mapUF?`${UF[state.mapUF][0]} | Clareia`:homeTitle);
-  document.addEventListener('clareia:reset',()=>{state.month=COVER;state.highlightCategory=null;state.othersOpen=false;state.catsOpen=false;state.mapUF=null;syncEstado();state.mapMetric='total';state.from=1;state.to=COVERAGE.length;});
+  document.addEventListener('clareia:reset',()=>{state.month=COVER;state.highlightCategory=null;state.othersOpen=false;state.catsOpen=false;state.mapUF=null;state.mapOpen=false;syncEstado();state.mapMetric='total';state.from=1;state.to=COVERAGE.length;});
   document.addEventListener('clareia:change',updateAll);
   document.addEventListener('clareia:change',fillFooter);
   addEventListener('hashchange',syncNews);
@@ -1317,7 +1341,7 @@
       else C.toast(on ? 'Perfil salvo neste navegador.' : message);
       return;
     }
-    if(b.dataset.pUf){state.mapUF=b.dataset.pUf;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch(`[data-p-uf="${state.mapUF}"]`);return;}
+    if(b.dataset.pUf){if(!pickState(b.dataset.pUf))focusMatch(`[data-p-uf="${state.mapUF}"]`);return;}
     if(b.dataset.pCategory){expenseEvidence(b.dataset.pCategory);return;}
     if(b.dataset.pMonth){state.month=+b.dataset.pMonth;renderPart('despesas',spending);focusMatch(`[data-p-month="${state.month}"]`);return;}
     if(b.dataset.pMetric){C.state.metric=b.dataset.pMetric;C.refresh();focusMatch(`[data-p-metric="${C.state.metric}"]`);return;}
@@ -1345,6 +1369,7 @@
         }).join('');
         C.showDialog('Como calculamos o mapa?',`<p class="records-note">${C.span()} · ${catText(C.state.category)}</p><p>UF de representação, não destino da despesa. Média por representante = soma das despesas dividida pelo número de representantes comparáveis da UF; não ajusta tempo em exercício.</p><div class="table-scroll"><table class="data-table${average?' map-average-table':''}"><thead><tr><th>UF</th>${average?'<th>Soma</th><th>Comparáveis</th>':'<th>Perfis</th>'}<th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>${ufNoteLine(people)}<p class="fixture-note">UF de representação conforme o cadastro da Câmara. UFs sem deputados neste recorte aparecem como indisponíveis; indisponível não significa zero.</p>`);break;
       }
+      case 'map-toggle':state.mapOpen=!state.mapOpen;renderPart('atlas',atlas);focusMatch('[data-p=map-toggle]');break;
       case 'map-metric':state.mapMetric=b.dataset.value;renderPart('atlas',atlas);focusMatch('[data-p=map-metric][data-value='+state.mapMetric+']');break;
       case 'activity-more':{const kind=b.dataset.kind;listState[kind].limit+=LIST_STEP;renderList(kind);focusMatch(`[data-p=activity-more][data-kind=${kind}]`);break;}
       case 'map-reset':state.mapUF=null;syncEstado();renderPart('atlas',atlas);focusMatch('[data-p=map-reset]');break;
@@ -1416,7 +1441,7 @@
   document.addEventListener('change',e=>{
     const id=e.target.id,val=e.target.value;
     
-    if(id==='map-select'){state.mapUF=val||null;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);focusMatch('#map-select');}
+    if(id==='map-select'){const browsing=selectKeys;selectKeys=false;if(!pickState(val||null,browsing))focusMatch('#map-select');}
     if(id==='activity-bills'||id==='activity-votes'){state.activity=val;activityShown=null;for(const list of Object.values(listState)){list.limit=LIST_STEP;list.query='';}document.querySelectorAll('#activity-bills,#activity-votes').forEach(select=>setPersonSelection(select,val));document.querySelectorAll('#bills-list,#votes-list').forEach(el=>el.setAttribute('aria-busy','true'));hydrateActivity();return;}
     if(id==='compare-a'||id==='compare-b'){const k=id==='compare-a'?'a':'b',other=k==='a'?'b':'a';if(state[other]===val)state[other]=state[k];state[k]=val;renderPart('comparacao',comparison);focusMatch('#'+id);if(editorial&&id==='compare-a'){state.voter=val;state.timeline=val;state.timelineLimit=TIMELINE_STEP;renderPart('votacoes',voteSection);renderPart('acompanhar',following);watchMotion();focusMatch('#compare-a');}}
     if(id==='patrimony-person'){state.patrimonyDeputy=val;renderPatrimonyResult();return;}
@@ -1424,6 +1449,10 @@
     if(id==='roster-uf'||id==='roster-party'){state[id==='roster-uf'?'rosterUF':'rosterParty']=val;renderPart('directory-grid',directoryCards);}
   });
   document.addEventListener('submit',e=>{if(e.target.id==='assistant-form'){e.preventDefault();const q=$('#assistant-query').value.trim();if(q)runAsk(q);}});
+  // A closed select changes on every arrow or letter key: moving focus then would stop the reader mid-list.
+  document.addEventListener('keydown',e=>{if(e.target.id==='map-select')selectKeys=!e.altKey&&!['Enter',' ','Tab','Escape'].includes(e.key);});
+  document.addEventListener('pointerdown',e=>{if(e.target.id==='map-select')selectKeys=false;});
+  narrow.addEventListener('change',()=>{const inside=$('#atlas')?.contains(document.activeElement);renderPart('atlas',atlas);if(inside)focusMatch(state.mapUF?'#atlas .atlas-title':'#map-select');});
   document.addEventListener('keydown',e=>{if(e.target.matches('.donut-legend [data-p-highlight]')&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const rows=[...document.querySelectorAll('.donut-legend [data-p-highlight]:not(:disabled)')],next=rows[rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)];next?.click();return;}if(e.target.matches('[data-p-uf]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!$('#detail').open&&C.state.house!=='senado'){e.preventDefault();$('#query').focus();$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});}});
   let ticking=false;
   addEventListener('scroll',()=>{if(!ticking){requestAnimationFrame(()=>{const max=document.documentElement.scrollHeight-innerHeight;const bar=$('.page-progress i');if(bar)bar.style.width=`${max?scrollY/max*100:0}%`;spySections();document.body.classList.toggle('past-hero',scrollY>innerHeight*.9);ticking=false;});ticking=true;}},{passive:true});
@@ -1466,7 +1495,7 @@
   if(route?.type==='page'){C.renderPage(route.name);fillFooter();return;}
   const opensBeforePortal = ['deputado','senador','votacoes'].includes(route?.type);
   if(route?.type==='partido'&&!$('#detail').open)C.openRoute(route,{initial:true});
-  if(route?.type==='estado'&&UF[route.uf])state.mapUF=route.uf;
+  if(route?.type==='estado'&&UF[route.uf]){state.mapUF=route.uf;stateTitle='h1';}
   function syncHouse() {
     const senado=C.state.house==='senado';
     syncNews();
@@ -1489,7 +1518,7 @@
       const currentRoute=C.parseRoute(location.pathname);
       const afterLayout=fn=>(document.fonts?.ready??Promise.resolve()).then(()=>requestAnimationFrame(fn));
       if(currentRoute?.type!=='section'&&location.hash)afterLayout(()=>landOnSection(location.hash.slice(1)));
-      if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>scrollToSection('atlas'));}
+      if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>landOnSection(narrow.matches?'atlas-state':'atlas'));}
       else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
       else if(currentRoute&&!['deputado','senador','votacoes','partido'].includes(currentRoute.type))C.openRoute(currentRoute,{initial:true});
       const pending=C.pendingView;C.pendingView=null;
