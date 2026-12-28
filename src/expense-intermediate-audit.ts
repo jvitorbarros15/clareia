@@ -63,7 +63,7 @@ function flipSign(r:RawRow,kind:'annual'|'api'):{row:RawRow;shape:'flipped'|'exc
   try{
     const face=read(annual?raw.vlrDocumento:raw.valorDocumento),glosa=read(annual?raw.vlrGlosa:raw.valorGlosa),net=read(annual?raw.vlrLiquido:raw.valorLiquido);
     if(face===null||net===null||!(face>0&&net<0))return keep(null);
-    const name=String(annual?raw.txtDescricao:raw.tipoDespesa).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(),own=name!=='PASSAGEM AEREA - REEMBOLSO'&&['AERE','AERONAV','SIGEPA','MISSAO OFICIAL','AUXILIO-MORADIA'].some(part=>name.includes(part));
+    const name=String(annual?raw.txtDescricao:raw.tipoDespesa).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(),own=name!=='PASSAGEM AEREA - REEMBOLSO'&&name!=='LOCACAO OU FRETAMENTO DE AERONAVES'&&['AERE','AERONAV','SIGEPA','MISSAO OFICIAL','AUXILIO-MORADIA'].some(part=>name.includes(part));
     if(glosa===null)return keep(own?null:'no-glosa');
     if(glosa<0||glosa>=face||net+face-glosa<0)return keep(null);
     if(own)return keep('excluded');

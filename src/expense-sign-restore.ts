@@ -3,8 +3,8 @@ import {canonical,cents,ownSignCategory} from './model.ts';
 export const SIGN_RULE='camara.ceap.source-sign.v1';
 // The owner's decision covers one collection only: October to December 2026.
 export const signRuleAllowed=(year:number,months:number[])=>year===2026&&months.every(m=>m===10||m===11||m===12);
-// A ticket the deputy paid and the Câmara repaid is an ordinary expense: none of the published 2023 to 2026 records is negative.
-const REPAID_TICKET='PASSAGEM AÉREA - REEMBOLSO';
+// Repaid tickets and aircraft rental are ordinary expenses: none of the published 2023 to 2026 records is negative.
+const ORDINARY=new Set(['PASSAGEM AÉREA - REEMBOLSO','LOCAÇÃO OU FRETAMENTO DE AERONAVES']);
 export type SignShape='restore'|'excluded'|'no-glosa'|null;
 // The Câmara reports these months with a positive document and a negative net. Refunds (negative document) never match.
 export function signShape(raw:any,kind:'annual'|'api'):SignShape{
@@ -12,7 +12,7 @@ export function signShape(raw:any,kind:'annual'|'api'):SignShape{
   try{
     const face=money(annual?raw.vlrDocumento:raw.valorDocumento),glosa=money(annual?raw.vlrGlosa:raw.valorGlosa),net=money(annual?raw.vlrLiquido:raw.valorLiquido);
     if(face===null||net===null||face<=0||net>=0)return null;
-    const category=String(annual?raw.txtDescricao:raw.tipoDespesa),own=category!==REPAID_TICKET&&ownSignCategory(category);
+    const category=String(annual?raw.txtDescricao:raw.tipoDespesa),own=!ORDINARY.has(category)&&ownSignCategory(category);
     if(glosa===null)return own?null:'no-glosa';
     if(glosa<0||face-glosa<=0||-net>face-glosa)return null;
     return own?'excluded':'restore';
