@@ -4,12 +4,12 @@ import {buildSite} from '../src/build-site.ts';
 import {gapReviewItems,signReviewItems,writeGapReview,writeReview,writeSignReview} from '../src/review-list.ts';
 import {resolveOptions} from '../src/prerender.ts';
 import {auditBillsVersion,buildBillsVersion,storeBillsVersion} from '../src/bills-publication.ts';
-import {auditExpenseVersion,buildExpenseVersion} from '../src/expense-publication.ts';
+import {auditExpenseVersion,buildExpenseVersion,mergeExpenseVersions} from '../src/expense-publication.ts';
 import type {ExpenseLotRun} from '../src/expense-publication.ts';
 import {buildSiteCeiling} from '../src/ceiling-site.ts';
 import {attendanceCounts,attendanceForScope,buildSiteAttendance} from '../src/attendance-site.ts';
 import {canonical,hash} from '../src/model.ts';
-import {assertYearVersion,coverageOf,parseFullSiteConfig} from '../src/full-site-config.ts';
+import {assertYearVersion,coverageOf,parseFullSiteConfig,siteCoverageOf} from '../src/full-site-config.ts';
 import {auditPeopleCoverage,buildPeopleCoverage,reobservePeopleCoverage,storePeopleCoverage} from '../src/people-publication.ts';
 import {activePublication,publishDomain,recordDomainAudit} from '../src/publications.ts';
 import type {Domain} from '../src/publications.ts';
@@ -34,7 +34,7 @@ const siteOptions=resolveOptions({siteUrl:value('--site-url'),sitemap:args.inclu
 const raw=JSON.parse(await fs.readFile(path.resolve(value('--config')||'config/full-site.json'),'utf8')),config=parseFullSiteConfig(raw);
 const load=async(...parts:string[])=>{const file=path.join(parts[0]==='cota-ceiling'?ceilingRoot:root,...parts);try{return JSON.parse(await fs.readFile(file,'utf8'));}catch(e){throw new Error(`Arquivo ausente ou ilegível: ${file}`,{cause:e});}};
 const years=Object.keys(config.expenseYears).map(Number).sort((a,b)=>a-b),lotsOf=new Map<number,ExpenseLotRun[]>();
-const pairs=new Map(years.map(year=>{const pair=coverageOf(config,year);return [`${pair.historyRun}|${pair.legacyRun}`,pair];}));
+const pairs=new Map(years.flatMap(year=>[coverageOf(config,year),siteCoverageOf(config,year)]).map(pair=>{return [`${pair.historyRun}|${pair.legacyRun}`,pair];}));
 const sources=new Map(await Promise.all([...pairs].map(async ([key,{historyRun,legacyRun}])=>{
   const history=await load('people-history',historyRun,'history.json'),temporal=await load('people-history',historyRun,'temporal.json'),temporalAudit=await load('people-history',historyRun,'temporal-audit.json');
   const crosscheck=await load('people-legacy',legacyRun,'crosscheck.json'),crosscheckAudit=await load('people-legacy',legacyRun,'crosscheck-audit.json');
@@ -42,7 +42,10 @@ const sources=new Map(await Promise.all([...pairs].map(async ([key,{historyRun,l
   const source={history,temporal,temporalAudit,crosscheck,crosscheckAudit,coverage:undefined as ReturnType<typeof buildPeopleCoverage>|undefined};
   return [key,source] as const;
 })));
-for(const year of years)lotsOf.set(year,await Promise.all(config.expenseYears[year].map(async runId=>{const d=path.join('expense-intermediate',runId);return {runId,manifest:await load(d,'run.json'),input:await load(d,'input.json'),report:await load(d,'batch.json'),audit:await load(d,'audit.json')};})));
+const loadLots=(list:string[])=>Promise.all(list.map(async runId=>{const d=path.join('expense-intermediate',runId);return {runId,manifest:await load(d,'run.json'),input:await load(d,'input.json'),report:await load(d,'batch.json'),audit:await load(d,'audit.json')};}));
+const updatesOf=new Map<number,{lots:ExpenseLotRun[];months:number[]}>();
+for(const year of years){lotsOf.set(year,await loadLots(config.expenseYears[year]));const u=config.expenseUpdates?.[year];if(u)updatesOf.set(year,{lots:await loadLots(u.lots),months:u.months});}
+const allLots=[...[...lotsOf.values()].flat(),...[...updatesOf.values()].flatMap(u=>u.lots)];
 const bills=await Promise.all(config.billsRuns.map(async run=>({report:await load('bills',run,'bills.json'),audit:await load('bills',run,'audit.json')})));
 const social=config.socialRun?(await load('social',config.socialRun,'social.json')).people:undefined;
 const votes=await Promise.all(config.votesRuns.map(async run=>({report:await load('votes',run,'votes.json'),ballots:await load('votes',run,'ballots.json'),audit:await load('votes',run,'audit.json')})));
@@ -50,7 +53,7 @@ const amendmentsInput=config.amendmentsRun?{report:await load('amendments',confi
 const patrimonyInput=config.patrimonyRun?{report:await load('patrimony',config.patrimonyRun,'patrimony.json'),audit:await load('patrimony',config.patrimonyRun,'audit.json')}:undefined;
 const senatorsProfiles=config.senators?.profilesRun?await load('senado-profiles',config.senators.profilesRun,'profiles.json'):undefined;
 const senatorsRuns:SenatorsYearRun[]|null=config.senators?await Promise.all(Object.keys(config.senators.years).map(Number).sort((a,b)=>a-b).map(async year=>{const run=config.senators!.years[year];return {year,parsed:await load('senado-ceaps',run,'parsed.json'),audit:await load('senado-ceaps',run,'audit.json'),coverage:await load('senado-ceaps',run,'coverage.json'),...senatorsProfiles!==undefined?{profiles:senatorsProfiles}:{}};})):null;
-const baseAudits=[...[...sources.values()].flatMap(s=>[s.temporalAudit,s.crosscheckAudit]),...[...lotsOf.values()].flat().map(l=>l.audit),...bills.map(b=>b.audit),...votes.map(v=>v.audit)];
+const baseAudits=[...[...sources.values()].flatMap(s=>[s.temporalAudit,s.crosscheckAudit]),...allLots.map(l=>l.audit),...bills.map(b=>b.audit),...votes.map(v=>v.audit)];
 const publicationAudits=[...baseAudits,...amendmentsInput?[amendmentsInput.audit]:[]];
 const explicitPublishedAt=typeof raw.publishedAt==='string'&&!Number.isNaN(Date.parse(raw.publishedAt))?new Date(raw.publishedAt).toISOString():null;
 // Fixed by the inputs, so rebuilding the same runs gives the same bytes under the same data hash.
@@ -64,16 +67,19 @@ const billsVersion=buildBillsVersion(bills,now),votesVersion=buildVotesVersion(v
 const amendmentsVersion=amendmentsInput?buildAmendmentsVersion(amendmentsInput.report,amendmentsInput.audit,await loadReviewedLinks(path.resolve(AMENDMENT_LINKS_FILE)),new Set<number>([...sources.values()].flatMap(s=>s.history.people.map((p:{id:number})=>p.id))),amendmentsNow):null;
 if(amendmentsVersion&&amendmentsInput){assertApprovable(amendmentsVersion);latestCheckedAt([amendmentsInput.audit]);}
 const senatorsVersion=senatorsRuns?buildSenatorsVersion(senatorsRuns,senatorsNow!):null;
+const sourceOf=(pair:{historyRun:string;legacyRun:string})=>sources.get(`${pair.historyRun}|${pair.legacyRun}`)!;
 const versions=years.map(year=>{
-  const {historyRun,legacyRun}=coverageOf(config,year),source=sources.get(`${historyRun}|${legacyRun}`)!;
-  const lots=lotsOf.get(year)!,expenses=buildExpenseVersion(lots,source.history,now);
+  const source=sourceOf(coverageOf(config,year)),lots=lotsOf.get(year)!,update=updatesOf.get(year),expenses=buildExpenseVersion(lots,source.history,now);
   assertYearVersion(year,expenses,source.coverage!,lots[0].input.proposal);
-  return {year,lots,expenses,coverageId:source.coverage!.id};
+  if(!update)return {year,lots,update,expenses,coverageId:source.coverage!.id};
+  const newer=sourceOf(siteCoverageOf(config,year));
+  assertYearVersion(year,buildExpenseVersion(update.lots,newer.history,now),newer.coverage!,update.lots[0].input.proposal);
+  return {year,lots,update,expenses:mergeExpenseVersions({lots,history:source.history},{...update,history:newer.history},now),coverageId:newer.coverage!.id};
 });
 const patrimony=patrimonyInput?buildPatrimonyPublication(patrimonyInput.report,patrimonyInput.audit,versions.flatMap(v=>v.expenses.scope.ids)):null;
 // The default year is published last so the active pointer ends on it; every other year is still named explicitly to the build.
 const ordered=[...versions.filter(v=>v.year!==config.defaultYear),...versions.filter(v=>v.year===config.defaultYear)],{expenses}=ordered[ordered.length-1];
-const defaultPair=coverageOf(config,config.defaultYear),defaultSource=sources.get(`${defaultPair.historyRun}|${defaultPair.legacyRun}`)!,defaultCoverage=defaultSource.coverage!;
+const defaultSource=sourceOf(siteCoverageOf(config,config.defaultYear)),defaultCoverage=defaultSource.coverage!;
 // The ceiling only travels with an audit that passed for exactly this report; a year without a configured run shows no percentage.
 const ceilingOf=new Map<number,ReturnType<typeof buildSiteCeiling>|null>();
 for(const {year} of versions){const run=config.ceilingRuns[year];ceilingOf.set(year,run?buildSiteCeiling(await load('cota-ceiling',run,`cota-ceiling-${year}.json`),await load('cota-ceiling',run,'audit.json'),year):null);}
@@ -93,7 +99,7 @@ try{
     if(audit.status!=='passed'){await recordDomainAudit(db,id,'failed',audit as never);throw new Error(`Auditoria reprovada em ${domain}: ${audit.failures.slice(0,5).join(', ')}`);}
     await recordDomainAudit(db,id,'passed',audit as never);
   };
-  for(const v of ordered){await publishDomain(db,'despesas',v.expenses,{reobserve:false});await approve('despesas',v.expenses.id,await auditExpenseVersion(db,v.expenses,v.lots),v.lots.map(l=>l.audit));}
+  for(const v of ordered){await publishDomain(db,'despesas',v.expenses,{reobserve:false});await approve('despesas',v.expenses.id,await auditExpenseVersion(db,v.expenses,v.lots,v.update),[...v.lots,...v.update?.lots??[]].map(l=>l.audit));}
   const otherSources=[...sources.values()].filter(s=>s!==defaultSource);
   const orderedSources=[...otherSources,defaultSource];
   for(const source of orderedSources){
