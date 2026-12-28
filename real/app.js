@@ -1958,7 +1958,7 @@
       attendanceState.status = 'loading';
       loadAttendance().then(data => { attendanceState.data = data; attendanceState.status = 'ready'; }, () => { attendanceState.status = 'error'; }).then(() => { const section = $('#attendance-ranking'); if (section) section.outerHTML = attendanceRanking(); });
     }
-    if (attendanceState.status !== 'ready') return `${open}<p class="records-note" role="status">${attendanceState.status === 'error' ? 'Presença indisponível no momento.' : 'Carregando…'}</p></div>`;
+    if (attendanceState.status !== 'ready') return `${open}<p class="records-note" role="status"${attendanceState.status === 'error' ? '' : ' data-pending'}>${attendanceState.status === 'error' ? 'Presença indisponível no momento.' : 'Carregando…'}</p></div>`;
     const { rows, noData, held } = ClareiaView.attendanceRanking(all().filter(inUF), attendanceState.data.people), max = Math.max(1, rows[0]?.unjustified ?? 0), days = n => `${number(n)} ${n === 1 ? 'dia' : 'dias'}`, faltas = n => `${number(n)} ${n === 1 ? 'falta' : 'faltas'}`;
     const left = [noData ? `${number(noData)} sem dado da Câmara` : '', held ? `${number(held)} em revisão` : ''].filter(Boolean).join(', ');
     const list = rows.slice(0, state.attendanceLimit).map(({ person: p, unjustified, percent, justified, days: total }, i) => {
