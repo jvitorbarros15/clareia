@@ -79,10 +79,13 @@ const RULE_KEYWORDS={
   ],
 };
 
-const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+// NFKD turns full-width letters into plain ones; soft hyphens and zero-width marks would split a word the rules look for.
+const normalize=(text:string)=>text.normalize('NFKD').replace(/[\u0300-\u036f\u00ad\u200b-\u200d\u2060\ufeff]/g,'').toLowerCase();
 
 // Nobody reads a headline before it is published, so this list errs on the side of holding. It does not change the topic of an item.
 const HOLD=[
+  // One person in the headline: praise or blame for a named politician is never published without a reading. Plurals and the houses stay.
+  /\b(?:deputad[oa]|senadora?|ministr[oa]|vereadora?|lula|bolsonaro|(?:ex-)?assessora?)\b/,
   // Accusation, police and courts
   /\bprend/, /\b(?:detid[oa]s?|detencao)\b/, /\bbusca e apreensao\b/, /\balvos?\b/, /\bsuspeit/, /\binquerito\b/,
   /\binvestig/, /\bprocessad[oa]s?\b/, /\b(?:processo|representacao|queixa) contra\b/, /\bacus[ao]/, /\bdenunci/, /\bindici(?:a|ou)/,
@@ -97,13 +100,14 @@ const HOLD=[
   // Insults and loaded words, which would read as Clareia taking a side
   /\b(?:ladr(?:ao|a|oes)|bandid[oa]s?|corrupt[oa]s?|genocidas?|mentiros[oa]s?|canalhas?|fascistas?|traidor(?:a|as|es)?|covardes?|hipocritas?|vagabund[oa]s?|idiotas?|imbeci(?:l|s))\b/, /\b(?:mente|mentiu|mentiras?|fake news)\b/,
   /\bcham\w*\b.{0,60}\bde\b/, /\b(?:xing|ofend|ofensa)/, /\bata(?:c|qu)/,
-  /\b(?:vergonh|escandalo|polemic|revolt)/, /\b(?:farra|mamata|regalias?)\b/,
+  /\b(?:vergonh|escandalo|polemic|revolt|vexame|deton|humilh|debocha|surt[ao]|chantag)/, /\b(?:farra|mamata|regalias?|privilegios?|lagosta|bate-boca|briga|empurr(?:a|am|ou|oes|ao)|chut(?:a|am|ou))\b/,
+  /\b(?:nepotismo|soneg|embols|enriquec|lavagem de dinheiro|quebra de decoro)/, /\bcompra(?:r|m|va)? (?:de )?votos\b/, /\bcomprou votos\b/,
   // Opinion pieces and voting polls
   /^(?:opiniao|analise|editorial|coluna|artigo|charge)\b/, /\| ?(?:opiniao|analise|coluna)\b/,
   /\b(?:intencao de voto|intencoes de voto|pesquisa eleitoral|datafolha|quaest|ipec|atlas ?intel|parana pesquisas|poderdata|real time big data|vox populi)\b/,
   /\b(?:des)?aprovacao d[eo] (?:governo|lula)\b/,
 ];
-const OPINION_PATH=/\/(?:opiniao|editorial|colunas?|colunistas?|blogs?|charges?|analises?|vozes)[-\/]/i;
+const OPINION_PATH=/\/\/piaui\.|\/(?:forum-opiniao|opiniao|editorial|colunas?|colunistas?|blogs?|charges?|analises?|vozes)[-\/]/i;
 export const needsApproval=(title:string,url='')=>{
   const normalized=normalize(title).replace(/\s+/g,' ');
   return OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...HOLD].some(keyword=>keyword.test(normalized));

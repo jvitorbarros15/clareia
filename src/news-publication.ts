@@ -40,11 +40,29 @@ export async function readBlocked(root: string): Promise<string[]> {
   return list;
 }
 
+type Clustered = {url?: unknown; sources?: unknown};
+// Every address of one story: the item shown and the other outlets that covered it.
+export function storyUrls(value: unknown): string[] {
+  const {url, sources} = (value ?? {}) as Clustered;
+  return [url, ...Array.isArray(sources) ? sources.map(source => (source as Clustered | null)?.url) : []].filter(nonempty);
+}
+async function newestFolder(root: string): Promise<string | undefined> {
+  const entries = await fs.readdir(root, {withFileTypes: true});
+  return entries.filter(entry => entry.isDirectory() && entry.name.startsWith('news-')).map(entry => entry.name).sort().at(-1);
+}
+export async function newestStories(root: string): Promise<string[][]> {
+  try {
+    const newest = await newestFolder(root), run = newest && JSON.parse(await fs.readFile(path.join(root, newest, 'carousel.json'), 'utf8'));
+    return Array.isArray(run?.items) ? run.items.map(storyUrls) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function readNewsPublication(root: string, now = Date.now()): Promise<{news: Publication} | {reason: string}> {
   let newest;
   try {
-    const entries = await fs.readdir(root, {withFileTypes: true});
-    newest = entries.filter(entry => entry.isDirectory() && entry.name.startsWith('news-')).map(entry => entry.name).sort().at(-1);
+    newest = await newestFolder(root);
   } catch (error) {
     return {reason: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'nenhuma pasta de coleta' : 'pasta de coleta ilegível'};
   }
@@ -77,8 +95,8 @@ export async function readNewsPublication(root: string, now = Date.now()): Promi
   }
   const held = (item: NewsItem) => (item.topic === 'justica' || needsApproval(item.title, item.url)) && !approved.has(item.url);
   const perTopic = new Map<string, number>();
-  const items = run.items.flatMap(publicItem).filter((item: NewsItem) => {
-    if (blocked.has(item.url) || held(item)) return false;
+  const items = run.items.filter((raw: unknown) => !storyUrls(raw).some(url => blocked.has(url))).flatMap(publicItem).filter((item: NewsItem) => {
+    if (held(item)) return false;
     const count = perTopic.get(item.topic) ?? 0;
     perTopic.set(item.topic, count + 1);
     return count < TOPIC_MAX;

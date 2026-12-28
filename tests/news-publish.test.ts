@@ -8,7 +8,7 @@ import type {Wrangler} from '../src/news-publish.ts';
 
 const generatedAt=new Date().toISOString();
 const item={topic:'votacao',title:'Câmara vota projeto',outlet:'Agência Câmara',url:'https://camara.example/noticia',publishedAt:generatedAt,outlets:['Agência Câmara','Agência Brasil']};
-const another={...item,topic:'politica',title:'Lula anuncia reforma ministerial',url:'https://brasil.example/reforma'};
+const another={...item,topic:'politica',title:'Planalto anuncia reforma ministerial',url:'https://brasil.example/reforma'};
 const payload=JSON.stringify({generatedAt,items:[item,another]});
 
 async function collection(t:import('node:test').TestContext,items:object[]=[item,another]){
@@ -53,20 +53,20 @@ test('with nothing publishable the published key is left alone',async t=>{
   assert.deepEqual(kv.calls,[]);assert.equal(kv.state.stored,'old');
 });
 test('a payload that carries a CPF is refused before any call',async t=>{
-  const root=await collection(t,[item,{...another,title:'Lula anuncia reforma 529.982.247-25'}]),kv=fakeWrangler();
+  const root=await collection(t,[item,{...another,title:'Planalto anuncia reforma 529.982.247-25'}]),kv=fakeWrangler();
   await assert.rejects(publishNews({root,wrangler:kv.run}),/CPF/);
   assert.deepEqual(kv.calls,[]);
 });
 test('a dry run lists topic, outlet and title and calls nothing',async t=>{
   const root=await collection(t),kv=fakeWrangler();
-  assert.equal(await publishNews({root,dryRun:true,wrangler:kv.run}),'votacao | Agência Câmara | Câmara vota projeto\npolitica | Agência Câmara | Lula anuncia reforma ministerial');
+  assert.equal(await publishNews({root,dryRun:true,wrangler:kv.run}),'votacao | Agência Câmara | Câmara vota projeto\npolitica | Agência Câmara | Planalto anuncia reforma ministerial');
   assert.deepEqual(kv.calls,[]);
 });
 test('clear publishes an empty list that a later collection replaces, and does not read the collections',async t=>{
   const root=await collection(t),kv=fakeWrangler(payload),now=Date.parse(generatedAt)+3600e3;
   assert.equal(await publishNews({root:'does-not-exist',clear:true,now,wrangler:kv.run}),'Em pauta saiu do ar até a próxima coleta.');
   assert.deepEqual(JSON.parse(kv.state.stored!),{generatedAt:new Date(now).toISOString(),items:[]});
-  assert.match(await publishNews({root,now,wrangler:kv.run}),/mais novo que a coleta/);
+  assert.match(await publishNews({root,now,wrangler:kv.run}),/já está fora do ar/);
   await fs.mkdir(path.join(root,'news-20261210-1300'));
   await fs.writeFile(path.join(root,'news-20261210-1300','carousel.json'),JSON.stringify({generatedAt:new Date(now+1).toISOString(),items:[item,another]}));
   assert.match(await publishNews({root,now:now+2,wrangler:kv.run}),/^Publicado: 2 itens/);
@@ -89,9 +89,27 @@ test('block takes one item off the air now and in every later publication',async
   // One item left is not a strip: the empty list hides it, and the file of the last deploy does not come back.
   assert.equal(await publishNews({root,block:item.url,wrangler:kv.run}),`Em pauta saiu do ar até a próxima coleta. Bloqueado: ${item.url}`);
   assert.deepEqual(JSON.parse(kv.state.stored!).items,[]);
-  assert.match(await publishNews({root,block:'https://camara.example/outra',wrangler:kv.run}),/atenção: esse endereço não estava/);
+  await assert.rejects(publishNews({root,block:'https://camara.example/outra',wrangler:kv.run}),/nada foi bloqueado/);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root,'blocked.json'),'utf8')),[another.url,item.url]);
   await assert.rejects(publishNews({root,block:'javascript:alert(1)',wrangler:kv.run}),/endereço https/);
   await assert.rejects(publishNews({root,block:item.url,dryRun:true,wrangler:kv.run}),/--dry-run não pode/);
+});
+test('blocking one address blocks the whole story, however the address was copied',async t=>{
+  const third={...item,topic:'agenda',title:'Pauta da semana',url:'https://camara.example/pauta'},folha='https://folha.example/reforma',root=await collection(t,[item,{...another,sources:[{outlet:'G1',url:another.url},{outlet:'Folha',url:folha}]},third]),kv=fakeWrangler();
+  await publishNews({root,block:`${another.url}/?fbclid=1`,wrangler:kv.run});
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root,'blocked.json'),'utf8')),[another.url,folha]);
+  await fs.mkdir(path.join(root,'news-20261210-1300'));
+  await fs.writeFile(path.join(root,'news-20261210-1300','carousel.json'),JSON.stringify({generatedAt,items:[item,{...another,url:folha},third]}));
+  await publishNews({root,wrangler:kv.run});
+  assert.deepEqual(JSON.parse(kv.state.stored!).items.map((i:{url:string})=>i.url),[item.url,third.url]);
+});
+test('a block after clear does not bring the strip back, and an unreadable block list fails',async t=>{
+  const third={...item,topic:'agenda',title:'Pauta da semana',url:'https://camara.example/pauta'},root=await collection(t,[item,another,third]),kv=fakeWrangler(),now=Date.parse(generatedAt)+3600e3;
+  await publishNews({root,clear:true,now,wrangler:kv.run});
+  assert.match(await publishNews({root,block:another.url,now:now+1,wrangler:kv.run}),/já está fora do ar.*Bloqueado/);
+  assert.deepEqual(JSON.parse(kv.state.stored!).items,[]);
+  await fs.writeFile(path.join(root,'blocked.json'),'{');
+  await assert.rejects(publishNews({root,wrangler:kv.run}),/blocked\.json ilegível/);
 });
 test('a readback that differs from what was sent fails',async t=>{
   const root=await collection(t);

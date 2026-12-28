@@ -13,7 +13,7 @@ const item = {
   url: 'https://camara.example/noticia', publishedAt: generatedAt,
   outlets: ['Agência Câmara', 'Agência Brasil'],
 };
-const another = {...item, topic: 'politica', title: 'Lula anuncia reforma ministerial', url: 'https://brasil.example/reforma'};
+const another = {...item, topic: 'politica', title: 'Planalto anuncia reforma ministerial', url: 'https://brasil.example/reforma'};
 
 async function setup(t: import('node:test').TestContext) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clareia-news-publication-'));
@@ -110,7 +110,7 @@ test('news publication keeps ordinary legislative headlines', async t => {
   const {root, run} = await setup(t);
   const items = [
     'Senado aprova orçamento anual', 'Congresso votou a reforma tributária', 'Emendas de relator ganham código único',
-    'Pauta da semana inclui audiência pública', 'Câmara aprova PEC da segurança em primeiro turno', 'Deputado apresenta projeto sobre a Mata Atlântica',
+    'Pauta da semana inclui audiência pública', 'Câmara aprova PEC da segurança em primeiro turno', 'Deputados apresentam projeto sobre a Mata Atlântica',
   ].map((title, n) => ({...item, topic: ['votacao', 'projeto', 'agenda'][n % 3], title, url: `https://camara.example/noticia/${n}`}));
   await run('news-20261210-1200', JSON.stringify({generatedAt, items}));
   assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items}});
@@ -135,10 +135,23 @@ test('the hold rule covers the other forms of a word, and not the words that onl
   ]) assert.equal(needsApproval(title), false, title);
 });
 
+test('a headline about one named politician is always held, and so are the words that dodge the older list', () => {
+  for (const title of [
+    'Senador comprou votos na eleição, diz ex-assessor', 'Deputado Fulano embolsou diárias sem viajar, aponta relatório', 'Deputado mandou emenda Pix para cidade governada pelo irmão',
+    'Senador Fulano é incompetente e deveria renunciar ao mandato, diz líder', 'Lula humilha Congresso e impõe derrota à oposição', 'Tribunal mantém pena de senador por compra de votos',
+    'Vexame: Câmara aprova aumento do próprio salário de madrugada', 'Bate-boca entre deputados interrompe votação na Câmara', 'Câmara gasta R$ 3 milhões com lagosta e vinho para deputados',
+    'Deputados trocam empurrões em sessão da Câmara', 'Depu\u00adtados são pre\u00adsos em Brasília', 'Ｄｅｐｕｔａｄｏ vota projeto',
+  ]) assert.equal(needsApproval(title), true, title);
+  for (const title of [
+    'Deputados aprovam urgência para projeto do piso da enfermagem', 'Presidente da Câmara anuncia calendário de votações de 2027', 'Relator apresenta parecer da reforma tributária no Senado',
+    'Governo libera R$ 2 bilhões em emendas parlamentares antes do recesso', 'Senado aprova projeto que facilita doação de órgãos',
+  ]) assert.equal(needsApproval(title), false, title);
+});
+
 test('the hold rule reads opinion pages from the URL', () => {
   for (const url of [
     'https://www.estadao.com.br/politica/blog-do-fulano/camara/', 'https://www.estadao.com.br/politica/coluna-do-estadao/camara/', 'https://jovempan.example/opiniao-jovem-pan/camara',
-    'https://www.gazetadopovo.com.br/vozes/fulano/camara/', 'https://www.poder360.com.br/analise/camara/', 'https://www.metropoles.com/colunas/grande-angular/camara',
+    'https://www.gazetadopovo.com.br/vozes/fulano/camara/', 'https://www.poder360.com.br/analise/camara/', 'https://www.metropoles.com/colunas/grande-angular/camara', 'https://www.cnnbrasil.com.br/forum-opiniao/camara/', 'https://piaui.folha.uol.com.br/camara/',
   ]) assert.equal(needsApproval('O que esperar da Câmara', url), true, url);
   for (const url of [
     'https://g1.globo.com/politica/noticia/2026/12/28/camara.ghtml', 'https://www1.folha.uol.com.br/poder/2026/12/camara.shtml', 'https://www.estadao.com.br/politica/camara/',
@@ -159,7 +172,7 @@ test('news publication never shows a blocked URL, even an approved one, and stop
 });
 
 test('news publication shows two items per topic at most, also when held ones were approved', async t => {
-  const {root, run} = await setup(t), politics = ['Lula ataca Congresso', 'Datafolha: Lula lidera', 'Lula anuncia reforma', 'Planalto fecha acordo']
+  const {root, run} = await setup(t), politics = ['Lula ataca Congresso', 'Datafolha: Lula lidera', 'Governo federal anuncia reforma', 'Planalto fecha acordo']
     .map((title, n) => ({...another, title, url: `https://brasil.example/${n}`}));
   await run('news-20261210-1200', JSON.stringify({generatedAt, items: [...politics, item]}));
   assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [politics[2], politics[3], item]}});
