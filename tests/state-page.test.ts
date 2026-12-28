@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {PAGES} from '../src/prerender.ts';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 
@@ -24,7 +25,7 @@ async function portal({narrow, path = '/'}:{narrow:boolean, path?:string}) {
         escape:String, icon:()=>'', avatar:()=>'', listMore:()=>'', label:String, span:()=>'Jan 2025', setPath:()=>{},
         parseRoute:()=>path.startsWith('/estado/')?{type:'estado', uf:path.slice(8)}:null,
       },
-      ClareiaPages:{titles:{home:'Clareia', state:(_uf:string, name:string)=>name}},
+      ClareiaPages:{titles:{home:'Clareia', state:(_uf:string, name:string)=>name}, ofUf:PAGES.ofUf},
       ClareiaData:{monthNames:['Jan'], coverage:[0], loadSuppliers:()=>new Promise(()=>{})},
     },
     document:{

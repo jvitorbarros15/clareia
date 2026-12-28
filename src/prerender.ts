@@ -267,7 +267,7 @@ export function renderDeputy(shell:string,p:Deputy,period:Period,siteUrl:string,
   const peersHtml=deputyPeersHtml(p,content?.peers,content?.peerNames);
   const noscript=`<noscript><main id="main"><h1>${esc(p.name)}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.${source}</p>${sections}${state}${peersHtml}${homeLink}</main></noscript>`;
   const ld={'@type':'Person',name:p.name,jobTitle:'Deputado(a) federal',url,...portrait?{image:portrait.url}:{},...official||p.social?.length?{sameAs:[...official?[p.sourceUrl]:[],...(p.social??[]).map(l=>l.url)]}:{}};
-  const trail:Crumb[]=p.uf&&UFS[p.uf]?[[`Deputados de ${UFS[p.uf]}`,statePath(p.uf)]]:[];
+  const trail:Crumb[]=p.uf&&UFS[p.uf]?[[`Deputados ${PAGES.ofUf(p.uf)} ${UFS[p.uf]}`,statePath(p.uf)]]:[];
   return page(shell,{title,description,url,type:'profile',image},noscript,[ld,breadcrumbs(siteUrl,...trail,[p.name,deputyPath(p.id,p.name)])]);
 }
 export function renderState(shell:string,uf:string,deputies:Deputy[],period:Period,siteUrl:string,share:Share|null=null):string{
@@ -279,7 +279,7 @@ export function renderState(shell:string,uf:string,deputies:Deputy[],period:Peri
   for(const p of people)for(const c of p.categories??[])sums.set(c.category,(sums.get(c.category)??0)+c.cents);
   const top=[...sums].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).slice(0,5);
   const categories=top.length?`<h2>Principais categorias de despesa</h2><ul>${top.map(([name,cents])=>`<li>${esc(name)}: ${esc(money(cents))}</li>`).join('')}</ul>`:'';
-  const noscript=`<noscript><main id="main"><h1>${esc(UFS[uf])}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.</p>${list}${categories}${homeLink}</main></noscript>`;
+  const noscript=`<noscript><main id="main"><h1>${esc(`Deputados federais ${PAGES.ofUf(uf)} ${UFS[uf]}`)}</h1><p>${esc(description)}</p><p class="cutoff">${esc(cutoffOf(period))}</p><p>Ative o JavaScript para explorar os dados.</p>${list}${categories}${homeLink}</main></noscript>`;
   return page(shell,{title,description,url:siteUrl+statePath(uf),type:'website',image:share?shareImage(share):defaultCard(siteUrl)},noscript,[breadcrumbs(siteUrl,[UFS[uf],statePath(uf)]),...people.length?[deputyList(siteUrl,people)]:[]]);
 }
 

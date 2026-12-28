@@ -43,12 +43,12 @@
   }
   globalThis.ClareiaFollow = { diffSnapshot, newSince, SNAPSHOT_CHANGES };
   // A direct visit lands only after the marked lists have their data: growing after the scroll moves what is on screen.
-  function whenSettled(root, run) {
+  function whenSettled(root, run, cancelled) {
     const pending = () => root.querySelector('[data-pending]');
     if (!pending()) return run();
     const events = ['wheel','touchstart','keydown','pointerdown'];
     let observer, timer;
-    const end = land => { observer.disconnect(); clearTimeout(timer); for (const type of events) removeEventListener(type, cancel); if (land) run(); };
+    const end = land => { observer.disconnect(); clearTimeout(timer); for (const type of events) removeEventListener(type, cancel); if (land) run(); else cancelled?.(); };
     const cancel = () => end(false);
     observer = new MutationObserver(() => { if (!pending()) end(true); });
     observer.observe(root, {subtree:true, childList:true, attributes:true, attributeFilter:['data-pending']});
@@ -313,7 +313,6 @@
     }).join('')}</svg>`;
   }
   const tileValue=v=>compact(v).replace(/R\$\s/,'').replace(/\smilh(?:ão|ões)$/,' mi');
-  const UF_OF={AC:'do',AM:'do',AP:'do',CE:'do',DF:'do',ES:'do',MA:'do',PA:'do',PI:'do',PR:'do',RJ:'do',RN:'do',RS:'do',TO:'do',BA:'da',PB:'da'};
   const narrow=matchMedia('(max-width:800px)');
   // Only a direct visit to a state address makes the state name the page title.
   let stateTitle='h3', selectKeys=false;
@@ -353,7 +352,7 @@
   function atlasDetail(map) {
     if(!state.mapUF)return `<p class="p-kicker">Brasil</p><h3>Escolha um estado.</h3><p class="p-small">Toque num estado do mapa, ou use a lista, para conhecer os deputados dele neste recorte. A UF indica o estado de representação, não o local onde a despesa ocorreu.</p>`;
     const ppl=C.all().filter(p=>!p.noExercise&&p.uf===state.mapUF);
-    const title=`<${stateTitle} class="atlas-title" tabindex="-1">Deputados federais ${UF_OF[state.mapUF]??'de'} ${UF[state.mapUF][0]}</${stateTitle}>`;
+    const title=`<${stateTitle} class="atlas-title" tabindex="-1">Deputados federais ${window.ClareiaPages.ofUf(state.mapUF)} ${UF[state.mapUF][0]}</${stateTitle}>`;
     const note='<p class="p-small">A UF indica o estado de representação. Não é o local onde a despesa ocorreu.</p>';
     const numbers=ppl.length?`<div class="atlas-numbers"><div><strong>${ppl.length}</strong><span>${ppl.length===1?'deputado neste recorte':'deputados neste recorte'}</span></div><div><strong>${mapFormat(mapValue(state.mapUF))}</strong><span>${state.mapMetric==='average'?'cota por representante':'cota total'} · ${C.span()}${editorial?' · valor exato':''}</span></div></div>`:'';
     const head=map===undefined?`${title}${note}${numbers}`:`<div class="atlas-row" id="atlas-state"><div>${title}${numbers}</div><button type="button" class="atlas-mini" data-p="map-toggle" aria-expanded="${state.mapOpen}" aria-controls="atlas-map">${miniMap()}<span>${state.mapOpen?'Fechar mapa':'Abrir mapa'}</span></button></div>${map}${note}`;
@@ -1357,7 +1356,7 @@
       case 'map-toggle':state.mapOpen=!state.mapOpen;renderPart('atlas',atlas);focusMatch('[data-p=map-toggle]');break;
       case 'map-metric':state.mapMetric=b.dataset.value;renderPart('atlas',atlas);focusMatch('[data-p=map-metric][data-value='+state.mapMetric+']');break;
       case 'activity-more':{const kind=b.dataset.kind;listState[kind].limit+=LIST_STEP;renderList(kind);focusMatch(`[data-p=activity-more][data-kind=${kind}]`);break;}
-      case 'map-reset':state.mapUF=null;syncEstado();renderPart('atlas',atlas);focusMatch('[data-p=map-reset]');break;
+      case 'map-reset':state.mapUF=null;stateTitle='h3';syncEstado();renderPart('atlas',atlas);focusMatch('[data-p=map-reset]');break;
       case 'apply-state':{const local=C.all().filter(p=>!p.noExercise&&p.uf===state.mapUF);state.a=local[0].id;state.b=(local[1]||C.byTotal().find(p=>p.id!==state.a)).id;C.state.uf=state.mapUF;C.refresh();}C.toast(`Recorte aplicado: ${UF[state.mapUF][0]}.`);break;
       case 'swap':[state.a,state.b]=[state.b,state.a];renderPart('comparacao',comparison);focusMatch('[data-p="swap"]');break;
       case 'compare-evidence':C.evidence(state.a,{kind:'gastos',compare:state.b});break;
@@ -1509,13 +1508,14 @@
       syncHouse();
       const currentRoute=C.parseRoute(location.pathname);
       // Two frames: the settled lists have to be painted once before the jump, or the browser counts the jump as a layout shift.
-      const afterLayout=fn=>(document.fonts?.ready??Promise.resolve()).then(()=>{const here=location.href;whenSettled($('#main'),()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(location.href===here)fn();})));});
+      const afterLayout=(fn,cancelled)=>(document.fonts?.ready??Promise.resolve()).then(()=>{const here=location.href;whenSettled($('#main'),()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(location.href===here)fn();})),cancelled);});
       if(currentRoute?.type!=='section'&&location.hash)afterLayout(()=>landOnSection(location.hash.slice(1)));
       if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>landOnSection(narrow.matches?'atlas-state':'atlas'));}
       else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
       else if(currentRoute&&!['deputado','senador','votacoes','partido'].includes(currentRoute.type))C.openRoute(currentRoute,{initial:true});
       const pending=C.pendingView;C.pendingView=null;
-      if(pending)afterLayout(pending);
+      // The visitor asked for this one, so touching the page while the lists load does not drop it.
+      if(pending)afterLayout(pending,pending);
     },()=>{});
   }
   if (opensBeforePortal) {

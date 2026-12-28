@@ -376,6 +376,11 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     const seenSenators=new Set<number>();
     for(const y of orderedSenatorYears){
       const yData=JSON.parse(await fs.readFile(path.join(outDir,'senadores',y.file),'utf8')) as {collectedAt?:string;senators:(SenatorYearRecord&{photo?:string|null})[]};
+      // The Senado lists mandate months through December even in the current year; the app cuts them at the last expense month, and so do the static files.
+      if(yData.collectedAt&&Number(yData.collectedAt.slice(0,4))===y.year){
+        const last=Math.max(0,...yData.senators.flatMap(s=>Object.keys(s.byMonth).map(Number)));
+        if(last)for(const s of yData.senators)s.months=s.months.filter(m=>m.month<=last);
+      }
       senatorYears.push({year:y.year,months:[...new Set(yData.senators.flatMap(s=>s.months.map(m=>m.month)))],collectedAt:yData.collectedAt??null});
       for(const s of yData.senators){
         const list=senatorYearsById.get(s.senatorId)??[];

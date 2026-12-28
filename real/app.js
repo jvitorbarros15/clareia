@@ -1024,7 +1024,7 @@
     const words = searchWords(query);
     const exact = all().filter(p => searchWords(p.name) === words);
     if (exact.length === 1) { deputySearchProfile(exact[0].id); return; }
-    const year = words.match(/\b20\d{2}\b/)?.[0], name = words.replace(/\b20\d{2}\b/g, ' ').replace(/ +/g, ' ').trim();
+    const year = words.match(/\b20\d{2}\b/)?.[0], name = words.replace(/\b20\d{2}\b/g, ' ').replace(/^ *senador(?:a)? /, '').replace(/ +/g, ' ').trim();
     if (D.senators && !senateChecked && mayBeSenator(name, query)) {
       const run = askRun, otherwise = () => { if (run === askRun) ask(query, scroll, fixed, true); };
       senatorsByYear().then(years => {
@@ -1723,10 +1723,7 @@
       if (active()) render($('#detail-body'), active);
     }, 0));
   }
-  const senatorTitle = s => {
-    const months = [...(s.months ?? [])].sort((a, b) => a.month - b.month), ufs = [...new Set(months.map(m => m.uf).filter(Boolean))];
-    return titles.senator({ name: s.name, party: months.findLast(m => m.party)?.party, uf: ufs.join(' / ') });
-  };
+  const senatorTitle = s => titles.senator({ name: s.name, party: senatorParty(s), uf: senatorUf(s) });
   function senatorProfile(s, yearData) {
     if (!senatorNamed(s)) return;
     const name = s.name.trim(), ctx = senatorContextHtml(s), exercised = senatorExercised(s), monthly = senatorMonthly(s);

@@ -180,6 +180,16 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
         ceiling:[],
         review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
       },
+      // The Senado lists the whole year of the mandate while the expenses stop in the month collected.
+      {
+        senatorId:9999,year:2026,name:null,totalCents:10000,unassignedCents:10000,records:1,
+        byType:{'Passagens':10000},
+        byMonth:{'11':{'Passagens':10000}},
+        suppliers:{'EMPRESA AEREA LTDA':10000},
+        months:[11,12].map(month=>({month,exercise:'full' as const,uf:'GO',codigoMandato:'539',participation:'Titular'})),
+        ceiling:[],
+        review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+      },
     ];
     const senVer=makeSenatorsVersion(senRows);
     await storeSenatorsVersion(db,senVer);
@@ -196,8 +206,11 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
     const withSen=await buildSite(db,distWith,portraits,{siteUrl:SITE,sitemap:true,approvedNames:[]},{defaultYear:2025,years:[{year:2025,publicationId:dep.id,ceiling:null}],senators:{publicationId:senVer.id}});
     const manifestWith=JSON.parse(await fs.readFile(path.join(distWith,'manifest.json'),'utf8')) as Record<string,unknown>;
     assert.equal(manifestWith.senators,true);
-    // 3 files in senadores/ (index.json + 2024.json + 2025.json) + 1 named senator page (name: null gets none)
-    assert.equal(withSen.files,without.files+4);
+    // 4 files in senadores/ (index.json + 2024.json + 2025.json + 2026.json) + 1 named senator page (name: null gets none)
+    assert.equal(withSen.files,without.files+5);
+    const llms=await fs.readFile(path.join(distWith,'llms.txt'),'utf8');
+    assert.match(llms,/Despesas de senadores: Dados até novembro de 2026/);
+    assert.doesNotMatch(llms,/dezembro de 2026/);
 
     await fs.access(path.join(distWith,'senadores','index.json'));
     await fs.access(path.join(distWith,'senadores','2024.json'));

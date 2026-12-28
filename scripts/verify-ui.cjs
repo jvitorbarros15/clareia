@@ -2804,7 +2804,7 @@ check('the open data page links every download, shows each SHA-256 and documents
   await page.goto(base);
   await page.waitForSelector('.footer');
   await page.locator('.footer a[href="/dados-abertos"]').click();
-  await page.waitForSelector('#main h1');
+  await page.waitForFunction(() => document.querySelector('#main h1')?.innerText.trim() === 'Dados abertos');
   assert.equal(new URL(page.url()).pathname, '/dados-abertos');
   assert.equal(clean(await page.locator('#main h1').innerText()), 'Dados abertos');
   await page.waitForSelector('.doc-table a[download]');
@@ -3081,7 +3081,7 @@ check('year selector with four years', async () => {
     } });
     await page.waitForURL(url => url.pathname === `/${profile}` && url.searchParams.get('ano') === String(def - 1));
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.match((await page.title()).replace(gapPerson.name, 'NOME'), /^NOME( \([^)]+\))?(: (gastos|gastos e presença|deputado federal))? \| Clareia$/);
+    assert.match((await page.title()).replace(gapPerson.name, 'NOME'), /^NOME( \([^)]+\)(: (gastos|gastos e presença|deputado federal))?|: (gastos|gastos e presença|deputado federal)) \| Clareia$/);
     assert.deepEqual(page.errors, [], 'bare deputy profile errors');
     await page.close();
   }
@@ -3436,9 +3436,9 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
     }
     await page.goto(`${base}${barePath}`);
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.match((await page.title()).replace(firstNamed.name.trim(), 'NOME'), /^NOME( \([^)]+\))?(: gastos( no Senado)?)? \| Clareia$/);
+    assert.match((await page.title()).replace(firstNamed.name.trim(), 'NOME'), /^NOME( \([^)]+\)(: gastos( no Senado)?)?|: gastos( no Senado)?) \| Clareia$/);
     assert.equal(new URL(page.url()).searchParams.get('ano'), String(latest));
-    assert.equal(await text(page.locator('#detail .profile-head h3')), firstNamed.name.trim());
+    assert.equal(await text(page.locator('#detail .profile-head h1')), firstNamed.name.trim());
     assert.match(await text(page.locator('#detail .profile-head')), new RegExp(`CEAPS ${latest}`));
     assert.deepEqual(pageErrors, [], 'no uncaught JS errors on direct senator route');
   } finally {

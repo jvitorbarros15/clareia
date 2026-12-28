@@ -7,7 +7,7 @@ const read = (name: string) => readFile(new URL(`../real/${name}`, import.meta.u
 const PORTAL_JS = await read('portal.js');
 
 function boot(pending: boolean) {
-  const state = {pending, mutate: () => {}, expire: () => {}, watching: false, listeners: new Map<string, () => void>(), runs: 0};
+  const state = {pending, mutate: () => {}, expire: () => {}, watching: false, listeners: new Map<string, () => void>(), runs: 0, cancelled: 0};
   const sandbox = {
     MutationObserver: class {
       constructor(callback: () => void) { state.mutate = () => { if (state.watching) callback(); }; }
@@ -20,8 +20,8 @@ function boot(pending: boolean) {
     removeEventListener: (type: string) => state.listeners.delete(type),
   } as Record<string, unknown>;
   runInNewContext(PORTAL_JS, sandbox);
-  const {whenSettled} = sandbox.ClareiaLanding as {whenSettled: (root: unknown, run: () => void) => void};
-  whenSettled({querySelector: () => state.pending ? {} : null}, () => { state.runs++; });
+  const {whenSettled} = sandbox.ClareiaLanding as {whenSettled: (root: unknown, run: () => void, cancelled?: () => void) => void};
+  whenSettled({querySelector: () => state.pending ? {} : null}, () => { state.runs++; }, () => { state.cancelled++; });
   return state;
 }
 
@@ -57,6 +57,7 @@ test('does not move a visitor who scrolled or touched during the wait', () => {
     state.mutate();
     state.expire();
     assert.equal(state.runs, 0, type);
+    assert.equal(state.cancelled, 1, type);
   }
 });
 
