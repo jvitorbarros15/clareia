@@ -13,7 +13,7 @@ import {openDB} from '../src/store.ts';
 const RULE='camara.ceap.source-sign.v1';
 const historyOf=(ids:number[],tag:string)=>({tag,scope:{legislature:57},legislature:{id:57,start:'2023-02-01',end:'2027-01-31'},people:ids.map(id=>({id,profile:{name:'Pessoa '+id,photo:null,source:{fetchedAt:'2026-11-07T00:00:00Z'}}}))}) as any;
 type Exercise=(id:number,month:number)=>string;
-const temporalOf=(history:any,exercise:Exercise,months=[9,10,11])=>({historySha256:hash(canonical(history)),scope:{legislature:57,start:'2026-01-01',end:'2026-12-28'},people:history.people.map(({id}:{id:number})=>({id,events:[],months:months.map(month=>({year:2026,month,exercise:exercise(id,month),uf:{status:'single',value:'SP'},party:{status:'single',value:'X'}}))}))}) as any;
+const temporalOf=(history:any,exercise:Exercise,months=[9,10,11],sworn:Record<number,string>={})=>({historySha256:hash(canonical(history)),scope:{legislature:57,start:'2026-01-01',end:'2026-12-28'},people:history.people.map(({id}:{id:number})=>({id,events:sworn[id]?[{time:'2023-02-01T00:00:00',original:{situacao:null}},{time:sworn[id]+'T18:00:00',original:{situacao:'Exercício'}}]:[],months:months.map(month=>({year:2026,month,exercise:exercise(id,month),uf:{status:'single',value:'SP'},party:{status:'single',value:'X'}}))}))}) as any;
 const record=(personId:number,month:number,cents:number,set='base'):Expense=>({id:`${set}-${personId}-${month}`,personId,year:2026,month,category:'C',supplier:'S',supplierKey:'k',supplierVerified:false,documentId:'1',documentNumber:'1',date:null,receipt:null,cents,documentCents:cents,disallowedCents:0,source:{url:'https://www.camara.leg.br/cotas/Ano-2026.csv.zip',sha256:set,row:personId*100+month,fetchedAt:'2026-11-09T00:00:00Z'}});
 type Cells=(id:number,month:number)=>{cents?:number;held?:string;restored?:number};
 function lotsOf(set:string,ids:number[],months:number[],history:any,temporal:any,cells:Cells,rule?:string):ExpenseLotRun[]{
@@ -28,10 +28,10 @@ function lotsOf(set:string,ids:number[],months:number[],history:any,temporal:any
   return [{runId:set,manifest:{runId:set,status:'review-required',reportSha256,proposalSha256,inputSha256:hash(canonical(input))},input:input as any,report,audit:{status:'passed',reportSha256,proposalSha256,checkedAt:'2026-12-28T10:00:00Z',competences:list.length,scope:report.scope,peopleVersion:report.peopleVersion}}];
 }
 const full:Exercise=()=>'full';
-type Setup={ids?:number[];baseIds?:number[];updateIds?:number[];exercise?:Exercise;base?:Cells;update?:Cells;rule?:string;months?:number[];updateLotMonths?:number[]};
-function setup({ids=[1,2],baseIds=ids,updateIds=ids,exercise=full,base=(id,month)=>({cents:id*1000+month}),update=(id,month)=>({cents:id*10000+month,restored:1}),rule=RULE,months=[10,11],updateLotMonths=months}:Setup={}){
+type Setup={ids?:number[];baseIds?:number[];updateIds?:number[];exercise?:Exercise;base?:Cells;update?:Cells;rule?:string;months?:number[];updateLotMonths?:number[];sworn?:Record<number,string>};
+function setup({ids=[1,2],baseIds=ids,updateIds=ids,exercise=full,base=(id,month)=>({cents:id*1000+month}),update=(id,month)=>({cents:id*10000+month,restored:1}),rule=RULE,months=[10,11],updateLotMonths=months,sworn={}}:Setup={}){
   const oldHistory=historyOf(ids,'old'),history=historyOf(ids,'new');
-  return {base:{lots:lotsOf('base',baseIds,[9,10],oldHistory,temporalOf(oldHistory,full),base),history:oldHistory},update:{lots:lotsOf('update',updateIds,updateLotMonths,history,temporalOf(history,exercise),update,rule),history,months}};
+  return {base:{lots:lotsOf('base',baseIds,[9,10],oldHistory,temporalOf(oldHistory,full),base),history:oldHistory},update:{lots:lotsOf('update',updateIds,updateLotMonths,history,temporalOf(history,exercise,undefined,sworn),update,rule),history,months}};
 }
 const NOW='2026-12-28T12:00:00Z';
 const merge=(s:ReturnType<typeof setup>)=>mergeExpenseVersions(s.base,s.update,NOW);
@@ -56,6 +56,13 @@ test('the update replaces October, adds November and keeps September',async()=>{
     const wrong={...v,validation:{...v.validation,sourceSignRestore:{...v.validation.sourceSignRestore!,count:3}}};
     assert.deepEqual((await auditExpenseVersion(db,wrong,s.base.lots,update)).failures,['source-sign-count']);
     assert.ok((await auditExpenseVersion(db,v,s.base.lots)).failures.includes('audited-total'));
+    const failuresOf=async(change:(x:typeof v)=>void,from=s)=>{const x=structuredClone(merge(from));change(x);const {id:_id,...body}=x,changed={...body,id:snapshotId(body)};await publishDomain(db,'despesas',changed);return (await auditExpenseVersion(db,changed,from.base.lots,{lots:from.update.lots,months:from.update.months})).failures;};
+    const held=setup({update:(id,month)=>id===2&&month===11?{held:'x'}:{cents:id*10000+month,restored:1}});
+    assert.deepEqual(await failuresOf(()=>{},held),[]);
+    assert.deepEqual(await failuresOf(x=>{x.validation.heldCompetences=[];x.validation.heldMonths={};},held),['held-competences']);
+    const quiet=setup({base:(id,month)=>id===2?{}:{cents:month},update:(id,month)=>id===2?{}:{cents:month,restored:1}});
+    assert.deepEqual(await failuresOf(x=>{x.scope.ids=[1];x.people=x.people.filter(p=>p.id===1);},quiet),['scope']);
+    assert.deepEqual(await failuresOf(x=>{x.records[0].cents+=100;x.records[1].cents-=100;}),['competence-total']);
   }finally{await db.close();}
 });
 test('a held month of the update stays held and the old value is not reused',()=>{
@@ -80,12 +87,19 @@ test('a person missing from one set is outside the mandate or shown as not cover
   assert.deepEqual(late.validation.heldCompetences,[{personId:2,month:9,reasons:['month-not-collected']}]);
 });
 test('a newcomer with no spending and no exercise in the published months stays out until the month of the mandate',()=>{
-  const nothing:Cells=id=>id===2?{}:{cents:100},unknown:Exercise=id=>id===2?'unknown':'full';
-  const v=merge(setup({baseIds:[1],update:nothing,exercise:unknown}));
+  const nothing:Cells=id=>id===2?{}:{cents:100},unknown:Exercise=id=>id===2?'unknown':'full',sworn={2:'2026-12-10'};
+  const v=merge(setup({baseIds:[1],update:nothing,exercise:unknown,sworn}));
   assert.deepEqual(v.scope.ids,[1]);assert.deepEqual(v.people.map(p=>p.id),[1]);assert.deepEqual(v.validation.heldCompetences,[]);
-  assert.deepEqual(merge(setup({baseIds:[1],exercise:unknown})).scope.ids,[1,2]);
-  assert.deepEqual(merge(setup({baseIds:[1],update:nothing,exercise:(id,month)=>id===2&&month===11?'conflict':unknown(id,month)})).scope.ids,[1,2]);
-  assert.deepEqual(merge(setup({baseIds:[1],update:(id,month)=>id===2&&month===11?{held:'x'}:nothing(id,month),exercise:unknown})).scope.ids,[1,2]);
+  const spent=merge(setup({baseIds:[1],exercise:unknown,sworn}));
+  assert.deepEqual(spent.scope.ids,[1,2]);assert.deepEqual(spent.validation.heldCompetences,[]);
+  // Once the month of the mandate is published, the months before it are not under review.
+  const sameMonth=merge(setup({baseIds:[1],update:nothing,exercise:(id,month)=>id===2&&month<11?'unknown':'full',sworn:{2:'2026-11-10'}}));
+  assert.deepEqual(sameMonth.scope.ids,[1,2]);assert.deepEqual(sameMonth.validation.heldCompetences,[]);
+  // In office with an exercise nobody could confirm, or with no event that names a state: the person stays, under review.
+  for(const events of [{2:'2026-11-10'},{}] as Record<number,string>[])assert.deepEqual(merge(setup({baseIds:[1],update:nothing,exercise:unknown,sworn:events})).scope.ids,[1,2]);
+  assert.deepEqual(merge(setup({baseIds:[1],update:nothing,exercise:unknown})).validation.heldCompetences,[{personId:2,month:9,reasons:['month-not-collected']}]);
+  assert.deepEqual(merge(setup({baseIds:[1],update:nothing,exercise:(id,month)=>id===2&&month===11?'conflict':unknown(id,month),sworn})).scope.ids,[1,2]);
+  assert.deepEqual(merge(setup({baseIds:[1],update:(id,month)=>id===2&&month===11?{held:'x'}:nothing(id,month),exercise:unknown,sworn})).scope.ids,[1,2]);
 });
 test('missing months, gaps and mixed sign rules are refused',()=>{
   assert.throws(()=>merge(setup({updateLotMonths:[11]})),/meses configurados/);

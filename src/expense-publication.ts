@@ -108,8 +108,13 @@ export function mergeExpenseVersions(base:ExpenseSet,update:ExpenseSet&{months:n
   const months=[...new Set([...old.scope.months,...update.months])].sort((a,b)=>a-b);
   if(months.some((m,i)=>i>0&&m!==months[i-1]+1))throw Error('Os meses publicados não ficam contíguos');
   const temporal=update.lots[0].input.temporal,baseIds=new Set(old.scope.ids),spent=new Set(next.records.map(r=>r.personId)),doubt=new Set(next.validation.heldCompetences!.map(h=>h.personId));
+  // The first event that says something about the mandate. Without one, nothing proves that the person was still out of office.
+  const beforeMandate=(id:number,month:number)=>{
+    const person=temporal.people.find(p=>p.id===id),first=person?.events.filter(e=>e.original.situacao?.trim()&&e.time).map(e=>e.time!.slice(0,10)).sort()[0],exercise=person?.months.find(m=>m.year===year&&m.month===month)?.exercise;
+    return first!==undefined&&first>new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)&&(exercise==='unknown'||exercise==='outside');
+  };
   // Someone who took office after the published months has nothing in them: the person enters with the month of the mandate, not as months under review.
-  const later=(id:number)=>!baseIds.has(id)&&!spent.has(id)&&!doubt.has(id)&&!temporal.people.find(p=>p.id===id)?.months.some(m=>m.year===year&&months.includes(m.month)&&m.exercise!=='outside'&&m.exercise!=='unknown');
+  const later=(id:number)=>!baseIds.has(id)&&!spent.has(id)&&!doubt.has(id)&&months.every(month=>beforeMandate(id,month));
   const updateIds=new Set(next.scope.ids.filter(id=>!later(id))),ids=[...new Set([...baseIds,...updateIds])].sort((a,b)=>a-b);
   validateExpenseTemporal({year,months,ids,legislature:old.scope.legislature},temporal);
   const key=(x:{personId:number;month:number})=>x.personId+':'+x.month,kept=(x:{month:number})=>!replaced.has(x.month);
@@ -123,7 +128,7 @@ export function mergeExpenseVersions(base:ExpenseSet,update:ExpenseSet&{months:n
     const at={personId,month};
     if(had.has(key(at)))throw Error(`A pessoa ${personId} ficaria sem a competência ${month}, que já tem despesas publicadas`);
     const held=wasHeld.get(key(at)),exercise=temporal.people.find(p=>p.id===personId)!.months.find(m=>m.year===year&&m.month===month)!.exercise;
-    if(held)heldCompetences.push(held);else if(exercise!=='outside')heldCompetences.push({...at,reasons:['month-not-collected']});
+    if(held)heldCompetences.push(held);else if(exercise!=='outside'&&(baseIds.has(personId)||!beforeMandate(personId,month)))heldCompetences.push({...at,reasons:['month-not-collected']});
   }
   const cells=[...base.lots.flatMap(l=>l.report.cells).filter(kept),...update.lots.flatMap(l=>l.report.cells)].filter(c=>c.status==='complete'||c.status==='no-expenses-confirmed');
   let fixCount=0,fixDelta=0n;for(const r of records)if(r.sourceCents!==undefined){fixCount++;fixDelta+=BigInt(r.cents-r.sourceCents);}
@@ -168,6 +173,10 @@ export async function auditExpenseVersion(db:DB,version:Snapshot,baseLots:Expens
       const sums=new Map<string,bigint>();for(const r of stored.records)sums.set(r.personId+':'+r.month,(sums.get(r.personId+':'+r.month)??0n)+BigInt(r.sourceCents??r.cents));
       const approved=new Map(cells.map(c=>[c.personId+':'+c.month,BigInt(c.totalCents??0)]));
       if([...sums].some(([k,v])=>approved.get(k)!==v)||[...approved].some(([k,v])=>(sums.get(k)??0n)!==v))failures.push('competence-total');
+      const right=[...baseLots.flatMap(l=>l.report.cells).filter(c=>!update.months.includes(c.month)),...update.lots.flatMap(l=>l.report.cells)],open=right.filter(c=>c.status!=='complete'&&c.status!=='no-expenses-confirmed'),scope=new Set(stored.scope.ids),held=new Set(stored.validation.heldCompetences?.map(h=>h.personId+':'+h.month));
+      const due=[...baseLots.flatMap(l=>l.report.scope.ids),...open.map(c=>c.personId),...right.filter(c=>c.records.length).map(c=>c.personId)],published=[...new Set([...baseLots.flatMap(l=>l.report.scope.months),...update.months])].sort((a,b)=>a-b);
+      if(due.some(id=>!scope.has(id))||canonical(stored.scope.months)!==canonical(published))failures.push('scope');
+      if(open.some(c=>!held.has(c.personId+':'+c.month)))failures.push('held-competences');
     }
   }
   return {checkedAt:new Date().toISOString(),status:failures.length?'failed' as const:'passed' as const,failures,lots:lots.length,competences:lots.reduce((n,l)=>n+l.audit.competences,0),selected:version.records.length};
