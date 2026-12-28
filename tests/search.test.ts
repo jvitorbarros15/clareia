@@ -37,3 +37,8 @@ test('search ranks exact hits first, omits empty groups and caps groups and tota
   assert.ok(groups.every(group => group.items[0].label === 'Sílv' && group.items.length <= 5));
   assert.equal(groups.reduce((total, group) => total + group.items.length, 0), 20);
 });
+
+test('a senator listed in several years shows the most recent first', () => {
+  const Senadores = [2023, 2026, 2024].map(ano => ({ kind: 'senador', id: 1, ano, name: 'Flávio Bolsonaro', label: `Flávio Bolsonaro · ${ano}` }));
+  assert.deepEqual([...match('flavio bolsonaro', { Senadores })[0].items.map(i => (i as Item & {ano: number}).ano)], [2026, 2024, 2023]);
+});

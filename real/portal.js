@@ -1238,6 +1238,7 @@
     }).join('');
   }
   function assistant() {C.showDialog('Sua investigação começa aqui',`<div class="assistant-intro"><img class="assistant-spark" src="/icon.svg" alt="" width="24" height="24"><h3>Qual número você quer entender?</h3><p>Escolha uma pergunta ou escreva a sua. A busca consulta os registros oficiais desta versão, sem IA conectada.</p></div><form id="assistant-form"><label class="sr-only" for="assistant-query">Sua pergunta</label><textarea id="assistant-query" placeholder="Ex.: quem mais gastou por mês?" maxlength="300" required></textarea><button class="p-primary" type="submit">Investigar ${icon('arrow')}</button></form><div class="assistant-examples">${['Quem mais gastou por mês?','Quem mais gastou com passagens?','Quem gastou menos?'].map(q=>`<button data-p-ask="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div><p class="p-small">Cobertura: ${C.all().length} deputados, despesas de ${C.span()}.</p>`);setTimeout(()=>$('#assistant-query')?.focus(),30);}
+  C.openState=uf=>{state.mapUF=uf;state.mapLimit=MAP_STEP;syncEstado();renderPart('atlas',atlas);scrollToSection(matchMedia('(max-width:700px)').matches?'atlas-detail':'atlas');};
   function runAsk(q) {C.closeDialog().then(()=>{C.ask(q);if(C.state.answer)$('#answer-slot').scrollIntoView({behavior:state.motion?'smooth':'instant',block:'center'});});}
   C.portalActive=()=>state.month!==COVER||state.highlightCategory!==null||state.othersOpen||state.mapUF!==null||state.mapMetric!=='total'||state.from!==1||state.to!==COVERAGE.length;
   const homeTitle=document.title;
@@ -1491,6 +1492,8 @@
       if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>scrollToSection('atlas'));}
       else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
       else if(currentRoute&&!['deputado','senador','votacoes','partido'].includes(currentRoute.type))C.openRoute(currentRoute,{initial:true});
+      const pending=C.pendingView;C.pendingView=null;
+      if(pending)afterLayout(pending);
     },()=>{});
   }
   if (opensBeforePortal) {

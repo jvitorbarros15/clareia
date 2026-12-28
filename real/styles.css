@@ -257,6 +257,7 @@ body[data-model=editorial] :is(.header-search,.follow-button,.text-button,.value
 
 /* a dead-end answer now offers questions the sample can answer. */
 .answer-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.answer-links a.outline-button{text-decoration:none}
+.answer-links .answer-state{flex-wrap:wrap}.answer-state select{font-size:16px!important}.answer-links:has(.answer-state){align-items:center}.answer-links:has(.answer-state) a.outline-button{display:inline-flex;align-items:center;min-height:44px}
 .answer-next{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
 .answer-next>span{font-size:13px;color:var(--muted)}
 
@@ -1383,6 +1384,8 @@ body[data-model=editorial] .p-overview-sentence .p-keep{white-space:nowrap}
 .attendance-value{font:400 22px/1 var(--serif);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .attendance-value small{margin-top:4px;white-space:normal}
 .attendance-left{margin-top:16px}
+.attendance-filter{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 12px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:14px}
+.attendance-filter .outline-button{min-height:44px}
 #profile-attendance-stat span{text-align:left}
 #profile-attendance-stat strong{text-align:right}
 #profile-attendance-stat small{display:block;margin-top:4px;font:400 12px/1.3 var(--sans);color:var(--muted)}

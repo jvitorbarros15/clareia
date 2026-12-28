@@ -922,13 +922,55 @@
   const asksAboutExpenses = q => /\b(?:gast\w*|despes\w*)\b/.test(q);
   const expenseRanking = q => (asksAboutExpenses(q) && /\b(?:mais|menos|maiores?|menores?)\b/.test(q)) ||
     /^(?:gastos|despesas|quem gastou)$/.test(q);
-  function deputySearchProfile(id) {
+  const ATTENDANCE = /\b(?:faltou|faltas?|presenca|ausencia)\b/;
+  const SALARY = /\bsalario|\bquanto (?:e que )?ganha|\bquanto (?:e que )?recebem? (?:um |uma |cada |o |os )?(?:deputad|parlamentar)|\bquanto (?:um |uma |cada |o |os )?(?:deputad|parlamentar)\w*(?: federal| federais)? (?:ganha|recebe)/;
+  const MY_DEPUTY = /^(?:(?:quem|qual|quais|e|sao|o|os|a|as) )*(?:meus?|minhas?) (?:deputad[oa]s?|representantes?)(?: federal| federais)?$|^quem (?:me representa|representa a mim)(?: na camara)?$/;
+  const wordSet = text => new Set(text.split(' '));
+  // Only these may surround a state, or a category, for the sentence to mean "who represents it" or "spending on it".
+  const LIST_WORDS = wordSet('quem quais qual sao e os as o a de do da dos das em no na pelo pela estado federal federais todos todas lista ver mostrar mostre me atuais camara meu meus minha minhas eleito eleitos eleita eleitas representam representa deputado deputados deputada deputadas representante representantes parlamentar parlamentares bancada');
+  const SPEND_WORDS = wordSet('quem quais qual sao e foi os as o a de do da dos das em no na com para por estado federal federais quanto gasto gastos gasta gastam gastaram gastou despesa despesas valor total mes mensal media deputado deputados deputada deputadas');
+  const only = (words, set, extra = () => false) => words.split(' ').every(w => !w || set.has(w) || /^20\d\d$/.test(w) || extra(w));
+  const withoutPhrase = (words, phrase) => phrase ? ` ${words} `.replace(` ${phrase} `, ' ').trim() : words;
+  function stateList(words, query) {
+    // A lone "deputado Bahia" may be a surname, so the singular needs a preposition.
+    if (!/\b(?:deputad[oa]s|representantes|bancada|parlamentares)\b/.test(words) && !(/\bdeputad[oa]\b/.test(words) && /\b(?:de|do|da|em|no|na)\b/.test(words))) return;
+    const uf = stateFor(words, query);
+    if (uf && only(withoutPhrase(withoutPhrase(words, searchWords(UF[uf][0])), norm(uf)), LIST_WORDS)) return uf;
+  }
+  function categorySentence(words, query) {
+    const { category, phrase } = categoryFor(words);
+    if (!category || !/\b(?:gast\w*|despesas?)\b/.test(words)) return false;
+    const rest = withoutPhrase(words, phrase), uf = stateFor(rest, query);
+    return only(uf ? withoutPhrase(withoutPhrase(rest, searchWords(UF[uf][0])), norm(uf)) : rest, SPEND_WORDS, w => (categoryTerms[category] || []).some(term => w.startsWith(term)));
+  }
+  // Enter answers these itself instead of taking a suggestion that happens to share their words.
+  const isQuestion = query => { const words = searchWords(query); return Boolean(stateList(words, query)) || MY_DEPUTY.test(words) || ATTENDANCE.test(words) || SALARY.test(words) || categorySentence(words, query); };
+  // The map and the presence section are drawn after fornecedores.json; a request made before that waits for them.
+  function whenDrawn(selector, run) {
+    if ($(selector)) run();
+    else window.Clareia.pendingView = run;
+  }
+  function showState(uf) {
+    askRun++;
+    window.Clareia.pendingView = null;
+    closeSuggestions();
+    document.dispatchEvent(new CustomEvent('clareia:reset'));
+    Object.assign(state, { house: 'camara', uf: 'Brasil', category: 'Todas', metric: 'total', tab: 'gastos', query: '', answer: null, barLimit: BAR_STEP });
+    state.featured = featureTop()[0]?.id ?? state.featured;
+    refresh();
+    whenDrawn('#atlas', () => window.Clareia.openState(uf));
+  }
+  const stateChooser = () => `<label class="uf-select answer-state"><span>Seu estado</span><select data-state-pick><option value="">Escolha um estado</option>${Object.entries(UF).sort((a, b) => a[1][0].localeCompare(b[1][0], 'pt-BR')).map(([uf, [name]]) => `<option value="${uf}">${name}</option>`).join('')}</select></label>`;
+  function leaveSearch() {
     closeSuggestions();
     askRun++;
     if (state.answer?.type === 'loading') {
       state.answer = null;
       refresh();
     }
+  }
+  function deputySearchProfile(id) {
+    leaveSearch();
     D.loadSuppliers().then(() => openView(() => profile(id)), () => {});
   }
   let askRun = 0;
@@ -937,21 +979,16 @@
     return partyEntries.find(([sigla, { name }]) => key === norm(sigla) || key === norm(name));
   }
   function navigateParty(slug) {
-    closeSuggestions();
-    askRun++;
-    if (state.answer?.type === 'loading') {
-      state.answer = null;
-      refresh();
-    }
+    leaveSearch();
     const target = withYear(partyPath(slug));
     openView(() => openRoute(parseRoute(partyPath(slug)), { target }));
   }
   // `fixed` holds filters the caller already decided (a shared link); they win over what the words imply. The answer is computed once, from the final state.
   // Questions the local rules cannot answer get the section that holds the data, never a guessed vote or a judgement.
   function outOfScope(q, words) {
-    const links = [], judge = /corrup|roub|honest|melhor|pior/.test(q), vote = /votou|votaram|votac|voto|reforma|\bpec\b/.test(q);
+    const links = [], salary = SALARY.test(q), judge = /corrup|roub|honest|melhor|pior/.test(q), vote = /votou|votaram|votac|voto|reforma|\bpec\b/.test(q);
     const named = all().filter(p => { const n = searchWords(p.name); return containsPhrase(words, n) || n.split(' ').filter(w => w.length > 2 && containsPhrase(words, w)).length >= 2; });
-    if (named.length === 1 && !judge && !/salario/.test(q)) links.push(`<button type="button" class="outline-button primary" data-question="${escape(named[0].name)}">Ver perfil de ${escape(named[0].name)}</button>`);
+    if (named.length === 1 && !judge && !salary) links.push(`<button type="button" class="outline-button primary" data-question="${escape(named[0].name)}">Ver perfil de ${escape(named[0].name)}</button>`);
     if (D.votesApproved && vote) links.push('<a class="outline-button" href="#votacoes">Ver votações</a>');
     if (D.billsApproved && /projet|propost|\bpec\b/.test(q)) links.push('<a class="outline-button" href="#projetos">Ver projetos</a>');
     if (/emenda/.test(q)) links.push('<button type="button" class="outline-button" data-tab="emendas">Ver emendas</button>');
@@ -959,14 +996,44 @@
     const text = `A busca responde sobre gastos da cota, nomes, estados e faltas.${links.length ? ' O resto está nos atalhos abaixo.' : ''}${vote ? ' A busca não deduz como alguém votou.' : ''}${judge ? ' O Clareia mostra dados oficiais e não diz quem é melhor, pior ou mais honesto.' : ''}`;
     return [links.some(l => !l.includes('data-question')) && !judge ? 'Isso fica em outra parte do site' : 'A busca não responde a essa pergunta', text, undefined, links];
   }
-  function ask(query, scroll = true, fixed = {}) {
+  // Newest year first; a year that fails to load is left out.
+  const senatorsByYear = () => loadSenatorsIndex().then(index => Promise.all(index.years.map(entry => entry.year).sort((a, b) => b - a)
+    .map(year => loadSenatorsYear(year).then(({ data }) => ({ year, senators: data?.senators.filter(senatorNamed) ?? [] }), () => ({ year, senators: [] })))));
+  // A full name, or words that only one senator has, in the written year or else the most recent one.
+  function findSenator(years, name, asked) {
+    const rows = years.filter(y => !asked || String(y.year) === asked).flatMap(y => y.senators.map(senator => ({ year: y.year, senator })));
+    const exact = rows.find(r => searchWords(r.senator.name) === name);
+    if (exact) return exact;
+    const partial = rows.filter(r => name.split(' ').every(w => containsPhrase(searchWords(r.senator.name), w)));
+    if (new Set(partial.map(r => r.senator.senatorId)).size === 1) return partial[0];
+  }
+  function mayBeSenator(name, query) {
+    const parts = name.split(' ');
+    return parts.length > 1 && !/^(?:quem|qual|quais|quanto|como|onde)\b/.test(name) && !ATTENDANCE.test(name) && !SALARY.test(name) && !asksAboutExpenses(name) && !comparisonQuestion(name) &&
+      !categoryFor(name).category && !stateList(name, query) && !MY_DEPUTY.test(name) && !all().some(p => parts.every(w => containsPhrase(searchWords(p.name), w)));
+  }
+  function ask(query, scroll = true, fixed = {}, senateChecked = false) {
     query = query.trim();
     if (!query) { $('#query').focus(); return; }
+    askRun++;
+    window.Clareia.pendingView = null;
     const party = matchParty(query);
     if (party) { navigateParty(party[1].slug); return; }
     const words = searchWords(query);
     const exact = all().filter(p => searchWords(p.name) === words);
     if (exact.length === 1) { deputySearchProfile(exact[0].id); return; }
+    const year = words.match(/\b20\d{2}\b/)?.[0], name = words.replace(/\b20\d{2}\b/g, ' ').replace(/ +/g, ' ').trim();
+    if (D.senators && !senateChecked && mayBeSenator(name, query)) {
+      const run = askRun, otherwise = () => { if (run === askRun) ask(query, scroll, fixed, true); };
+      senatorsByYear().then(years => {
+        const found = run === askRun && findSenator(years, name, year);
+        if (!found) return otherwise();
+        leaveSearch();
+        $('#query').value = query;
+        openView(() => openSenatorRoute({ type: 'senador', id: found.senator.senatorId }, senatorUrl(found.senator), found.year));
+      }, otherwise);
+      return;
+    }
     state.query = query;
     if (state.house === 'senado') state.house = 'camara';
     // The category order and the monthly cells come from fornecedores.json, so an answer waits for it.
@@ -979,7 +1046,7 @@
           if (run === askRun && state.answer?.type === 'loading') state.answer = null;
           return;
         }
-        ask(pendingQuery, scroll, fixed);
+        ask(pendingQuery, scroll, fixed, true);
       }, () => {
         if (run !== askRun || state.house !== 'camara' || state.query !== pendingQuery) {
           if (run === askRun && state.answer?.type === 'loading') state.answer = null;
@@ -995,24 +1062,36 @@
     const asked = years?.find(y => y !== state.year), askedPublished = asked && otherYears().includes(asked);
     if (askedPublished) message = ['Período de outro ano', `A pergunta cita ${asked}, mas você está vendo ${span()}.`, asked];
     else if (asked) message = ['Período fora desta versão', `Esta versão contém ${span()}. Outros períodos ainda não foram publicados.`];
-    else if (/\b(?:faltou|faltas?|presenca|ausencia)\b/.test(words)) {
+    else if (MY_DEPUTY.test(words)) message = ['Quem representa você', 'No Brasil, cada deputado federal é eleito pelo estado inteiro, não por um distrito. Por isso, todos os deputados do seu estado representam você.', undefined, [stateChooser(), '<a class="outline-button" href="#atlas">Ver no mapa</a>']];
+    else if (stateList(words, query)) {
+      $('#query').value = query;
+      showState(stateList(words, query));
+      return;
+    } else if (ATTENDANCE.test(words)) {
       if (D.attendanceVersion) {
+        // A deputy named after a state is not a state filter.
+        const uf = fixed.uf ?? stateFor(all().reduce((rest, p) => withoutPhrase(rest, searchWords(p.name)), words), query);
+        if (uf) {
+          Object.assign(state, { uf, category: 'Todas', metric: 'total', tab: 'gastos', attendanceLimit: BAR_STEP });
+          state.featured = featureTop()[0]?.id ?? state.featured;
+        }
         state.answer = null;
         $('#query').value = query;
         closeSuggestions();
         refresh();
-        const link = $('.section-dock a[href="/presenca"]');
-        if (link) link.click(); else location.hash = '#presenca';
+        const selector = '.section-dock a[href="/presenca"]';
+        // Sections above still grow after the first scroll on desktop, so a filtered answer stays anchored on the section.
+        whenDrawn(selector, () => { $(selector).click(); if (uf) window.Clareia.landOnSection?.('presenca'); });
         return;
       }
       message = ['Presença no plenário', `Os dados de presença de ${state.year} ainda não foram publicados nesta versão.`];
-    } else if (/projet|propost|votou|votaram|votac|voto|\bpec\b|reforma|corrup|roub|honest|melhor|pior|patrimon|emenda|salario|president|senador|partido/.test(q)) message = outOfScope(q, words);
+    } else if (/projet|propost|votou|votaram|votac|voto|\bpec\b|reforma|corrup|roub|honest|melhor|pior|patrimon|emenda|president|senador|partido/.test(q) || SALARY.test(q)) message = outOfScope(q, words);
     if (!message) {
       const { category, phrase } = categoryFor(words);
       const uf = stateFor(phrase ? ` ${words} `.replace(` ${phrase} `, ' ').trim() : words, query);
       const compare = comparisonQuestion(words);
       const rank = expenseRanking(words) || (!compare && (
-        (category && (uf || words === phrase || !words.includes(' '))) ||
+        (category && (uf || words === phrase || !words.includes(' ') || categorySentence(words, query))) ||
         (uf && [norm(uf), searchWords(UF[uf][0])].includes(words))
       ));
       const hits = p => searchWords(p.name).split(' ').filter((word, i) => (word.length > 2 || i === 0 && !/^(da|de|do|dos|das)$/.test(word)) && containsPhrase(words, word));
@@ -1965,7 +2044,8 @@
       const detail = `sem justificativa (${escape(percent)} de ${days(total)} com sessão) · ${faltas(justified)} ${justified === 1 ? 'justificada' : 'justificadas'}`, who = [cardContext(p), p.exerciseNote].filter(Boolean).join(' · ');
       return `<li><button class="attendance-row" data-action="profile" data-id="${p.id}" aria-label="${escape(p.name)}, ${faltas(unjustified)} ${detail}${p.exerciseNote ? `, ${escape(p.exerciseNote)}` : ''}: abrir perfil"><span class="attendance-rank">${String(rows.findIndex(r => r.unjustified === unjustified) + 1).padStart(2, '0')}</span>${avatar(p)}<span class="attendance-who"><b>${escape(p.name)}</b><small>${escape(who)}</small></span><span class="track"><i style="width:${unjustified / max * 100}%"></i></span><span class="attendance-value">${faltas(unjustified)}<small>${detail}</small></span></button></li>`;
     }).join('');
-    return `${open}<p class="attendance-context">Números da Câmara (Ato da Mesa 191/2017), no período de exercício do mandato de cada deputado; o Clareia não recalcula o percentual nem julga a justificativa.</p>${rows.length ? `<ol class="attendance-list">${list}</ol>` : '<p class="records-note">Nenhum deputado com quadro de presença publicado neste recorte.</p>'}${listMore(rows.length, state.attendanceLimit, BAR_STEP, 'attendance', 'deputados')}${left ? `<p class="context attendance-left">Fora do ranking: ${left}.</p>` : ''}</div>`;
+    const filter = state.uf === 'Brasil' ? '' : `<p class="attendance-filter"><span>Filtro: <b>${UF[state.uf][0]} (${state.uf})</b></span><button type="button" class="outline-button" data-action="attendance-all">Ver o Brasil todo</button></p>`;
+    return `${open}${filter}<p class="attendance-context">Números da Câmara (Ato da Mesa 191/2017), no período de exercício do mandato de cada deputado; o Clareia não recalcula o percentual nem julga a justificativa.</p>${rows.length ? `<ol class="attendance-list">${list}</ol>` : '<p class="records-note">Nenhum deputado com quadro de presença publicado neste recorte.</p>'}${listMore(rows.length, state.attendanceLimit, BAR_STEP, 'attendance', 'deputados')}${left ? `<p class="context attendance-left">Fora do ranking: ${left}.</p>` : ''}</div>`;
   }
   function profile(id, { focusAmendments = false, routeHeading = false } = {}) {
     const p = person(id);
@@ -2089,16 +2169,11 @@
       input.setAttribute('aria-expanded', String(!list.hidden));
     }
     render();
-    if (D.senators) loadSenatorsIndex().then(index => {
-      for (const year of new Set([Number(state.year), ...index.years.map(entry => entry.year)])) {
-        loadSenatorsYear(year).then(({ data }) => {
-          if (!data || run !== searchRun) return;
-          for (const s of data.senators.filter(senatorNamed)) {
-            groups.Senadores.push({ kind: 'senador', id: s.senatorId, ano: year, url: senatorUrl(s), label: `${s.name.trim()} · ${year}` });
-          }
-          render();
-        }, () => {});
-      }
+    // All years at once, so Enter never takes an older year just because its file arrived first.
+    if (D.senators) senatorsByYear().then(years => {
+      if (run !== searchRun) return;
+      groups.Senadores = years.flatMap(({ year, senators }) => senators.map(s => ({ kind: 'senador', id: s.senatorId, ano: year, url: senatorUrl(s), name: s.name.trim(), label: `${s.name.trim()} · ${year}` })));
+      render();
     }, () => {});
     loadVotesIndex().then(({ votes }) => {
       if (run !== searchRun) return;
@@ -2237,6 +2312,14 @@
     else if (action === 'dialog-back') goBack();
     else if (action === 'answer-evidence' && state.answer?.ids?.length) evidence(state.answer.ids[0], { kind: state.answer.kind, compare: state.answer.type === 'compare' ? state.answer.ids[1] : null });
     else if (action === 'bars-more' || action === 'bars-less') { const before = state.barLimit; state.barLimit = action === 'bars-more' ? before + BAR_STEP : BAR_STEP; $('#comparison').outerHTML = barSection(); (action === 'bars-more' ? document.querySelectorAll('#bar-chart .bar-row')[before] : document.querySelector('[data-action=bars-more]'))?.focus({ preventScroll: action === 'bars-more' }); }
+    else if (action === 'attendance-all') {
+      state.uf = 'Brasil'; state.attendanceLimit = BAR_STEP;
+      // The question named the state, so it leaves with the filter and a reload keeps the whole country.
+      if (ATTENDANCE.test(searchWords(state.query))) { state.query = ''; state.answer = null; $('#query').value = ''; }
+      refresh();
+      window.Clareia.landOnSection?.('presenca');
+      document.querySelector('#attendance-ranking .attendance-row')?.focus({ preventScroll: true });
+    }
     else if (action === 'attendance-more' || action === 'attendance-less') { const before = state.attendanceLimit; state.attendanceLimit = action === 'attendance-more' ? before + BAR_STEP : BAR_STEP; $('#attendance-ranking').outerHTML = attendanceRanking(); (action === 'attendance-more' ? document.querySelectorAll('#attendance-ranking .attendance-row')[before] : document.querySelector('[data-action=attendance-more]'))?.focus({ preventScroll: action === 'attendance-more' }); }
     else if (action === 'senator-ceiling-more' || action === 'senator-ceiling-less') { const before = state.senatorCeilingLimit; state.senatorCeilingLimit = action === 'senator-ceiling-more' ? before + BAR_STEP : BAR_STEP; const sec = $('#senator-ceiling'); if (sec && senatorState.data) { sec.outerHTML = senatorCeilingSection(senatorState.data); const row = action === 'senator-ceiling-more' ? document.querySelectorAll('#senator-ceiling .senator-ceiling-row')[before] : null; (action === 'senator-ceiling-more' ? (row?.querySelector('a') || row) : document.querySelector('[data-action=senator-ceiling-more]'))?.focus({ preventScroll: action === 'senator-ceiling-more' }); } }
     else if (action === 'csv-ranking') downloadRankingCsv('ranking');
@@ -2275,7 +2358,7 @@
     else if (action === 'copy-pix') copyPixKey(target);
     else if (action === 'share-image') downloadShareImage(id);
     else if (action === 'senator-share-image') downloadSenatorShareImage(target.dataset.senatorId);
-    else if (action === 'reset') { document.dispatchEvent(new CustomEvent('clareia:reset')); state.uf = 'Brasil'; state.category = 'Todas'; state.metric = 'total'; state.tab = 'gastos'; state.query = ''; state.answer = null; $('#query').value = ''; $('#answer-slot').innerHTML = ''; refresh(); $('#query').focus({ preventScroll: true }); closeSuggestions(); toast(`Filtros limpos: Brasil, todas as categorias, valor total.`); }
+    else if (action === 'reset') { window.Clareia.pendingView = null; document.dispatchEvent(new CustomEvent('clareia:reset')); state.uf = 'Brasil'; state.category = 'Todas'; state.metric = 'total'; state.tab = 'gastos'; state.query = ''; state.answer = null; $('#query').value = ''; $('#answer-slot').innerHTML = ''; refresh(); $('#query').focus({ preventScroll: true }); closeSuggestions(); toast(`Filtros limpos: Brasil, todas as categorias, valor total.`); }
     else if (action === 'download') exportCSV(id, target.hasAttribute('data-month') ? Number(target.dataset.month) : undefined);
   });
   const carryYear = event => {
@@ -2307,6 +2390,7 @@
   }, true);
   document.addEventListener('change', event => {
     if (event.target.matches?.('[data-year-select]')) switchYear(event.target.value);
+    else if (event.target.matches?.('[data-state-pick]')) { if (Object.hasOwn(UF, event.target.value)) showState(event.target.value); }
     else if (event.target.id === 'ranking-uf') {
       const next = event.target.value;
       state.uf = next === 'Brasil' || Object.hasOwn(UF, next) ? next : 'Brasil';
@@ -2330,6 +2414,7 @@
     const input = event.target;
     if (event.key === 'Enter') {
       event.preventDefault();
+      if (activeSearchOption < 0 && isQuestion(input.value)) { ask(input.value); return; }
       const index = Math.max(activeSearchOption, 0), item = searchOptions[index];
       if (item.kind === 'partido') { navigateParty(item.id); return; }
       // An exact party query cannot filter the spending ranking. The suggestion still filters the directory on click.
