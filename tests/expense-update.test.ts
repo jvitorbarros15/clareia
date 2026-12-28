@@ -79,6 +79,14 @@ test('a person missing from one set is outside the mandate or shown as not cover
   const late=merge(setup({baseIds:[1]}));
   assert.deepEqual(late.validation.heldCompetences,[{personId:2,month:9,reasons:['month-not-collected']}]);
 });
+test('a newcomer with no spending and no exercise in the published months stays out until the month of the mandate',()=>{
+  const nothing:Cells=id=>id===2?{}:{cents:100},unknown:Exercise=id=>id===2?'unknown':'full';
+  const v=merge(setup({baseIds:[1],update:nothing,exercise:unknown}));
+  assert.deepEqual(v.scope.ids,[1]);assert.deepEqual(v.people.map(p=>p.id),[1]);assert.deepEqual(v.validation.heldCompetences,[]);
+  assert.deepEqual(merge(setup({baseIds:[1],exercise:unknown})).scope.ids,[1,2]);
+  assert.deepEqual(merge(setup({baseIds:[1],update:nothing,exercise:(id,month)=>id===2&&month===11?'conflict':unknown(id,month)})).scope.ids,[1,2]);
+  assert.deepEqual(merge(setup({baseIds:[1],update:(id,month)=>id===2&&month===11?{held:'x'}:nothing(id,month),exercise:unknown})).scope.ids,[1,2]);
+});
 test('missing months, gaps and mixed sign rules are refused',()=>{
   assert.throws(()=>merge(setup({updateLotMonths:[11]})),/meses configurados/);
   const gap=setup({months:[7],updateLotMonths:[7]});

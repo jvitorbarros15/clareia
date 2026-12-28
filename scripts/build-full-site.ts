@@ -74,7 +74,9 @@ const versions=years.map(year=>{
   if(!update)return {year,lots,update,expenses,coverageId:source.coverage!.id};
   const newer=sourceOf(siteCoverageOf(config,year));
   assertYearVersion(year,buildExpenseVersion(update.lots,newer.history,now),newer.coverage!,update.lots[0].input.proposal);
-  return {year,lots,update,expenses:mergeExpenseVersions({lots,history:source.history},{...update,history:newer.history},now),coverageId:newer.coverage!.id};
+  const merged=mergeExpenseVersions({lots,history:source.history},{...update,history:newer.history},now),late=update.lots.flatMap(l=>l.input.proposal.people.map((p:{id:number})=>p.id)).filter(id=>!merged.scope.ids.includes(id));
+  if(late.length)console.error(`Fora desta versão, sem gasto nem exercício nos meses publicados de ${year}: ${late.join(', ')}`);
+  return {year,lots,update,expenses:merged,coverageId:newer.coverage!.id};
 });
 const patrimony=patrimonyInput?buildPatrimonyPublication(patrimonyInput.report,patrimonyInput.audit,versions.flatMap(v=>v.expenses.scope.ids)):null;
 // The default year is published last so the active pointer ends on it; every other year is still named explicitly to the build.

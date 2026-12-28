@@ -107,14 +107,17 @@ export function mergeExpenseVersions(base:ExpenseSet,update:ExpenseSet&{months:n
   if([...base.lots,...update.lots].some((l,i,all)=>all.findIndex(o=>o.runId===l.runId)!==i))throw Error('Execução repetida entre a base e a atualização');
   const months=[...new Set([...old.scope.months,...update.months])].sort((a,b)=>a-b);
   if(months.some((m,i)=>i>0&&m!==months[i-1]+1))throw Error('Os meses publicados não ficam contíguos');
-  const ids=[...new Set([...old.scope.ids,...next.scope.ids])].sort((a,b)=>a-b),temporal=update.lots[0].input.temporal;
+  const temporal=update.lots[0].input.temporal,baseIds=new Set(old.scope.ids),spent=new Set(next.records.map(r=>r.personId)),doubt=new Set(next.validation.heldCompetences!.map(h=>h.personId));
+  // Someone who took office after the published months has nothing in them: the person enters with the month of the mandate, not as months under review.
+  const later=(id:number)=>!baseIds.has(id)&&!spent.has(id)&&!doubt.has(id)&&!temporal.people.find(p=>p.id===id)?.months.some(m=>m.year===year&&months.includes(m.month)&&m.exercise!=='outside'&&m.exercise!=='unknown');
+  const updateIds=new Set(next.scope.ids.filter(id=>!later(id))),ids=[...new Set([...baseIds,...updateIds])].sort((a,b)=>a-b);
   validateExpenseTemporal({year,months,ids,legislature:old.scope.legislature},temporal);
   const key=(x:{personId:number;month:number})=>x.personId+':'+x.month,kept=(x:{month:number})=>!replaced.has(x.month);
   const records=[...old.records.filter(kept),...next.records];
   if(new Set(records.map(r=>r.id)).size!==records.length)throw Error('Identificador de ocorrência repetido entre as coletas');
   const heldCompetences=[...old.validation.heldCompetences!.filter(kept),...next.validation.heldCompetences!];
   // A competence its own set never collected is either outside the mandate or shown as not covered; it never turns into a confirmed zero.
-  const baseIds=new Set(old.scope.ids),updateIds=new Set(next.scope.ids),had=new Set(old.records.map(key)),wasHeld=new Map(old.validation.heldCompetences!.map(h=>[key(h),h]));
+  const had=new Set(old.records.map(key)),wasHeld=new Map(old.validation.heldCompetences!.map(h=>[key(h),h]));
   for(const personId of ids)for(const month of months){
     if((replaced.has(month)?updateIds:baseIds).has(personId))continue;
     const at={personId,month};
