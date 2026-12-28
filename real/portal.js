@@ -710,37 +710,16 @@
     return `<div class="closing-top">${label('09','A sua próxima pergunta')}<h2>Curiosidade é <br>um bom começo.</h2><p>Você não precisa conhecer o vocabulário do Congresso. <br>Comece com uma pergunta. Termine nos registros.</p><div class="closing-questions">${['Quem mais gastou por mês?',`Compare ${C.byTotal()[0].name.split(' ')[0]} e ${C.byTotal()[1].name.split(' ')[0]}`,'Quem gastou menos?'].map(q=>`<button data-question="${esc(q)}">${esc(q)}${icon('arrow')}</button>`).join('')}</div></div><div class="trust-row"><div><span>01</span><h3>Fonte à vista</h3><p>Cada número tem um caminho até os registros.</p></div><div><span>02</span><h3>Contexto primeiro</h3><p>Período, cobertura e definição acompanham a comparação.</p></div><div><span>03</span><h3>Limites explícitos</h3><p>Ausência de dados nunca vira zero ou uma resposta inventada.</p></div></div><button class="p-link" data-action="methodology">Conheça a metodologia ${ext()}</button>`;
   }
   const sections = [['panorama',overview],['despesas',spending],['atlas',atlas],['pessoas',directory],['comparacao',comparison],['projetos',projectSection],['votacoes',voteSection],...(window.ClareiaData.attendanceVersion?[['presenca',presence]]:[]),['dimensoes',moreSection],['acompanhar',following],['perguntar',closing]];
-  const isCollapsible = id => id !== 'panorama' && id !== 'perguntar';
-  const sectionToggleLabel = open => open ? 'Recolher seção' : 'Ver seção';
-  function wrapSectionBody(section) {
-    const heading = section.firstElementChild;
-    const open = section.classList.contains('is-open');
-    const body = document.createElement('div');
-    body.className = 'p-section-body';
-    body.id = `${section.id}-body`;
-    while (heading.nextSibling) body.append(heading.nextSibling);
-    heading.insertAdjacentHTML('afterend', `<button type="button" class="outline-button p-section-toggle" data-p="toggle-section" aria-expanded="${open}" aria-controls="${body.id}">${sectionToggleLabel(open)}</button>`);
-    section.append(body);
-  }
-  function setSectionOpen(section, open) {
-    const button = section.querySelector('.p-section-toggle');
-    if (!button) return;
-    section.classList.toggle('is-open', open);
-    button.setAttribute('aria-expanded', String(open));
-    button.textContent = sectionToggleLabel(open);
-  }
   function scrollToSection(id, behavior) {
     const target = document.getElementById(id);
-    const section = target?.closest('#rankings,.p-section');
-    if (!section) return false;
-    setSectionOpen(section, true);
+    if (!target?.closest('#rankings,.p-section')) return false;
     target.scrollIntoView({block:'start',behavior});
     return true;
   }
   function scrollToHash() {
     if (location.hash) scrollToSection(location.hash.slice(1));
   }
-  // On load, sections above the target still grow after the first scroll (desktop renders them open), so keep it anchored until the page settles or the reader scrolls.
+  // On load, sections above the target still grow after the first scroll, so keep it anchored until the page settles or the reader scrolls.
   function landOnSection(id) {
     if (!scrollToSection(id, 'instant')) return false;
     const target = document.getElementById(id);
@@ -1056,9 +1035,8 @@
     C.scopeChip();
     main.insertAdjacentHTML('beforeend',`<div class="full-portal">${sections.map(([id,render])=>{
       const html = id === 'despesas' && C.state.uf === uf && C.state.category === category ? spendingHTML : render();
-      return `<section class="p-section${isCollapsible(id)?' is-collapsible':''}" id="${id}">${html}</section>`;
+      return `<section class="p-section" id="${id}">${html}</section>`;
     }).join('')}</div>`);
-    document.querySelectorAll('.full-portal > .is-collapsible').forEach(wrapSectionBody);
     C.scrollToSection = scrollToSection;
     C.landOnSection = landOnSection;
     if([...state.favorites].some(id => !savedSenators.has(id))||read(VISIT_KEY,null))initVisitNews().then(ok=>{renderPart('home-following',homeFollowing);renderPart('acompanhar',following);watchMotion();if(ok)recordVisit();});
@@ -1118,10 +1096,7 @@
   }
   function renderPart(id,render) {
     const el=$('#'+id);
-    if(el){
-      el.innerHTML=render();
-      if(el.matches?.('.is-collapsible'))wrapSectionBody(el);
-    }
+    if(el)el.innerHTML=render();
     if(id==='comparacao')fitChartHits();
   }
   function updateSpending() {
@@ -1317,10 +1292,6 @@
   });
   document.addEventListener('click',e=>{
     const b=e.target.closest('[data-p-highlight],[data-p],[data-p-follow],[data-p-uf],[data-p-category],[data-p-supplier],[data-p-evidence-person],[data-p-drill],[data-p-month],[data-p-metric],[data-p-topic],[data-p-dossier],[data-p-event],[data-p-summary],[data-p-ask],[data-p-add-compare]');if(!b)return;
-    if(b.dataset.p==='toggle-section'){
-      setSectionOpen(b.closest('.is-collapsible'),b.getAttribute('aria-expanded')==='false');
-      return;
-    }
     if(b.dataset.p==='compare-cycle'){
       cycleComparisonReading();
       if(comparisonHoverTimer!==undefined)startComparisonHover(b);
@@ -1539,10 +1510,6 @@
       const currentRoute=C.parseRoute(location.pathname);
       // Two frames: the settled lists have to be painted once before the jump, or the browser counts the jump as a layout shift.
       const afterLayout=fn=>(document.fonts?.ready??Promise.resolve()).then(()=>{const here=location.href;whenSettled($('#main'),()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(location.href===here)fn();})));});
-      // A collapsed target opens before the wait, so opening it and jumping to it are never in the same frame.
-      const landing=currentRoute?.type==='section'?currentRoute.id:currentRoute?.type==='estado'&&UF[currentRoute.uf]?'atlas':location.hash.slice(1);
-      const section=landing&&document.getElementById(landing)?.closest('#rankings,.p-section');
-      if(section)setSectionOpen(section,true);
       if(currentRoute?.type!=='section'&&location.hash)afterLayout(()=>landOnSection(location.hash.slice(1)));
       if(currentRoute?.type==='estado'&&UF[currentRoute.uf]){syncEstado();afterLayout(()=>landOnSection(narrow.matches?'atlas-state':'atlas'));}
       else if(currentRoute?.type==='section')afterLayout(()=>C.openRoute(currentRoute,{initial:true}));
