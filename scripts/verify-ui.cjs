@@ -33,11 +33,6 @@ async function at(width, { height = 900, reducedMotion = 'no-preference', search
   return page;
 }
 
-async function openMobileSections(page, ...ids) {
-  if (page.viewportSize().width > 560) return;
-  for (const id of ids) await page.locator(`#${id} > .p-section-toggle[aria-expanded=false]`).click();
-}
-
 // Playwright's selectOption skips native picker activation.
 async function selectPerson(page, id, value) {
   const select = page.locator('#' + id);
@@ -224,7 +219,7 @@ check('Em pauta carousel appears after the home following band and fits the page
       releaseFeed();
       await carousel.waitFor({state: 'visible'});
       assert.equal(await carousel.evaluate(section => section.nextElementSibling?.id), 'votacoes');
-      assert.equal(await carousel.locator('.p-section-toggle').count(), 0);
+      assert.equal(await page.locator('.p-section-toggle').count(), 0, 'every section is open');
       assert.equal(await text(dockLink), 'Em pauta');
       assert.equal(await dockLink.evaluate(link => link.nextElementSibling?.getAttribute('href')), '#votacoes');
       await dockLink.click();
@@ -845,7 +840,6 @@ check('real footer newsletter link', async () => {
 for (const width of [1440, 768, 390]) {
   check(`real 44px targets (${width})`, async () => {
     const page = await at(width);
-    await openMobileSections(page, 'despesas', 'atlas', 'comparacao');
     await page.waitForTimeout(1200);
     const main = await measureTargets(page, [
       ['header search', '.header-search'], ['value button', '.value-button'], ['footer links', '.footer-links a, .footer-links button'],
@@ -872,7 +866,6 @@ for (const width of [1440, 768, 390]) {
 for (const width of [1440, 768, 390]) {
   check(`real 44px targets: month bars (${width})`, async () => {
     const page = await at(width);
-    await openMobileSections(page, 'despesas');
     await page.waitForTimeout(1200);
     const report = await measureTargets(page, [['month bar', '.p-mini-bars button']]);
     for (const e of report.exceptions) console.log(`  EXCEPTION (${width}) ${e}`);
@@ -884,7 +877,6 @@ for (const width of [1440, 768, 390]) {
 check('no "reembols" in the interface', async () => {
   for (const width of [1440, 390]) {
     const page = await at(width);
-    await openMobileSections(page, 'despesas', 'atlas', 'comparacao');
     const scan = () => page.evaluate(() => {
       const labels = [...document.querySelectorAll('[aria-label],[title],[alt],[placeholder]')].flatMap(e => ['aria-label', 'title', 'alt', 'placeholder'].map(a => e.getAttribute(a) || ''));
       return [document.body.innerText, ...labels, ...[...document.querySelectorAll('dialog')].map(d => d.textContent)].join('\n');
@@ -1053,7 +1045,6 @@ check('logo is vector', async () => {
 check('map starts neutral', async () => {
   for (const width of [1440, 390]) {
     const page = await at(width);
-    await openMobileSections(page, 'atlas');
     const data = await published(page);
     const state = await page.evaluate(async () => {
       const manifest = await fetch('/manifest.json').then(r => r.json());
@@ -1076,6 +1067,8 @@ check('map starts neutral', async () => {
     }
     await page.locator('[data-p-uf=SP]').click();
     assert.equal(await page.locator('.uf-tile.selected').count(), 1, 'clicking a tile selects it');
+    // On phones the map closes behind its button once a state is chosen.
+    if (width < 800) await page.locator('[data-p=map-toggle]').click();
     await page.locator('[data-p=map-reset]').click();
     assert.equal(await page.locator('.uf-tile.selected').count(), 0, 'reset returns to neutral');
     assert.match(await text(page.locator('#atlas-detail')), /Escolha um estado/);
@@ -1144,7 +1137,6 @@ check('closing band', async () => {
 
 check('mobile comparison', async () => {
   const page = await at(390);
-  await openMobileSections(page, 'comparacao');
   const m = await page.evaluate(() => {
     const board = document.querySelector('.comparison-board');
     const people = [...board.querySelectorAll('.compare-person')].map(e => e.getBoundingClientRect());
@@ -1375,7 +1367,6 @@ check('map explanation shows how to calculate the average', async () => {
   const cents = s => /^−?R\$ [\d.]+,\d{2}$/.test(s) ? Number(s.replace(/[^\d−]/g, '').replace('−', '-')) : NaN;
   for (const width of [390, 1440]) {
     const page = await at(width);
-    await openMobileSections(page, 'atlas');
     await page.locator('[data-p=map-metric][data-value=average]').click();
     await page.locator('[data-p=map-evidence]').click();
     const dialog = page.locator('#detail[open]');
@@ -2815,7 +2806,7 @@ check('the open data page links every download, shows each SHA-256 and documents
   await page.goto(base);
   await page.waitForSelector('.footer');
   await page.locator('.footer a[href="/dados-abertos"]').click();
-  await page.waitForSelector('#main h1');
+  await page.waitForFunction(() => document.querySelector('main.text-page h1')?.innerText.trim() === 'Dados abertos');
   assert.equal(new URL(page.url()).pathname, '/dados-abertos');
   assert.equal(clean(await page.locator('#main h1').innerText()), 'Dados abertos');
   await page.waitForSelector('.doc-table a[download]');
@@ -3092,7 +3083,7 @@ check('year selector with four years', async () => {
     } });
     await page.waitForURL(url => url.pathname === `/${profile}` && url.searchParams.get('ano') === String(def - 1));
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.equal(await page.title(), `${gapPerson.name} | Clareia`);
+    assert.match((await page.title()).replace(gapPerson.name, 'NOME'), /^NOME( \([^)]+\)(: (gastos|gastos e presença|deputado federal))?|: (gastos|gastos e presença|deputado federal)) \| Clareia$/);
     assert.deepEqual(page.errors, [], 'bare deputy profile errors');
     await page.close();
   }
@@ -3447,9 +3438,9 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
     }
     await page.goto(`${base}${barePath}`);
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.equal(await page.title(), `${firstNamed.name.trim()} | Clareia`);
+    assert.match((await page.title()).replace(firstNamed.name.trim(), 'NOME'), /^NOME( \([^)]+\)(: gastos( no Senado)?)?|: gastos( no Senado)?) \| Clareia$/);
     assert.equal(new URL(page.url()).searchParams.get('ano'), String(latest));
-    assert.equal(await text(page.locator('#detail .profile-head h3')), firstNamed.name.trim());
+    assert.equal(await text(page.locator('#detail .profile-head h1')), firstNamed.name.trim());
     assert.match(await text(page.locator('#detail .profile-head')), new RegExp(`CEAPS ${latest}`));
     assert.deepEqual(pageErrors, [], 'no uncaught JS errors on direct senator route');
   } finally {
@@ -3504,7 +3495,6 @@ check('unified search at 1440 and 390', async () => {
       const list = page.locator('#suggestions');
       const group = label => list.getByRole('group', { name: label });
       const option = label => group(label).getByRole('option').first();
-      await openMobileSections(page, 'votacoes');
       await page.locator('#votacao-chave').waitFor();
       assert.deepEqual([indexRequests, senateRequests, billRequests], [1, 0, 0]);
       assert.equal(await input.getAttribute('aria-controls'), 'suggestions');
@@ -3860,7 +3850,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       await block.waitFor({ state: 'visible' });
       assert.equal(await block.getAttribute('aria-roledescription'), null);
       assert.equal(await block.locator('.key-vote-controls').count(), 0);
-      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .p-section-toggle + .p-section-body > .key-vote-home:first-child')), `card starts the body after the Votações heading and toggle at ${width}`);
+      assert.ok(await block.evaluate(el => el.matches('#votacoes > .p-section-intro + .key-vote-home')), `card follows the Votações heading at ${width}`);
       assert.ok(await home.locator('#projetos + #votacoes, #projetos + #em-pauta + #votacoes').count(), `Votações follows Projetos at ${width}`);
       assert.ok(await block.evaluate(el => el.getBoundingClientRect().top < innerHeight), `card anchor reaches the viewport at ${width}`);
       const blockText = clean(await block.innerText());
@@ -3902,7 +3892,7 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       assert.equal(await block.evaluate(el => {
         document.dispatchEvent(new CustomEvent('clareia:change'));
-        return document.querySelector('#votacoes > .p-section-body > .key-vote-home') === el;
+        return document.querySelector('#votacoes > .key-vote-home') === el;
       }), true, `filter refresh keeps the live poll mounted at ${width}`);
       assert.equal(await text(homeResult.locator('.visitor-poll-tally')), `Seu voto foi ${choice}.`);
       if (process.env.VOTE_SCREENSHOTS) await block.screenshot({ path: path.join(process.env.VOTE_SCREENSHOTS, `card-resultado-${width}.png`) });
@@ -3925,7 +3915,6 @@ check('party votes: /votacoes, /votacao/<id> and home block with routed fixtures
       assert.match(await text(openedResult), new RegExp(`Seu voto foi ${otherChoice}`));
       await home.keyboard.press('Escape');
       await home.locator('#detail').waitFor({ state: 'hidden' });
-      await openMobileSections(home, 'votacoes');
       await homeResult.getByRole('button', {name: `Trocar meu voto para ${choice}`}).waitFor();
       assert.deepEqual(home.errors, [], `home party-vote errors at ${width}`);
     } finally { await home.close(); }

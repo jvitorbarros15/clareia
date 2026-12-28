@@ -34,7 +34,7 @@
         }
         if (Number.isFinite(score)) hits.push({ item, score });
       }
-      hits.sort((a, b) => a.score - b.score || a.item.label.localeCompare(b.item.label, 'pt-BR'));
+      hits.sort((a, b) => a.score - b.score || (a.item.name ?? a.item.label).localeCompare(b.item.name ?? b.item.label, 'pt-BR') || (b.item.ano ?? 0) - (a.item.ano ?? 0));
       return { label, hits };
     });
     const results = ranked.map(({ label }) => ({ label, items: [] }));

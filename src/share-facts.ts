@@ -1,5 +1,5 @@
 import {canonical,hash} from './model.ts';
-import {exclusionNote,money,partyText,senatorParty,senatorUf,spanOf,stateCaveats,stateOverview,voteDetails} from './prerender.ts';
+import {PAGES,exclusionNote,money,partyText,senatorParty,senatorUf,spanOf,stateCaveats,stateOverview,voteDetails} from './prerender.ts';
 import type {Deputy,PartyVote,Period,Senator} from './prerender.ts';
 import type {CeilingUse,Standing} from './ceiling-use.ts';
 
@@ -14,14 +14,13 @@ export const SENATOR_SOURCE='Dados oficiais do Senado Federal (CEAPS)';
 export type ShareStatus='full'|'partial'|'review'|'few-months'|'no-exercise';
 export type ShareFact<Id extends string|number=number>={deputyId:Id;name:string;context:string;status:ShareStatus;label:string;value:string;ceiling:string;notes:string[];alt:string;source?:string;badge?:string;clampName?:boolean};
 
-const OF_UF:Record<string,string>={BA:'da',PB:'da',AL:'de',GO:'de',MT:'de',MS:'de',MG:'de',PE:'de',RO:'de',RR:'de',SC:'de',SP:'de',SE:'de'};
 const pct=(tenths:number)=>(tenths/10).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
 // The position only appears with at least two comparable peers; a figure that is not confirmed gets no line at all.
 export function ceilingLine(use:CeilingUse|undefined,standing:Standing|null,note?:string):string{
   if(use?.status!=='ok')return '';
   const ufs=[...new Set(use.counted.map(c=>c.uf))];
   if(ufs.length!==1)return '';
-  const head=`${pct(use.tenths)}% do teto da cota ${OF_UF[ufs[0]!]??'do'} ${ufs[0]}`;
+  const head=`${pct(use.tenths)}% do teto da cota ${PAGES.ofUf(ufs[0]!)} ${ufs[0]}`;
   const line=!standing||standing.uf!==ufs[0]||standing.total<2
     ?head
     :`${head} · ${standing.rank===1?'maior uso':standing.rank===standing.total?'menor uso':`${standing.rank}º maior uso`} entre ${standing.total} deputados comparáveis do estado`;

@@ -569,7 +569,8 @@ export async function writeSenatorsSite(
       schema: 'clareia.senators-year.v1',
       publicationId,
       year,
-      collectedAt: row.body.collectedAt,
+      // Each year keeps its own date: a new collection of one year says nothing about the others.
+      collectedAt: row.body.sources.find(x => x.year === year)?.checkedAt ?? row.body.collectedAt,
       publishedAt: row.body.publishedAt,
       totalCents,
       records,
