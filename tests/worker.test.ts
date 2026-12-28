@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
-import worker,{serve,serveData} from '../worker/index.ts';
+import worker,{NEWS_MAX_BYTES,serve,serveData} from '../worker/index.ts';
 import {servePoll} from '../worker/polls.ts';
 
 const immutable={'Cache-Control':'public, max-age=31536000, immutable','X-Test':'kept'};
@@ -333,4 +333,62 @@ test('the poll API still goes to servePoll',async()=>{
   assert.equal(actual.status,expected.status);
   assert.deepEqual([...actual.headers],[...expected.headers]);
   assert.equal(await actual.text(),await expected.text());
+});
+
+const feed=(age=0,extra:object={})=>{
+  const at=new Date(Date.now()-age).toISOString();
+  const item=(n:number)=>({topic:'votacao',title:`Câmara vota projeto ${n}`,outlet:'G1',url:`https://g1.example/${n}`,publishedAt:at,outlets:['G1','Folha']});
+  return JSON.stringify({generatedAt:at,items:[item(1),item(2)],...extra});
+};
+const newsAssets=(body:string|null)=>({fetch:async(r:Request)=>{
+  const p=new URL(r.url).pathname;
+  if(p==='/404')return new Response('<html>404 page',{status:200});
+  if(p==='/news.json'&&body!==null)return new Response(r.method==='HEAD'?null:body,{headers:{'X-From':'asset'}});
+  return new Response('Not found',{status:404});
+}});
+const getNews=(stored:string|null|Error|undefined,file:string|null,method='GET')=>worker.fetch(new Request('https://clareia.example/news.json',{method}),
+  {ASSETS:newsAssets(file),...stored===undefined?{}:{NEWS:{get:async(key:string)=>{assert.equal(key,'news.json');if(stored instanceof Error)throw stored;return stored;}}}});
+
+test('a stored publication answers /news.json with a short cache, with and without a static file',async()=>{
+  const stored=feed();
+  for(const file of [null,feed(3600e3),stored,'{broken']){
+    const r=await getNews(stored,file);
+    assert.equal(r.status,200);assert.equal(await r.text(),stored);assert.equal(r.headers.get('X-From'),null);
+    assert.equal(r.headers.get('Cache-Control'),'public, max-age=300');assert.equal(r.headers.get('Content-Type'),'application/json; charset=utf-8');
+  }
+});
+test('a stored publication carries the headers of the /* block of _headers',async()=>{
+  const lines=(await fs.readFile(new URL('../real/_headers',import.meta.url),'utf8')).split(/\r?\n/);
+  const block=lines.slice(lines.indexOf('/*')+1,lines.indexOf('',lines.indexOf('/*')));
+  const r=await getNews(feed(),null);
+  assert.ok(block.length>=5);
+  for(const line of block){const i=line.indexOf(':');assert.equal(r.headers.get(line.slice(0,i).trim()),line.slice(i+1).trim(),line);}
+});
+test('HEAD on a stored publication has the headers and no body',async()=>{
+  const r=await getNews(feed(),null,'HEAD');
+  assert.equal(r.status,200);assert.equal(r.headers.get('Cache-Control'),'public, max-age=300');assert.equal(r.body,null);
+});
+test('a static file newer than the stored publication wins, for GET and HEAD',async()=>{
+  const file=feed();
+  const r=await getNews(feed(3600e3),file);
+  assert.equal(r.headers.get('X-From'),'asset');assert.equal(await r.text(),file);
+  assert.equal((await getNews(feed(3600e3),file,'HEAD')).headers.get('X-From'),'asset');
+});
+test('/news.json behaves as before when the stored publication cannot be served',async()=>{
+  const valid=JSON.parse(feed());
+  const bad:[string,string|null|Error|undefined][]=[
+    ['no binding',undefined],['empty',null],['blank',''],['read failure',new Error('kv')],['broken JSON','{'],['null','null'],
+    ['too old',feed(72*3600e3+1000)],['from the future',feed(-2*3600e3)],['bad date',feed(0,{generatedAt:'ontem'})],
+    ['one item',feed(0,{items:valid.items.slice(0,1)})],['seven items',feed(0,{items:Array(7).fill(valid.items[0])})],
+    ['http link',feed(0,{items:[valid.items[0],{...valid.items[1],url:'http://g1.example/2'}]})],
+    ['one outlet',feed(0,{items:[valid.items[0],{...valid.items[1],outlets:['G1','G1']}]})],
+    ['oversize',feed(0,{padding:'x'.repeat(NEWS_MAX_BYTES)})],
+  ];
+  const file=feed(100*3600e3);
+  for(const [label,stored] of bad){
+    const r=await getNews(stored,file);
+    assert.equal(r.status,200,label);assert.equal(r.headers.get('X-From'),'asset',label);assert.equal(await r.text(),file,label);
+    const missing=await getNews(stored,null);
+    assert.equal(missing.status,404,label);assert.equal(missing.headers.get('Cache-Control'),'no-store',label);assert.equal(await missing.text(),'<html>404 page',label);
+  }
 });
