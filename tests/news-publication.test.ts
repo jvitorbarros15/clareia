@@ -95,7 +95,7 @@ test('news publication holds accusations, attacks, opinion and voting polls unti
     'Deputado vira réu no Supremo', 'PGR denuncia senador', 'Deputado chama ministro de ladrão', 'Senador ataca presidente da Câmara',
     'Vídeo de deputado com fala racista repercute', 'Farra das passagens no Senado', 'Golpe no Congresso: oposição reage',
     'Justiça manda deputado indenizar colega', 'Deputado é flagrado dormindo em sessão', 'Opinião: Câmara erra ao votar projeto',
-    'Datafolha: Lula lidera intenção de voto',
+    'Datafolha: Lula lidera intenção de voto', 'Deputado dá soco em colega no plenário', 'Senador é pego com dinheiro na cueca',
   ].map((title, n) => ({...item, title, url: `https://brasil.example/${n}`}));
   const column = {...item, title: 'O que esperar da Câmara', url: 'https://brasil.example/colunas/fulano/camara'};
   for (const held of [...harmful, column]) {

@@ -92,7 +92,7 @@ const HOLD=[
   // Wrongdoing
   /\b(?:propinas?|subornos?|peculato|rachadinha|improbidade|irregularidades?|esquema)\b/, /\bdesvi(?:o|os|ou|a|ar|ad[oa]s?)\b/, /\bfraud/,
   /\bsuperfatur/, /\bcaixa (?:dois|2)\b/, /\bgolp(?:e|es|ista|istas)\b/, /\bassedi/, /\bestupr/, /\b(?:agress|agrid)/, /\bviolencia domestica\b/,
-  /\bameac/, /\bracis/, /\b(?:homofob|transfob|nazis|pedofil|criminos|milicia)/, /\b(?:injuria|calunia|difamacao)\b/,
+  /\b(?:socos?|tapas?|cuspiu|cuspe|bebad[oa]|embriag\w*|peg[oa]s? com)\b/, /\bameac/, /\bracis/, /\b(?:homofob|transfob|nazis|pedofil|criminos|milicia)/, /\b(?:injuria|calunia|difamacao)\b/,
   /\b(?:matou|matar|assassin\w*|homicidio|feminicidio|trafico|organizacao criminosa)\b/,
   // Insults and loaded words, which would read as Clareia taking a side
   /\b(?:ladr(?:ao|a|oes)|bandid[oa]s?|corrupt[oa]s?|genocidas?|mentiros[oa]s?|canalhas?|fascistas?)\b/, /\b(?:mente|mentiu|mentiras?|fake news)\b/,
