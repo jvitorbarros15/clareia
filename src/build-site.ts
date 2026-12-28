@@ -18,9 +18,11 @@ import {assertBillsMatchVersion,readBills} from './bills-publication.ts';
 import type {ReviewItem,ReviewNames} from './review-list.ts';
 import {partyReviewItems,ufReviewItems} from './review-list.ts';
 import {deputiesOf,resolveOptions,writeImprensaPage,writePrerendered,writeStaticPages} from './prerender.ts';
+import {writeLlmsTxt,writePerguntasPage} from './answers.ts';
 import type {Deputy,DeputyActivityBill,DeputyActivityVote,DeputyContent,DeputyYear,PartyVote,Period,Senator} from './prerender.ts';
 import type {SiteOptions} from './prerender.ts';
 import {PARTIES} from './parties.ts';
+import {lastModified} from './last-modified.ts';
 import {readSenatorRows,writeSenatorsSite} from './senado-publication.ts';
 import type {SenatorYearRecord} from './senado-publication.ts';
 import {isJpegBytes} from './senado-profiles.ts';
@@ -89,7 +91,7 @@ export function billSearchIndex(bills:Iterable<SearchBill>):string{
   if(gzipSync(json).length>150*1024)throw new Error('O índice de busca de projetos excede 150 KB em gzip');
   return json;
 }
-export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null;attendance?:SiteAttendance|null;coverageId?:string}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
+export type SitePlan={defaultYear:number;years:{year:number;publicationId:string;ceiling:SiteCeiling|null;attendance?:SiteAttendance|null;attendanceCollectedAt?:string;coverageId?:string}[];social?:Record<string,unknown>;patrimony?:{report:unknown;audit:unknown};amendments?:{publicationId:string};senators?:{publicationId:string}};
 export type YearResult={year:number;review:ReviewItem[];names:ReviewNames;partyReview:ReviewItem[]};
 // A year is built only from the exact version the caller names, and only if its own audit passed; the active pointer is never consulted for it.
 async function approvedPublication(db:DB,id:string,year:number):Promise<Publication>{
@@ -318,7 +320,8 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     }
   };
   recordYears(deputies,period);
-  for(const e of entries.filter(e=>e.year!==sitePlan.defaultYear)){
+  // Newest first: a deputy absent from the default year gets the page of the latest one, which is what the app opens.
+  for(const e of entries.filter(e=>e.year!==sitePlan.defaultYear).reverse()){
     const year=pubs.get(e.year)!,{summary:ys,suppliers:yp}=built.get(e.year)!,yearPeriod={year:String(year.scope.year),coverage:year.scope.months.map(m=>m-1),minMonths:ys.minMonths,collectedAt:year.collectedAt};
     const yearDeputies=deputiesOf({ids:year.scope.ids,people:year.people,summary:ys,suppliers:yp});
     rosterByYear.set(e.year,yearDeputies);
@@ -337,6 +340,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
         suppliers:{cells:ownBuilt.suppliers.people[p.id]??[],labels:ownBuilt.suppliers.suppliers},
         months:isDefault?ownSummary?.months:undefined,
         attendance:att&&attPerson?{labels:att.labels,person:attPerson}:null,
+        hasAttendance:Boolean(att),
         votes:activity?.votes,
         bills:activity?.bills,
         peers:ownRoster,
@@ -349,7 +353,7 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
   await writePortraitVariants(deputyJpegs,portraitCache);
   const publicationId=await dataFolderId(data);
   await fs.rename(data,path.join(outDir,'data',publicationId));
-  const prerenderSenators:Senator[]=[];
+  const prerenderSenators:Senator[]=[],senatorYears:{year:number;months:number[];collectedAt:string|null}[]=[];
   if(sitePlan.senators){
     const senatorPhotoIds=new Set<number>();
     const senatorIds=[...new Set((await readSenatorRows(db,sitePlan.senators.publicationId)).map(r=>r.senatorId))].sort((a,b)=>a-b);
@@ -367,14 +371,15 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     await writePortraitVariants(senatorJpegs,portraitCache);
     await writeSenatorsSite(db,outDir,sitePlan.senators.publicationId,senatorPhotoIds);
     const senatorsIndex=JSON.parse(await fs.readFile(path.join(outDir,'senadores','index.json'),'utf8')) as {years:{year:number;file:string}[]};
-    const orderedSenatorYears=[...senatorsIndex.years].sort((a,b)=>(a.year===sitePlan.defaultYear?-1:b.year===sitePlan.defaultYear?1:a.year-b.year));
-    const senatorYearsById=new Map<number,{year:number;totalCents:number;records:number}[]>();
+    const orderedSenatorYears=[...senatorsIndex.years].sort((a,b)=>(a.year===sitePlan.defaultYear?-1:b.year===sitePlan.defaultYear?1:b.year-a.year));
+    const senatorYearsById=new Map<number,{year:number;totalCents:number;records:number;collectedAt:string|null}[]>();
     const seenSenators=new Set<number>();
     for(const y of orderedSenatorYears){
       const yData=JSON.parse(await fs.readFile(path.join(outDir,'senadores',y.file),'utf8')) as {collectedAt?:string;senators:(SenatorYearRecord&{photo?:string|null})[]};
+      senatorYears.push({year:y.year,months:[...new Set(yData.senators.flatMap(s=>s.months.map(m=>m.month)))],collectedAt:yData.collectedAt??null});
       for(const s of yData.senators){
         const list=senatorYearsById.get(s.senatorId)??[];
-        list.push({year:s.year,totalCents:s.totalCents,records:s.records});
+        list.push({year:s.year,totalCents:s.totalCents,records:s.records,collectedAt:yData.collectedAt??null});
         senatorYearsById.set(s.senatorId,list);
         if(!s.name||!s.name.trim()||seenSenators.has(s.senatorId))continue;
         seenSenators.add(s.senatorId);
@@ -394,10 +399,16 @@ export async function buildSite(db:DB,finalDir:string,portraitsDir:string,option
     ?await generateVoteShareImages({outDir,votes:prerenderVotes,pageDir:PAGE,cacheDir:finalDir+'.share-cache-votacoes',renderer:shareRenderer})
     :null;
   await fs.writeFile(path.join(outDir,'manifest.json'),JSON.stringify({base:`data/${publicationId}`,domains,defaultYear:sitePlan.defaultYear,years:manifestYears,...sitePlan.senators?{senators:true}:{}}));
-  // Static pages first: both read the bare index.html, and the prerender overwrites it with the home page.
+  const names=new Map<number,string>();
+  for(const d of [deputies,...extras.map(x=>x.deputies)].flat())if(!names.has(d.id))names.set(d.id,d.name);
+  const answerData={publicationId,defaultYear:sitePlan.defaultYear,names,years:entries.map(e=>({year:e.year,months:pubs.get(e.year)!.scope.months,collectedAt:pubs.get(e.year)!.collectedAt,summary:built.get(e.year)!.summary,deputies:rosterByYear.get(e.year)!,attendance:built.get(e.year)!.attendance,attendanceCollectedAt:e.attendanceCollectedAt}))};
+  const lastmod=lastModified({defaultYear:sitePlan.defaultYear,years:answerData.years,names,senators:prerenderSenators,votes:prerenderVotes,votesCollectedAt:votesVersion?.collectedAt,billsCollectedAt:billsVersion?.collectedAt,activity:activityById});
+  // Static pages first: they read the bare index.html, and the prerender overwrites it with the home page.
   await writeStaticPages(outDir,siteOptions);
   await writeImprensaPage(outDir,publicationId,deputies,share?.facts,period,siteOptions);
-  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names,Boolean(defaultEntry.attendance),{states:stateShare?.names,votes:voteShare?.names});
+  await writePerguntasPage(outDir,answerData,siteOptions);
+  if(siteOptions.sitemap)await writeLlmsTxt(outDir,{...answerData,senators:senatorYears,votesCollectedAt:prerenderVotes.length?votesVersion!.collectedAt:undefined,billsCollectedAt:billsVersion?.collectedAt},siteOptions.siteUrl);
+  await writePrerendered(outDir,publicationId,deputies,period,siteOptions,share?.names,extras,prerenderSenators,prerenderVotes,deputyContent,senatorShare?.names,Boolean(defaultEntry.attendance),{states:stateShare?.names,votes:voteShare?.names},lastmod);
   const files=await listFiles(outDir),sizes=await inBatches(files,async f=>(await fs.stat(f)).size);
   // The all-months zip is the one file allowed past 10 MiB; zipOf already keeps it under the 25 MiB Workers asset limit.
   checkLimits(files.length,Math.max(...sizes.filter((_,i)=>!files[i].endsWith('.zip'))));

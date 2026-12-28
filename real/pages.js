@@ -8,7 +8,7 @@
   const contact = (email = CONTACT_EMAIL) => email ? `<p>Escreva para <a href="mailto:${esc(email)}">${esc(email)}</a>.</p>` : '<p>Canal de correções em configuração.</p>';
   const corrections = (list = []) => list.length ? `<table class="doc-table"><thead><tr><th scope="col">Data</th><th scope="col">O que mudou</th></tr></thead><tbody>${list.map(e => `<tr><td><time datetime="${esc(e.date)}">${dateBR(e.date)}</time></td><td><strong>${esc(e.title)}</strong>. ${esc(e.detail)}</td></tr>`).join('')}</tbody></table>` : '<p>Nenhuma correção registrada até agora.</p>';
   const RAYS = '<svg class="doc-rays" viewBox="322 88 140 150" aria-hidden="true" focusable="false"><path pathLength="1" d="m330 149 12-53"/><path pathLength="1" d="m376 170 34-42"/><path pathLength="1" d="m404 209 48-19"/></svg>';
-  const NAV = [['sobre', 'Sobre'], ['correcoes', 'Correções'], ['metodologia', 'Metodologia'], ['dados-abertos', 'Dados abertos'], ['apoie', 'Apoie'], ['imprensa', 'Para a imprensa']];
+  const NAV = [['sobre', 'Sobre'], ['correcoes', 'Correções'], ['metodologia', 'Metodologia'], ['dados-abertos', 'Dados abertos'], ['apoie', 'Apoie'], ['imprensa', 'Para a imprensa'], ['perguntas', 'Perguntas frequentes']];
   const layout = (name, eyebrow, title, lede, inner, toc = '') => `<div class="doc"><div class="doc-side"><nav class="doc-nav" aria-label="Páginas do projeto">${NAV.map(([key, label]) => `<a href="/${key}"${key === name ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>${toc}</div><article class="doc-main"><header class="doc-head">${RAYS}<p class="eyebrow">${eyebrow}</p><h1>${title}</h1><p class="doc-lede">${lede}</p></header>${inner}</article></div>`;
   const sections = html => { const items = []; const out = html.replace(/<h3>(.*?)<\/h3>/g, (_, text) => { const id = `s${items.length + 1}`; items.push(`<li><a href="#${id}">${text}</a></li>`); return `<h2 id="${id}">${text}</h2>`; }); return { html: out, toc: `<nav class="doc-toc" aria-label="Nesta página"><p class="eyebrow">Nesta página</p><ol>${items.join('')}</ol></nav>` }; };
 
@@ -183,7 +183,35 @@
     items.forEach(el => io.observe(el));
   };
 
+  // Titles live here once: the static pages and the browser must write the same words for the same address.
+  const TITLE_MAX = 60;
+  const OF_UF = { AL: 'de', BA: 'da', GO: 'de', MG: 'de', MS: 'de', MT: 'de', PB: 'da', PE: 'de', RO: 'de', RR: 'de', SC: 'de', SE: 'de', SP: 'de' };
+  const ofUf = uf => OF_UF[uf] ?? 'do';
+  const oneLine = value => String(value ?? '').replace(/nº\?(?=\d)/g, 'nº ').replace(/\s+/g, ' ').trim();
+  const titled = (...options) => { const all = options.map(text => `${text} | Clareia`); return all.find(text => [...text].length <= TITLE_MAX) ?? all.at(-1); };
+  const clipped = (text, max) => [...text].length <= max ? text : `${[...text].slice(0, max - 1).join('').trimEnd()}…`;
+  const personHead = (name, party, uf) => { const tag = [/^Partido |\//.test(party ?? '') ? '' : party, uf].filter(Boolean).join('-'); return tag ? `${name} (${tag})` : name; };
+  const titles = {
+    home: 'Clareia: gastos, faltas e votos dos deputados federais',
+    rankings: 'Rankings: quem mais e quem menos gastou na Câmara | Clareia',
+    presenca: 'Faltas dos deputados no plenário da Câmara | Clareia',
+    votacoes: 'Votações da Câmara: como cada partido votou | Clareia',
+    deputy: ({ name, party, partyInReview, uf, noExercise, presence }) => {
+      const who = oneLine(name), head = personHead(who, partyInReview ? '' : party, uf);
+      return noExercise ? titled(`${head}: deputado federal`, head, who) : titled(...presence ? [`${head}: gastos e presença`] : [], `${head}: gastos`, head, who);
+    },
+    senator: ({ name, party, uf }) => { const who = oneLine(name), head = personHead(who, party, uf); return titled(`${head}: gastos no Senado`, `${head}: gastos`, head, who); },
+    state: (uf, name) => titled(`Deputados federais ${ofUf(uf)} ${name}: gastos da cota`, `Deputados federais ${ofUf(uf)} ${name}: gastos`, `Deputados ${ofUf(uf)} ${name}: gastos`),
+    party: ({ sigla, name, votes }) => { const topic = votes ? 'deputados, gastos e votações' : 'deputados e gastos'; return titled(`${sigla} (${name}): ${topic}`, `${sigla}: ${topic}`); },
+    vote: name => { const what = oneLine(name); return titled(`${what}: como cada partido votou`, `${what}: votos por partido`, `${clipped(what, 31)}: votos por partido`); }
+  };
+  // The one ranking order: highest value first, ties by name. The app's rankings and the static answers both use it.
+  const sortedBy = (people, key) => people.map(p => [p, key(p)]).sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name, 'pt-BR')).map(([p]) => p);
+
   window.ClareiaPages = {
+    titles,
+    ofUf,
+    sortedBy,
     spy,
     reveal,
     CONTACT_EMAIL,

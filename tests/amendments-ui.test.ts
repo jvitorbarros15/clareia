@@ -304,7 +304,7 @@ test('party search prioritizes the party and opens the nationwide totals for the
   input.value = 'PARTIDO DOS TRABALHADORES';
   app.document.dispatchEvent({ type: 'submit', target: { id: 'search-form' }, preventDefault() {} });
   assert.equal(app.location.pathname + app.location.search, '/partido/pt?ano=2024');
-  assert.equal(app.document.title, 'Partido dos Trabalhadores (PT) | Clareia');
+  assert.equal(app.document.title, 'PT (Partido dos Trabalhadores): deputados e gastos | Clareia');
   const html = app.elements['#detail-body'].innerHTML;
   assert.match(html, /2 deputados no partido ao fim de 2024/);
   assert.match(html, /Gastos da cota parlamentar · 2024/);
@@ -1004,4 +1004,15 @@ test('a deputy name still opens the deputy and an unknown name still says so', a
   app.clareia.ask('Zzz Qqq');
   await flush();
   assert.equal(app.clareia.state.answer?.type, 'unknown');
+});
+
+test('a deputy, a state and a party get the same title from the app and from the static page', async () => {
+  const { PAGES, UFS } = await import('../src/prerender.ts');
+  const app = bootAppJs({ senators: false, attendance: true });
+  app.clareia.profile('1');
+  assert.equal(app.document.title, PAGES.titles.deputy({ name: 'Ana Souza', party: 'PL', uf: 'SP', presence: true }));
+  await app.clareia.closeDialog();
+  app.clareia.openRoute(app.clareia.parseRoute('/partido/pl'));
+  assert.equal(app.document.title, PAGES.titles.party({ sigla: 'PL', name: 'Partido Liberal', votes: false }));
+  assert.equal(PAGES.titles.state('SP', UFS.SP), 'Deputados federais de São Paulo: gastos da cota | Clareia');
 });
