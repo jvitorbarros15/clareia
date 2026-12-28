@@ -81,7 +81,32 @@ const RULE_KEYWORDS={
 
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 
-export const mentionsCrime=(text:string)=>{const normalized=normalize(text).replace(/\s+/g,' ');return RULE_KEYWORDS.crime.some(keyword=>keyword.test(normalized));};
+// Nobody reads a headline before it is published, so this list errs on the side of holding. It does not change the topic of an item.
+const HOLD=[
+  // Accusation, police and courts
+  /\bprend(?:e|eu|em|eram)\b/, /\b(?:detid[oa]s?|detencao)\b/, /\bbusca e apreensao\b/, /\balvo d[aeo]s?\b/, /\bsuspeit/, /\binquerito\b/,
+  /\binvestiga(?:m|r|ndo|ram)?\b/, /\bprocessad[oa]s?\b/, /\bacus(?:a|am|ou|aram|acoes)\b/, /\bdenunci(?:a|am|ou|aram|as|ar)\b/, /\bindici(?:a|ou|amento)\b/,
+  /\bconden(?:a|am|ou|aram)\b/, /\breus\b/, /\b(?:vira|virou|virar|torna|tornou|tornar)(?:-se)? res?\b/, /\bcassa(?:do|da|r|m|cao|coes)?\b/,
+  /\bafast(?:ad[oa]s?|amento)\b/, /\btornozeleira\b/, /\bforagid[oa]s?\b/, /\bsigilo\b/, /\bbloque(?:ia|io|ou)\b.{0,20}\bbens\b/, /\bindeniza/,
+  /\bjustica (?:manda|determina|decide|suspende|bloqueia)\b/, /\b(?:mpf|pgr|ministerio publico)\b/, /\bflagrad[oa]s?\b/,
+  // Wrongdoing
+  /\b(?:propinas?|subornos?|peculato|rachadinha|improbidade|irregularidades?|esquema)\b/, /\bdesvi(?:o|os|ou|a|ar|ad[oa]s?)\b/, /\bfraud/,
+  /\bsuperfatur/, /\bcaixa (?:dois|2)\b/, /\bgolp(?:e|es|ista|istas)\b/, /\bassedi/, /\bestupr/, /\b(?:agress|agrid)/, /\bviolencia domestica\b/,
+  /\bameac/, /\bracis/, /\b(?:homofob|transfob|nazis|pedofil|criminos|milicia)/, /\b(?:injuria|calunia|difamacao)\b/,
+  /\b(?:matou|matar|assassin\w*|homicidio|feminicidio|trafico|organizacao criminosa)\b/,
+  // Insults and loaded words, which would read as Clareia taking a side
+  /\b(?:ladr(?:ao|a|oes)|bandid[oa]s?|corrupt[oa]s?|genocidas?|mentiros[oa]s?|canalhas?|fascistas?)\b/, /\b(?:mente|mentiu|mentiras?|fake news)\b/,
+  /\bcham(?:a|am|ou|aram)\b.{0,60}\bde\b/, /\b(?:xing|ofend|ofensa)/, /\b(?:ataca|atacam|atacou|atacar|ataques?)\b/,
+  /\b(?:vergonh|escandalo)/, /\b(?:farra|mamata|regalias?)\b/,
+  // Opinion pieces and voting polls
+  /^(?:opiniao|analise|editorial|coluna|artigo|charge)\b/, /\| ?(?:opiniao|analise|coluna)\b/,
+  /\b(?:intencao de voto|intencoes de voto|datafolha|quaest)\b/,
+];
+const OPINION_PATH=/\/(?:opiniao|editorial|colunas?|colunistas?|blogs?|charges?)\//i;
+export const needsApproval=(title:string,url='')=>{
+  const normalized=normalize(title).replace(/\s+/g,' ');
+  return OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...HOLD].some(keyword=>keyword.test(normalized));
+};
 
 export function classifyByRules(text:string):Classification{
   const normalized=normalize(text).replace(/\s+/g,' ');
@@ -267,7 +292,7 @@ export function buildClusters(groups:ClassifiedItem[][]):Cluster[]{
   });
 }
 
-const awaitsApproval=(c:Cluster)=>c.topic==='justica'||mentionsCrime(c.representative.title);
+const awaitsApproval=(c:Cluster)=>c.topic==='justica'||needsApproval(c.representative.title,c.representative.url);
 export function pickCarousel(clusters:Cluster[],max=CAROUSEL_MAX):Cluster[]{
   const perTopic=new Map<Topic,number>();
   return clusters.filter(c=>c.important&&c.topic!==OUT_OF_SCOPE&&c.representative.probability>=CAROUSEL_MIN_PROBABILITY)
@@ -312,7 +337,7 @@ export function reviewMarkdown(r:RunResult):string{
     `# Revisão ${r.runId}`,'',
     `Itens mantidos: ${r.items.length}. Grupos importantes: ${r.clusters.filter(c=>c.important).length}. No carrossel: ${r.carousel.length}.`,'',
     `## Carrossel (${r.carousel.length})`,'',...(r.carousel.length?r.carousel.map(c=>`- ${c.representative.title} (${c.topic}, ${Math.round(Math.min(...c.items.filter(i=>i.topic===c.topic).map(i=>i.confidence))*100)}% de confiança da regra no pior item) - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum item importante em escopo.']),'',
-    `## Justiça aguardando aprovação (${held.length})`,'','Só entram na home as URLs listadas em approved.json na pasta das coletas (data/private/news/approved.json), por exemplo ["https://..."]. Manchetes de outros temas com palavras de crime também ficam retidas até a aprovação.','',...(held.length?held.map(c=>`- ${c.representative.title} - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum.']),'',
+    `## Justiça aguardando aprovação (${held.length})`,'','Só entram na home as URLs listadas em approved.json na pasta das coletas (data/private/news/approved.json), por exemplo ["https://..."]. Manchetes de outros temas com palavras de crime, acusação, ataque ou opinião também ficam retidas até a aprovação.','',...(held.length?held.map(c=>`- ${c.representative.title} - ${c.outlets.join(', ')} ${c.representative.url}`):['Nenhum.']),'',
     `## Feeds com falha ou aviso (${failed.length})`,'',...(failed.length?failed.map(f=>`- ${f.outlet} ${f.url}: ${f.ok?'aviso':'FALHA'}${f.error?' - '+f.error:''}`):['Nenhum.']),'',
     `## Fontes sem feed público (${r.noFeed.length})`,'',...(r.noFeed.length?r.noFeed.map(s=>`- ${s.name}: ${s.note??'sem feed'}`):['Nenhuma.']),'',
     `## Tema em escopo com confiança da regra abaixo de ${LOW_CONFIDENCE*100}% (${low.length})`,'',...(low.length?low.map(line):['Nenhum.']),'',

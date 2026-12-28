@@ -85,3 +85,32 @@ test('news publication handles empty roots and unreadable or invalid carousel fi
   await run('news-20261210-1300', JSON.stringify({generatedAt: 'bad date', items: []}));
   assert.deepEqual(await readNewsPublication(root, now), {reason: 'carousel.json inválido'});
 });
+
+test('news publication holds accusations, attacks, opinion and voting polls until approved', async t => {
+  const {root, run} = await setup(t);
+  const harmful = [
+    'Polícia prende deputado em Brasília', 'Deputado é detido em aeroporto', 'Senador é alvo de busca e apreensão',
+    'Deputada acusa colega de assédio na Câmara', 'Deputado agride jornalista no plenário', 'Senador é suspeito de receber propina',
+    'Deputado desviou verba de gabinete', 'Esquema de rachadinha envolve gabinete de senador', 'Conselho vota cassação de deputado',
+    'Deputado vira réu no Supremo', 'PGR denuncia senador', 'Deputado chama ministro de ladrão', 'Senador ataca presidente da Câmara',
+    'Vídeo de deputado com fala racista repercute', 'Farra das passagens no Senado', 'Golpe no Congresso: oposição reage',
+    'Justiça manda deputado indenizar colega', 'Deputado é flagrado dormindo em sessão', 'Opinião: Câmara erra ao votar projeto',
+    'Datafolha: Lula lidera intenção de voto',
+  ].map((title, n) => ({...item, title, url: `https://brasil.example/${n}`}));
+  const column = {...item, title: 'O que esperar da Câmara', url: 'https://brasil.example/colunas/fulano/camara'};
+  for (const held of [...harmful, column]) {
+    await fs.rm(path.join(root, 'news-20261210-1200'), {recursive: true, force: true});
+    await run('news-20261210-1200', JSON.stringify({generatedAt, items: [item, held, another]}));
+    assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items: [item, another]}}, held.title);
+  }
+});
+
+test('news publication keeps ordinary legislative headlines', async t => {
+  const {root, run} = await setup(t);
+  const items = [
+    'Senado aprova orçamento anual', 'Congresso votou a reforma tributária', 'Emendas de relator ganham código único',
+    'Pauta da semana inclui audiência pública', 'Câmara aprova PEC da segurança em primeiro turno', 'Deputado apresenta projeto sobre a Mata Atlântica',
+  ].map((title, n) => ({...item, title, url: `https://camara.example/noticia/${n}`}));
+  await run('news-20261210-1200', JSON.stringify({generatedAt, items}));
+  assert.deepEqual(await readNewsPublication(root, now), {news: {generatedAt, items}});
+});
