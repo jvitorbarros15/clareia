@@ -447,3 +447,18 @@ test('rows without profiles omit the party key, rows with profiles compute party
     await fs.rm(outDir, {recursive: true, force: true});
   }
 });
+
+test('each published year carries the date of its own collection', async () => {
+  const later = '2026-12-28T20:00:00.000Z', db = await openDB(true), outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'clareia-senado-dates-'));
+  try {
+    const version = buildSenatorsVersion([makeRun(2025)], BUILT_AT);
+    const dated = {...version, collectedAt: CHECKED_AT, sources: version.sources.map(s => ({...s, checkedAt: later}))};
+    await storeSenatorsVersion(db, dated);
+    await recordDomainAudit(db, dated.id, 'passed', {checkedAt: later});
+    await writeSenatorsSite(db, outDir, dated.id);
+    assert.equal(JSON.parse(await fs.readFile(path.join(outDir, 'senadores', '2025.json'), 'utf8')).collectedAt, later);
+  } finally {
+    await db.close();
+    await fs.rm(outDir, {recursive: true, force: true});
+  }
+});

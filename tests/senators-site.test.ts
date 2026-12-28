@@ -106,7 +106,7 @@ test('real/pages.js has the Senado methodology section and prerendered metodolog
   assert.ok(senado.includes('<h3>Senado</h3>'));
   assert.match(senado,/Senado Federal \(CEAPS\)/);
   assert.match(senado,/sem tipo de despesa.*fora dos totais/i);
-  assert.match(senado,/2026.*parcial.*meses.*fechados/i);
+  assert.match(senado,/2026.*parcial: o mês em curso.*ainda recebem lançamentos/i);
   assert.ok(!senado.includes('Não exibimos porcentagem do teto para senadores.'));
   assert.ok(senado.includes('O % do teto dos senadores é calculado por assento: titular e suplentes somam os gastos contra um único teto mensal da UF, e só entram os meses com teto conhecido (de março de 2023 a dezembro de 2025). Os meses de fevereiro de 2024 a fevereiro de 2025 usam teto calculado pela Clareia a partir do ATC 2/2023. Janeiro e fevereiro de 2023 e todo o ano de 2026 ficam sem %.'));
   assert.doesNotMatch(senado,/reembols/i);
