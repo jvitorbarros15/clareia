@@ -75,6 +75,10 @@ for(const category of ['PASSAGEM AÉREA - SIGEPA','PASSAGEM AÉREA - RPA','COMPL
     const r=await run(t,[{},{doc:'11',number:'N2',category}]);
     assert.equal(r.cell.status,'held-review');assert.deepEqual(r.cell.reasons,['source-sign-excluded-category']);assert.deepEqual(r.cell.records,[]);
   });
+test('a repaid ticket is restored like any other expense, with and without glosa',async t=>{
+  const r=await run(t,[{},{doc:'11',number:'N2',category:'PASSAGEM AÉREA - REEMBOLSO'},{doc:'12',number:'N3',category:'PASSAGEM AÉREA - REEMBOLSO',glosa:10,net:-90}]);
+  assert.equal(r.cell.status,'complete');assert.equal(r.cell.totalCents,29000);assert.equal(r.cell.diagnostics?.sourceSignRestored,3);assert.deepEqual(await r.audit(),[]);
+});
 test('a negative net with a document and no glosa holds the month',async t=>{
   const r=await run(t,[{glosa:null}]);
   assert.equal(r.cell.status,'held-review');assert.deepEqual(r.cell.reasons,['source-sign-missing-glosa']);
