@@ -65,7 +65,7 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
     collectedAt:'2026-11-26T12:00:00Z',
   };
   const html=renderSenator(shell,senator,SITE);
-  assert.ok(html.includes('<title>Vanderlan Cardoso | Clareia</title>'));
+  assert.ok(html.includes('<title>Vanderlan Cardoso (GO): gastos no Senado | Clareia</title>'));
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
   assert.equal(meta(html,'og:url'),`${SITE}/senador/5899-vanderlan-cardoso`);
   assert.equal(meta(html,'og:type'),'profile');
@@ -78,7 +78,7 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
 
   const escaped=renderSenator(shell,{...senator,name:'A $& <script>"\'B'},SITE);
   assert.ok(!escaped.includes('<script>'));
-  assert.ok(escaped.includes('<title>A $&amp; &lt;script&gt;&quot;&#39;B | Clareia</title>'));
+  assert.ok(escaped.includes('<title>A $&amp; &lt;script&gt;&quot;&#39;B (GO): gastos no Senado | Clareia</title>'));
 
   assert.throws(()=>renderSenator(shell,{...senator,name:null},SITE),/sem nome/);
 });
@@ -203,7 +203,7 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
     await fs.access(path.join(distWith,'senadores','2024.json'));
     await fs.access(path.join(distWith,'senadores','2025.json'));
     const senatorHtml=await fs.readFile(path.join(distWith,'senador','5899-vanderlan-cardoso.html'),'utf8');
-    assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso | Clareia</title>'));
+    assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso (GO): gastos no Senado | Clareia</title>'));
     assert.ok(senatorHtml.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
     assert.equal(senatorHtml.match(/rel="canonical"/g)?.length,1);
     assert.ok(senatorHtml.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a03.750,00 (1 registro)</li><li>2024: R$\u00a02.500,00 (2 registros)</li></ul>'));

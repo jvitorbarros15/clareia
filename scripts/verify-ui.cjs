@@ -3081,7 +3081,7 @@ check('year selector with four years', async () => {
     } });
     await page.waitForURL(url => url.pathname === `/${profile}` && url.searchParams.get('ano') === String(def - 1));
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.equal(await page.title(), `${gapPerson.name} | Clareia`);
+    assert.match((await page.title()).replace(gapPerson.name, 'NOME'), /^NOME( \([^)]+\))?(: (gastos|gastos e presença|deputado federal))? \| Clareia$/);
     assert.deepEqual(page.errors, [], 'bare deputy profile errors');
     await page.close();
   }
@@ -3436,7 +3436,7 @@ check('senators switch, ranking, profile and non-blocking route at 1440 and 390'
     }
     await page.goto(`${base}${barePath}`);
     await page.waitForSelector('#detail[open] .profile-head');
-    assert.equal(await page.title(), `${firstNamed.name.trim()} | Clareia`);
+    assert.match((await page.title()).replace(firstNamed.name.trim(), 'NOME'), /^NOME( \([^)]+\))?(: gastos( no Senado)?)? \| Clareia$/);
     assert.equal(new URL(page.url()).searchParams.get('ano'), String(latest));
     assert.equal(await text(page.locator('#detail .profile-head h3')), firstNamed.name.trim());
     assert.match(await text(page.locator('#detail .profile-head')), new RegExp(`CEAPS ${latest}`));
