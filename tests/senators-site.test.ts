@@ -227,6 +227,7 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
 
 const DATA_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','data.js'),'utf8');
 const APP_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','app.js'),'utf8');
+const PAGES_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','pages.js'),'utf8');
 const PORTAL_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','portal.js'),'utf8');
 const flush=async()=>{for(let i=0;i<6;i++)await new Promise<void>(r=>setImmediate(r));};
 
@@ -502,6 +503,7 @@ function bootAppJs(opts:{
     requestAnimationFrame:(fn:()=>void)=>setImmediate(fn),
     fetch:opts.fetchImpl??(async()=>({ok:false,status:404,json:async()=>({})})),
   };
+  vm.runInNewContext(PAGES_JS,sandbox);
   vm.runInNewContext(APP_JS,sandbox);
   if(opts.portal)vm.runInNewContext(PORTAL_JS,{...sandbox,ResizeObserver:class{},addEventListener:win.addEventListener});
   const clickHouse=(house:'camara'|'senado')=>{
@@ -692,7 +694,8 @@ test('senator routes choose the latest available year unless the URL specifies a
     const body=app.elements['#detail-body'].innerHTML;
     if(heading==='Perfil do senador'){
       assert.equal(app.location.search,'?ano=2024');
-      assert.equal(app.document.title,'Vanderlan Cardoso | Clareia');
+      assert.equal(app.document.title,'Vanderlan Cardoso (GO): gastos no Senado | Clareia');
+      assert.match(body,/<h1>Vanderlan Cardoso<\/h1>/);
       assert.match(body,/CEAPS 2024/);
       assert.doesNotMatch(body,/Sem dados/i);
     }else if(heading==='Dados indisponíveis'){
@@ -724,7 +727,7 @@ test('deputy routes use published expenses and keep the name when an explicit ye
       assert.deepEqual(app.replacements,[`${pathname}?ano=${expectedYear}`]);
       const landed=bootAppJs({pathname,search:app.location.search,years:[2025,2023,2024]});
       landed.clareia.openRoute(route,{initial:true});
-      assert.equal(landed.document.title,'Ana Souza | Clareia');
+      assert.equal(landed.document.title,'Ana Souza (PL-SP): gastos | Clareia');
     }else{
       assert.deepEqual(app.replacements,[]);
       assert.equal(app.elements['#detail-title'].textContent,'Ana Maria Souza: sem dados em 2025');
@@ -758,7 +761,7 @@ test('a pending deputy scan cannot redirect after another route opens',async()=>
   resolveYear();
   await flush();
   assert.deepEqual(app.replacements,[]);
-  assert.equal(app.document.title,'Ana Souza | Clareia');
+  assert.equal(app.document.title,'Ana Souza (PL-SP): gastos | Clareia');
 });
 
 test('closing a senator profile while its year file is loading prevents the late response from reopening the dialog or restoring the URL',async()=>{
