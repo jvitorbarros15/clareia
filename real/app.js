@@ -225,7 +225,7 @@
     try { history.replaceState(null, '', url); } catch { /* file previews may restrict history */ }
   }
   // A shared first name would match several people, so the example adds the last name.
-  const callName = p => all().some(o => o !== p && o.name.split(' ').some(w => norm(w) === norm(first(p)))) ? `${first(p)} ${p.name.split(' ').at(-1)}` : first(p);
+  const callName = p => p.name.includes(' ') && all().some(o => o !== p && o.name.split(' ').some(w => norm(w) === norm(first(p)))) ? `${first(p)} ${p.name.split(' ').at(-1)}` : first(p);
   const examples = () => { const [a, b] = byTotal(); return [`${callName(a)} gastou mais que ${callName(b)}?`, 'Quem mais gastou por mês?', 'Quem mais gastou com passagens?', 'Quem gastou menos?']; };
   function searchForm() {
     return `<div class="search-wrap"><form class="search-form" id="search-form" role="search" autocomplete="off">
@@ -1021,6 +1021,8 @@
         matches.some(p => containsPhrase(searchWords(p.name), word)))) matches = [];
       // "Gabriel Mota" also hits every other Gabriel: drop whoever matched only words someone else matched with more.
       if (matches.length > 1) { const within = (a, b) => a.length < b.length && a.every(w => b.includes(w)); matches = matches.filter(p => !matches.some(q => within(hits(p), hits(q)))); }
+      // A whole name wins over people who only carry that word: "Albuquerque" is not "AJ Albuquerque".
+      if (matches.length > 1) { const whole = p => hits(p).length === searchWords(p.name).split(' ').length, same = (a, b) => hits(a).join(' ') === hits(b).join(' '); matches = matches.filter(p => whole(p) || !matches.some(o => whole(o) && same(o, p))); }
       if (matches.length > 2) { const owners = w => matches.filter(p => hits(p).includes(w)).length, narrowed = matches.filter(p => hits(p).length > 1 || hits(p).some(w => owners(w) === 1)); if (narrowed.length === 2) matches = narrowed; }
       if (matches.length === 1 && compare) message = ['Qual é o outro representante?', `Escreva os dois nomes, como “${callName(matches[0])} mais que …”, ou escolha a dupla em Comparar.`, undefined, ['<a class="outline-button" href="#comparacao">Abrir Comparar</a>']];
       else if (matches.length > 2) message = ['Escolha duas pessoas para comparar', `Experimente: “${examples()[0]}”.`];
