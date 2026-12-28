@@ -157,6 +157,18 @@ test('only a headline that starts with an institution or its work goes out unrea
     assert.equal(needsApproval(title), false, title);
 });
 
+test('a headline about an institution is held when it names a person or takes a side', () => {
+  for (const title of [
+    'MP cobra de prefeito explicações sobre licitação da Câmara', 'MP quer que Fulano de Tal devolva verbas de gabinete', 'Emenda Pix de Fulano de Tal bancou show na cidade do irmão',
+    'Senado paga auxílio-moradia a Fulano de Tal, que tem mansão em Brasília', 'Câmara aprova punição a Fulano de Tal por fala em plenário', 'Governo Fulano paga R$ 10 milhões em licitação',
+    'Planalto vê traição de Beltrano em votação na Câmara', 'Senado - Fulano declara apoio', 'Senado | Fulano declara apoio', 'Senado–Fulano: a disputa', "Câmara ouve d'Ávila sobre projeto", 'Senado aprova projeto do PT',
+    'Câmara dos horrores aprova anistia na madrugada', 'PEC da impunidade é aprovada pela Câmara', 'Governo compra apoio de deputados com emendas parlamentares',
+  ]) assert.equal(needsApproval(title), true, title);
+  for (const title of [
+    'MP 1.300 perde a validade no Congresso', 'Câmara dos Deputados aprova isenção do Imposto de Renda', 'Senado aprova Lei de Diretrizes Orçamentárias', 'Comissão do Senado debate reajuste do Bolsa Família e do INSS', 'Governo libera R$ 2 bilhões para o SUS',
+  ]) assert.equal(needsApproval(title), false, title);
+});
+
 test('the hold rule reads opinion pages from the URL', () => {
   for (const url of [
     'https://www.estadao.com.br/politica/blog-do-fulano/camara/', 'https://www.estadao.com.br/politica/coluna-do-estadao/camara/', 'https://jovempan.example/opiniao-jovem-pan/camara',

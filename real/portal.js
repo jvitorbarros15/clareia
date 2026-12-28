@@ -1009,7 +1009,7 @@
       <p>Lemos os feeds RSS públicos de 11 veículos: Agência Câmara, Agência Senado, Agência Brasil, Folha, Estadão, G1, UOL, Poder360, piauí, CNN Brasil e Metrópoles.</p>
       <p>Agrupamos manchetes sobre o mesmo fato e só mostramos fatos cobertos por pelo menos 2 veículos diferentes nas últimas 72 h.</p>
       <p>Regras de palavras-chave selecionam assuntos do Congresso e da política brasileira. Mostramos até dois fatos por tema. Nunca vinculamos notícias a perfis de deputados ou senadores.</p>
-      <p>Só entram sozinhas manchetes sobre a atividade da Câmara, do Senado, do Congresso ou do governo. Uma regra automática de palavras segura as que citam um político em particular ou tratam de crime, Justiça, acusação, ataque pessoal, opinião ou pesquisa eleitoral, até uma revisão manual. A regra pode falhar. Os títulos são dos veículos.</p>
+      <p>Só entram sem revisão manchetes sobre a atividade da Câmara, do Senado, do Congresso ou do governo. Uma regra automática de palavras segura as que citam um político em particular ou tratam de crime, Justiça, acusação, ataque pessoal, opinião ou pesquisa eleitoral, até uma revisão manual. A regra pode falhar. Os títulos são dos veículos.</p>
     </div>`));
     reduced.addEventListener('change', syncPlayback);
     document.addEventListener('visibilitychange', syncNews);

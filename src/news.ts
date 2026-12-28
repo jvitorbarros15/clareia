@@ -102,17 +102,27 @@ const HOLD=[
   /\bcham\w*\b.{0,60}\bde\b/, /\b(?:xing|ofend|ofensa)/, /\bata(?:c|qu)/,
   /\b(?:vergonh|escandalo|polemic|revolt|vexame|deton|humilh|debocha|surt[ao]|chantag)/, /\b(?:farra|mamata|regalias?|privilegios?|lagosta|bate-boca|briga|empurr(?:a|am|ou|oes|ao)|chut(?:a|am|ou))\b/,
   /\b(?:nepotismo|soneg|embols|enriquec|lavagem de dinheiro|quebra de decoro)/, /\bcompra(?:r|m|va)? (?:de )?votos\b/, /\bcomprou votos\b/,
+  // Tone about the houses themselves
+  /\b(?:horror|inimig|impunidade|mordaca|balcao de negocios|orcamento secreto)/, /\bcompra\w* (?:de |o )?apoio\b/,
   // Opinion pieces and voting polls
   /^(?:opiniao|analise|editorial|coluna|artigo|charge)\b/, /\| ?(?:opiniao|analise|coluna)\b/,
   /\b(?:intencao de voto|intencoes de voto|pesquisa eleitoral|datafolha|quaest|ipec|atlas ?intel|parana pesquisas|poderdata|real time big data|vox populi)\b/,
   /\b(?:des)?aprovacao d[eo] (?:governo|lula)\b/,
 ];
 // A word list cannot know every politician by name, so only a headline about an institution or its work goes out unread. "Senado: Fulano..." is about Fulano.
-const INSTITUTION=/^(?:[ao]s? )?(?:camara(?! legislativa| municipal)|senado|congresso|plenario|comissao|cpi|cpmi|deputad[oa]s(?= )|senador[ae]s|parlamentares|governo|planalto|orcamento|pec|pl(?= \d)|plp|mp|medidas? provisorias?|projetos?|emendas?|pauta|votacao|sessao|reforma|lei)\b(?!:)/;
+const INSTITUTION=/^(?:[ao]s? )?(?:camara(?! legislativa| municipal)|senado|congresso|plenario|comissao|cpi|cpmi|deputad[oa]s(?= )|senador[ae]s|parlamentares|governo|planalto|orcamento|pec|pl(?= \d)|plp|mp(?= \d)|medidas? provisorias?|projetos?|emendas?|pauta|votacao|sessao|reforma|lei)\b(?!:)/;
+// Headlines are in sentence case, so a capital after the first word is a proper name. Only these names go out unread; a person or a party does not.
+const NAMES=new Set(('a o as os camara deputados senado senadores federal congresso nacional plenario comissao cpi cpmi ccj cae conselho etica mesa diretora '
+  +'governo uniao planalto executivo legislativo judiciario ministerio fazenda saude educacao previdencia constituicao justica stf supremo tse tcu '
+  +'orcamento loa ldo diretrizes orcamentarias lei pec pl plp mp r pix imposto renda ir inss sus fgts fundeb mei simples bolsa familia banco central '
+  +'brasil brasilia estado estados df rio grande sul norte nordeste sudeste amazonia mata atlantica zona dia natal').split(' '));
+const namesSomeone=(title:string)=>title.trim().split(/[\s/\u2010-\u2015-]+/).slice(1).some(word=>{
+  const name=word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu,'');return /(?:^|['’])\p{Lu}/u.test(name)&&!NAMES.has(normalize(name));
+});
 const OPINION_PATH=/\/\/piaui\.|\/(?:forum-opiniao|opiniao|editorial|colunas?|colunistas?|blogs?|charges?|analises?|vozes)[-\/]/i;
 export const needsApproval=(title:string,url='')=>{
   const normalized=normalize(title).replace(/\s+/g,' ');
-  return !INSTITUTION.test(normalized)||OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...RULE_KEYWORDS.elsewhere,...HOLD].some(keyword=>keyword.test(normalized));
+  return !INSTITUTION.test(normalized)||namesSomeone(title)||OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...RULE_KEYWORDS.elsewhere,...HOLD].some(keyword=>keyword.test(normalized));
 };
 
 export function classifyByRules(text:string):Classification{
