@@ -65,7 +65,7 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
     collectedAt:'2026-11-26T12:00:00Z',
   };
   const html=renderSenator(shell,senator,SITE);
-  assert.ok(html.includes('<title>Vanderlan Cardoso | Clareia</title>'));
+  assert.ok(html.includes('<title>Vanderlan Cardoso (GO): gastos no Senado | Clareia</title>'));
   assert.ok(html.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
   assert.equal(meta(html,'og:url'),`${SITE}/senador/5899-vanderlan-cardoso`);
   assert.equal(meta(html,'og:type'),'profile');
@@ -78,7 +78,7 @@ test('renderSenator produces title, description, canonical, noscript and no CPF,
 
   const escaped=renderSenator(shell,{...senator,name:'A $& <script>"\'B'},SITE);
   assert.ok(!escaped.includes('<script>'));
-  assert.ok(escaped.includes('<title>A $&amp; &lt;script&gt;&quot;&#39;B | Clareia</title>'));
+  assert.ok(escaped.includes('<title>A $&amp; &lt;script&gt;&quot;&#39;B (GO): gastos no Senado | Clareia</title>'));
 
   assert.throws(()=>renderSenator(shell,{...senator,name:null},SITE),/sem nome/);
 });
@@ -180,6 +180,16 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
         ceiling:[],
         review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
       },
+      // The Senado lists the whole year of the mandate while the expenses stop in the month collected.
+      {
+        senatorId:9999,year:2026,name:null,totalCents:10000,unassignedCents:10000,records:1,
+        byType:{'Passagens':10000},
+        byMonth:{'11':{'Passagens':10000}},
+        suppliers:{'EMPRESA AEREA LTDA':10000},
+        months:[11,12].map(month=>({month,exercise:'full' as const,uf:'GO',codigoMandato:'539',participation:'Titular'})),
+        ceiling:[],
+        review:{'empty-type':0,'kept-company':0,withheld:0,'possible-duplicate':0},
+      },
     ];
     const senVer=makeSenatorsVersion(senRows);
     await storeSenatorsVersion(db,senVer);
@@ -196,14 +206,17 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
     const withSen=await buildSite(db,distWith,portraits,{siteUrl:SITE,sitemap:true,approvedNames:[]},{defaultYear:2025,years:[{year:2025,publicationId:dep.id,ceiling:null}],senators:{publicationId:senVer.id}});
     const manifestWith=JSON.parse(await fs.readFile(path.join(distWith,'manifest.json'),'utf8')) as Record<string,unknown>;
     assert.equal(manifestWith.senators,true);
-    // 3 files in senadores/ (index.json + 2024.json + 2025.json) + 1 named senator page (name: null gets none)
-    assert.equal(withSen.files,without.files+4);
+    // 4 files in senadores/ (index.json + 2024.json + 2025.json + 2026.json) + 1 named senator page (name: null gets none)
+    assert.equal(withSen.files,without.files+5);
+    const llms=await fs.readFile(path.join(distWith,'llms.txt'),'utf8');
+    assert.match(llms,/Despesas de senadores: Dados até novembro de 2026/);
+    assert.doesNotMatch(llms,/dezembro de 2026/);
 
     await fs.access(path.join(distWith,'senadores','index.json'));
     await fs.access(path.join(distWith,'senadores','2024.json'));
     await fs.access(path.join(distWith,'senadores','2025.json'));
     const senatorHtml=await fs.readFile(path.join(distWith,'senador','5899-vanderlan-cardoso.html'),'utf8');
-    assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso | Clareia</title>'));
+    assert.ok(senatorHtml.includes('<title>Vanderlan Cardoso (GO): gastos no Senado | Clareia</title>'));
     assert.ok(senatorHtml.includes(`<link rel="canonical" href="${SITE}/senador/5899-vanderlan-cardoso">`));
     assert.equal(senatorHtml.match(/rel="canonical"/g)?.length,1);
     assert.ok(senatorHtml.includes('<h2>Despesas por ano</h2><ul><li>2025: R$\u00a03.750,00 (1 registro)</li><li>2024: R$\u00a02.500,00 (2 registros)</li></ul>'));
@@ -227,6 +240,7 @@ test('buildSite writes senadores/, manifest.senators, senator pages and sitemap 
 
 const DATA_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','data.js'),'utf8');
 const APP_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','app.js'),'utf8');
+const PAGES_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','pages.js'),'utf8');
 const PORTAL_JS=await fs.readFile(path.join(import.meta.dirname,'..','real','portal.js'),'utf8');
 const flush=async()=>{for(let i=0;i<6;i++)await new Promise<void>(r=>setImmediate(r));};
 
@@ -502,6 +516,7 @@ function bootAppJs(opts:{
     requestAnimationFrame:(fn:()=>void)=>setImmediate(fn),
     fetch:opts.fetchImpl??(async()=>({ok:false,status:404,json:async()=>({})})),
   };
+  vm.runInNewContext(PAGES_JS,sandbox);
   vm.runInNewContext(APP_JS,sandbox);
   if(opts.portal)vm.runInNewContext(PORTAL_JS,{...sandbox,ResizeObserver:class{},addEventListener:win.addEventListener});
   const clickHouse=(house:'camara'|'senado')=>{
@@ -692,7 +707,8 @@ test('senator routes choose the latest available year unless the URL specifies a
     const body=app.elements['#detail-body'].innerHTML;
     if(heading==='Perfil do senador'){
       assert.equal(app.location.search,'?ano=2024');
-      assert.equal(app.document.title,'Vanderlan Cardoso | Clareia');
+      assert.equal(app.document.title,'Vanderlan Cardoso (GO): gastos no Senado | Clareia');
+      assert.match(body,/<h1>Vanderlan Cardoso<\/h1>/);
       assert.match(body,/CEAPS 2024/);
       assert.doesNotMatch(body,/Sem dados/i);
     }else if(heading==='Dados indisponíveis'){
@@ -724,7 +740,7 @@ test('deputy routes use published expenses and keep the name when an explicit ye
       assert.deepEqual(app.replacements,[`${pathname}?ano=${expectedYear}`]);
       const landed=bootAppJs({pathname,search:app.location.search,years:[2025,2023,2024]});
       landed.clareia.openRoute(route,{initial:true});
-      assert.equal(landed.document.title,'Ana Souza | Clareia');
+      assert.equal(landed.document.title,'Ana Souza (PL-SP): gastos | Clareia');
     }else{
       assert.deepEqual(app.replacements,[]);
       assert.equal(app.elements['#detail-title'].textContent,'Ana Maria Souza: sem dados em 2025');
@@ -758,7 +774,7 @@ test('a pending deputy scan cannot redirect after another route opens',async()=>
   resolveYear();
   await flush();
   assert.deepEqual(app.replacements,[]);
-  assert.equal(app.document.title,'Ana Souza | Clareia');
+  assert.equal(app.document.title,'Ana Souza (PL-SP): gastos | Clareia');
 });
 
 test('closing a senator profile while its year file is loading prevents the late response from reopening the dialog or restoring the URL',async()=>{

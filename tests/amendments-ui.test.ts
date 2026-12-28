@@ -304,7 +304,7 @@ test('party search prioritizes the party and opens the nationwide totals for the
   input.value = 'PARTIDO DOS TRABALHADORES';
   app.document.dispatchEvent({ type: 'submit', target: { id: 'search-form' }, preventDefault() {} });
   assert.equal(app.location.pathname + app.location.search, '/partido/pt?ano=2024');
-  assert.equal(app.document.title, 'Partido dos Trabalhadores (PT) | Clareia');
+  assert.equal(app.document.title, 'PT (Partido dos Trabalhadores): deputados e gastos | Clareia');
   const html = app.elements['#detail-body'].innerHTML;
   assert.match(html, /2 deputados no partido ao fim de 2024/);
   assert.match(html, /Gastos da cota parlamentar · 2024/);
@@ -850,4 +850,169 @@ test('texts stop saying amendments are uncollected while keeping elections, asse
   assert.ok(!APP_JS.includes('patrimônio e emendas ainda não foram coletados'));
   assert.ok(APP_JS.includes('emenda constitucional'));
   assert.ok(!PAGES_JS.includes('os próximos passos são as despesas completas de 2023 a 2026, as emendas parlamentares'));
+});
+
+const FUEL = 'COMBUSTÍVEIS E LUBRIFICANTES.', FLIGHTS = 'PASSAGEM AÉREA - SIGEPA', LODGING = 'HOSPEDAGEM ,EXCETO DO PARLAMENTAR NO DISTRITO FEDERAL.';
+
+function bootQuestions(opts: Parameters<typeof bootAppJs>[0] = {}) {
+  const app = bootAppJs({ senators: false, ...opts });
+  for (const category of [FUEL, FLIGHTS, LODGING]) {
+    app.categories.push(category);
+    for (const p of app.people) p.cells.push({ ...p.cells[0], category });
+  }
+  const opened: string[] = [];
+  app.elements['#atlas'] = { ...app.elements['#query'] };
+  (app.clareia as { openState?: (uf: string) => void }).openState = uf => { opened.push(uf); };
+  return { ...app, opened };
+}
+
+test('a question about who represents a state opens that state instead of ranking expenses', () => {
+  const app = bootQuestions();
+  for (const [query, uf] of [
+    ['deputados do RJ', 'RJ'], ['deputados do Rio de Janeiro', 'RJ'], ['deputados de Minas Gerais', 'MG'],
+    ['quem são os deputados da Bahia', 'BA'], ['deputados federais SP', 'SP'], ['representantes do Ceará', 'CE'],
+    ['bancada do RJ', 'RJ'], ['deputados do Pará', 'PA'], ['deputados do para', 'PA'], ['deputados SE', 'SE'],
+    ['deputados do TO', 'TO'], ['deputados do Acre', 'AC'], ['meus deputados em SP', 'SP'], ['deputado do AM', 'AM'],
+    ['deputados do RJ 2025', 'RJ'],
+  ]) {
+    app.clareia.ask('Quem mais gastou?');
+    app.opened.length = 0;
+    app.clareia.ask(query);
+    assert.deepEqual(app.opened, [uf], query);
+    assert.equal(app.clareia.state.answer, null, query);
+    assert.equal(app.clareia.state.uf, 'Brasil', query);
+  }
+  for (const query of ['deputado Bahia', 'deputados para mim', 'deputados', 'RJ']) {
+    app.opened.length = 0;
+    app.clareia.ask(query);
+    assert.deepEqual(app.opened, [], query);
+  }
+  app.clareia.ask('deputados que mais gastaram no RJ');
+  assert.deepEqual([app.clareia.state.answer?.type, app.clareia.state.uf, app.opened.length], ['rank', 'RJ', 0]);
+});
+
+test('a state asked for before the map is drawn is opened when it is', () => {
+  const app = bootQuestions();
+  delete app.elements['#atlas'];
+  app.clareia.ask('bancada do RJ');
+  const clareia = app.clareia as { pendingView?: () => void };
+  assert.deepEqual(app.opened, []);
+  clareia.pendingView?.();
+  assert.deepEqual(app.opened, ['RJ']);
+  app.clareia.ask('bancada do RJ');
+  app.clareia.ask('Quem mais gastou?');
+  assert.equal(clareia.pendingView, null);
+});
+
+test('a category asked in a sentence answers like the category alone', () => {
+  const app = bootQuestions();
+  for (const [query, category, uf, metric = 'total'] of [
+    ['gastos com combustível', FUEL, 'Brasil'], ['gasto com passagens', FLIGHTS, 'Brasil'],
+    ['quanto gastam com combustivel?', FUEL, 'Brasil'], ['despesas com hospedagem em SP', LODGING, 'SP'],
+    ['gastos com passagens aéreas por mês', FLIGHTS, 'Brasil', 'mensal'], ['gastos com combustível no Rio de Janeiro', FUEL, 'RJ'],
+  ]) {
+    app.clareia.state.uf = 'Brasil';
+    app.clareia.ask(query);
+    const { answer, category: got, uf: state, metric: m } = app.clareia.state;
+    assert.deepEqual([answer?.type, got, state, m], ['rank', category, uf, metric], query);
+  }
+  app.clareia.ask('gastos com foguetes');
+  assert.equal(app.clareia.state.answer?.type, 'unknown');
+});
+
+test('asking who is my deputy explains the statewide election and offers the state', () => {
+  const app = bootQuestions();
+  for (const query of ['quem é meu deputado?', 'qual é o meu deputado', 'meu deputado', 'meus deputados', 'quem me representa', 'quais são os meus representantes']) {
+    app.clareia.ask(query);
+    const html = app.elements['#answer-slot'].innerHTML;
+    assert.match(html, /eleito pelo estado inteiro, não por um distrito/, query);
+    assert.match(html, /<select data-state-pick>[\s\S]*<option value="RJ">Rio de Janeiro<\/option>/, query);
+    assert.match(html, /href="#atlas"/, query);
+  }
+  app.document.dispatchEvent({ type: 'change', target: { value: 'RJ', id: '', matches: (s: string) => s === '[data-state-pick]' } });
+  assert.deepEqual(app.opened, ['RJ']);
+});
+
+test('salary questions get the answer that salário gets', () => {
+  const app = bootQuestions();
+  app.clareia.ask('salário');
+  const expected = app.elements['#answer-slot'].innerHTML;
+  assert.match(expected, /A busca não responde a essa pergunta/);
+  for (const query of ['quanto ganha um deputado?', 'quanto um deputado federal ganha', 'quanto recebe um deputado', 'quanto ganham os deputados', 'salários dos deputados']) {
+    app.clareia.ask(query);
+    assert.equal(app.elements['#answer-slot'].innerHTML, expected, query);
+  }
+});
+
+test('an attendance question with a state filters the presence section by it', () => {
+  const app = bootQuestions({ attendance: true });
+  let clicks = 0;
+  app.elements['.section-dock a[href="/presenca"]'] = { ...app.elements['#query'], click: () => { clicks++; } };
+  for (const [query, uf] of [['Quem mais faltou em SP?', 'SP'], ['faltas SP', 'SP'], ['faltas em São Paulo', 'SP'], ['presença dos deputados do Ceará', 'CE']]) {
+    app.clareia.state.uf = 'Brasil';
+    app.clareia.ask(query);
+    assert.equal(app.clareia.state.uf, uf, query);
+  }
+  app.clareia.state.uf = 'Brasil';
+  app.people[0].name = 'Ana Bahia';
+  for (const query of ['quem mais faltou', 'faltas da Ana Bahia']) {
+    app.clareia.ask(query);
+    assert.equal(app.clareia.state.uf, 'Brasil', query);
+  }
+  assert.equal(clicks, 6);
+});
+
+const senatorYear = (year: number, names: string[]) => ({
+  schema: 'clareia.senators-year.v1', publicationId: 'pub1234567890', year, collectedAt: '2026-11-26T12:00:00Z', totalCents: 100 * names.length, records: names.length,
+  senators: names.map((name, i) => ({
+    senatorId: name === 'Flávio Bolsonaro' ? 5894 : 100 + i, year, name, totalCents: 100, unassignedCents: 0, records: 1,
+    byType: { Aluguel: 100 }, byMonth: { 1: { Aluguel: 100 } }, suppliers: { Fornecedor: 100 },
+    months: [{ month: 1, exercise: 'full', uf: 'RJ', codigoMandato: '1', participation: 'Titular' }],
+    ceiling: [], review: { 'empty-type': 0, 'kept-company': 0, withheld: 0, 'possible-duplicate': 0 },
+  })),
+});
+const senatorFetch: AppFetch = async url => ({ ok: true, json: async () => url.endsWith('index.json')
+  ? { schema: 'clareia.senators-index.v1', years: [2023, 2024, 2026].map(year => ({ year, file: `${year}.json` })) }
+  : senatorYear(Number(/(\d{4})\.json/.exec(url)?.[1] ?? 2023), ['Flávio Bolsonaro', 'Leila Barros']) });
+
+test('a senator name plus Enter opens the most recent year, or the year written', async () => {
+  for (const [query, ano, typed] of [
+    ['Flavio Bolsonaro', '2026', true], ['Flavio Bolsonaro', '2026', false], ['Flavio Bolsonaro 2024', '2024', true], ['Flavio Bolsonaro 2024', '2024', false],
+  ] as const) {
+    const app = bootAppJs({ fetchImpl: senatorFetch });
+    app.people[1].name = 'Eduardo Bolsonaro';
+    const input = app.elements['#query'];
+    Object.assign(input, { id: 'query', value: query });
+    app.document.activeElement = input;
+    if (typed) {
+      app.document.dispatchEvent({ type: 'input', target: input });
+      await flush();
+      app.document.dispatchEvent({ type: 'keydown', key: 'Enter', target: input, preventDefault() {} });
+    } else app.clareia.ask(query);
+    await flush();
+    assert.equal(app.location.pathname + app.location.search, `/senador/5894-flavio-bolsonaro?ano=${ano}`, `${query} ${typed}`);
+  }
+});
+
+test('a deputy name still opens the deputy and an unknown name still says so', async () => {
+  const app = bootAppJs({ fetchImpl: senatorFetch });
+  app.clareia.ask('Ana Souza');
+  await flush();
+  assert.equal(app.location.pathname, '/deputado/1-ana-souza');
+  app.clareia.closeDialog();
+  await flush();
+  app.clareia.ask('Zzz Qqq');
+  await flush();
+  assert.equal(app.clareia.state.answer?.type, 'unknown');
+});
+
+test('a deputy, a state and a party get the same title from the app and from the static page', async () => {
+  const { PAGES, UFS } = await import('../src/prerender.ts');
+  const app = bootAppJs({ senators: false, attendance: true });
+  app.clareia.profile('1');
+  assert.equal(app.document.title, PAGES.titles.deputy({ name: 'Ana Souza', party: 'PL', uf: 'SP', presence: true }));
+  await app.clareia.closeDialog();
+  app.clareia.openRoute(app.clareia.parseRoute('/partido/pl'));
+  assert.equal(app.document.title, PAGES.titles.party({ sigla: 'PL', name: 'Partido Liberal', votes: false }));
+  assert.equal(PAGES.titles.state('SP', UFS.SP), 'Deputados federais de São Paulo: gastos da cota | Clareia');
 });

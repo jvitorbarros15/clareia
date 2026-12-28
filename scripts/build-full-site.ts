@@ -88,8 +88,15 @@ const ceilingOf=new Map<number,ReturnType<typeof buildSiteCeiling>|null>();
 for(const {year} of versions){const run=config.ceilingRuns[year];ceilingOf.set(year,run?buildSiteCeiling(await load('cota-ceiling',run,`cota-ceiling-${year}.json`),await load('cota-ceiling',run,'audit.json'),year):null);}
 const ceiling=ceilingOf.get(expenses.scope.year)!;
 // Plenary attendance follows the same rule: only a run whose own audit passed for exactly this report, and a year without one shows nothing.
-const attendanceOf=new Map<number,ReturnType<typeof buildSiteAttendance>|null>();
-for(const {year,expenses:e} of versions){const run=config.attendanceRuns[year];attendanceOf.set(year,run?attendanceForScope(buildSiteAttendance(await load('attendance',run,'attendance.json'),await load('attendance',run,'audit.json'),year),e.scope.ids):null);}
+const attendanceOf=new Map<number,ReturnType<typeof buildSiteAttendance>|null>(),attendanceAt=new Map<number,string>();
+for(const {year,expenses:e} of versions){
+  const run=config.attendanceRuns[year];
+  if(!run){attendanceOf.set(year,null);continue;}
+  const report=await load('attendance',run,'attendance.json');
+  attendanceOf.set(year,attendanceForScope(buildSiteAttendance(report,await load('attendance',run,'audit.json'),year),e.scope.ids));
+  const fetched=(report.sources??[]).map((s:{fetchedAt:string})=>s.fetchedAt).sort().at(-1);
+  if(fetched)attendanceAt.set(year,fetched);
+}
 const attendanceSummary=Object.fromEntries([...attendanceOf].filter(([,a])=>a).map(([year,a])=>[year,attendanceCounts(a!)]));
 const summary={expenses:expenses.id,people:expenses.scope.ids.length,records:expenses.records.length,totalCents:expenses.validation.totalCents,coverage:defaultCoverage.id,bills:billsVersion.id,votes:votesVersion.id,...amendmentsVersion?{amendments:amendmentsVersion.id,amendmentRows:amendmentsVersion.rows.length}:{},...senatorsVersion?{senators:senatorsSummary(senatorsVersion)}:{},ceiling:ceiling?ceiling.reportSha256:null,...Object.keys(attendanceSummary).length?{attendance:attendanceSummary}:{},years:versions.map(v=>({year:v.year,expenses:v.expenses.id,records:v.expenses.records.length,totalCents:v.expenses.validation.totalCents}))};
 if(dryRun){console.log(JSON.stringify({...summary,...patrimony?{patrimony:patrimony.elections}:{},built:false}));process.exit(0);}
@@ -128,7 +135,7 @@ try{
   if(amendmentsVersion)expected.push(['emendas',amendmentsVersion.id]);
   if(senatorsVersion)expected.push(['senadores',senatorsVersion.id]);
   for(const [domain,id] of expected)if((await activePublication(db,domain))?.id!==id)throw new Error(`Versão de ${domain} não ficou ativa`);
-const {years:yearResults,...built}=await buildSite(db,out,portraits,siteOptions,{defaultYear:config.defaultYear,years:versions.map(v=>({year:v.year,publicationId:v.expenses.id,ceiling:ceilingOf.get(v.year)!,attendance:attendanceOf.get(v.year),coverageId:v.coverageId})),social,patrimony:patrimonyInput,...amendmentsVersion?{amendments:{publicationId:amendmentsVersion.id}}:{},...senatorsVersion?{senators:{publicationId:senatorsVersion.id}}:{}}),allIds=[...new Set(versions.flatMap(v=>v.expenses.scope.ids))],have=await Promise.all(allIds.map(id=>fs.access(path.join(portraits,`${id}.jpg`)).then(()=>true,()=>false))),noPortrait=have.filter(h=>!h).length;
+const {years:yearResults,...built}=await buildSite(db,out,portraits,siteOptions,{defaultYear:config.defaultYear,years:versions.map(v=>({year:v.year,publicationId:v.expenses.id,ceiling:ceilingOf.get(v.year)!,attendance:attendanceOf.get(v.year),attendanceCollectedAt:attendanceAt.get(v.year),coverageId:v.coverageId})),social,patrimony:patrimonyInput,...amendmentsVersion?{amendments:{publicationId:amendmentsVersion.id}}:{},...senatorsVersion?{senators:{publicationId:senatorsVersion.id}}:{}}),allIds=[...new Set(versions.flatMap(v=>v.expenses.scope.ids))],have=await Promise.all(allIds.map(id=>fs.access(path.join(portraits,`${id}.jpg`)).then(()=>true,()=>false))),noPortrait=have.filter(h=>!h).length;
   const {review,partyReview,names}=yearResults.find(r=>r.year===config.defaultYear)!;
   await writeReview(built.publicationId,[...review,...versions.find(v=>v.year===config.defaultYear)!.late],names,partyReview);await writeSignReview(built.publicationId,signReviewItems(expenses.records,expenses.people));await writeGapReview(built.publicationId,gapReviewItems(expenses.records,expenses.people));
   // A non-default year's lists carry the year in the file name so they never overwrite the default year's.
