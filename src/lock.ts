@@ -23,14 +23,18 @@ async function stale(file:string):Promise<string|null>{
   try{process.kill(pid as number,0);}catch(e){if((e as NodeJS.ErrnoException).code==='ESRCH')return text;}
   // Windows hands the number of a dead process to a new one: a process that began after the lock was written never owned it.
   const locked=Date.parse(String(owner.startedAt));if(Number.isNaN(locked))return null;
-  if(locked<Date.now()-os.uptime()*1000-60_000)return text;
   const began=await startOf(pid as number);
-  return began!==null&&began>locked+5000?text:null;
+  // Without a start time, only a lock written before this boot is surely dead.
+  return (began===null?locked<Date.now()-os.uptime()*1000-60_000:began>locked+5000)?text:null;
 }
 // Two starters may judge the same dead lock: only the one holding the claim removes it, so a lock written meanwhile survives.
 async function remove(file:string,dead:string){
   const claim=`${file}.${createHash('sha256').update(dead).digest('hex').slice(0,16)}`;let held:fs.FileHandle;
-  try{held=await fs.open(claim,'wx');}catch{return false;}
+  try{
+    // A starter killed while holding the claim would block this lock for good; the claim normally lasts milliseconds.
+    const left=await fs.stat(claim).catch(()=>null);if(left&&Date.now()-left.mtimeMs>60_000)await fs.unlink(claim);
+    held=await fs.open(claim,'wx');
+  }catch{return false;}
   try{if(await fs.readFile(file,'utf8').catch(()=>null)===dead)await fs.unlink(file).catch(()=>{});return true;}
   finally{await held.close();await fs.unlink(claim).catch(()=>{});}
 }

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -50,12 +51,18 @@ test('a lock owned by a dead process is taken over; a live owner keeps it',async
   try{
     const child=spawn(process.execPath,['-e','']);const pid=child.pid;await new Promise(r=>child.on('exit',r));
     await fs.writeFile(file,JSON.stringify({pid}));const release=await lock(file);await assert.rejects(lock(file),/Outra tarefa/);await release();
+    // Written after the boot and before this process began, so only the start time tells that the owner is gone.
+    const reused=JSON.stringify({pid:process.pid,startedAt:new Date(Date.now()-process.uptime()*1000-10_000).toISOString()});
     // Two starters that find the same dead lock: only one gets it.
-    await fs.writeFile(file,JSON.stringify({pid:process.pid,startedAt:'2020-01-01T00:00:00.000Z'}));
+    await fs.writeFile(file,reused);
     const both=await Promise.allSettled([lock(file),lock(file)]),won=both.filter(r=>r.status==='fulfilled');
     assert.equal(won.length,1);await won[0].value();
     // The number of a dead owner may already belong to another program, which began after the lock was written.
-    await fs.writeFile(file,JSON.stringify({pid:process.pid,startedAt:'2020-01-01T00:00:00.000Z'}));await (await lock(file))();
+    await fs.writeFile(file,reused);await (await lock(file))();
+    // A claim left by a killed starter blocks only for a minute.
+    const claim=`${file}.${createHash('sha256').update(reused).digest('hex').slice(0,16)}`;
+    await fs.writeFile(file,reused);await fs.writeFile(claim,'');await assert.rejects(lock(file),/Outra tarefa/);
+    await fs.utimes(claim,new Date(Date.now()-120_000),new Date(Date.now()-120_000));await (await lock(file))();
     await fs.writeFile(file,JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));await assert.rejects(lock(file),/Outra tarefa/);
     await fs.writeFile(file,'not json');await assert.rejects(lock(file),/Outra tarefa/);
   }finally{await fs.rm(dir,{recursive:true,force:true});}
