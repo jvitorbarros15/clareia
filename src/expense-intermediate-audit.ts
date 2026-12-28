@@ -56,11 +56,30 @@ function flagRepeats(rs:Expense[]):Expense[]{
   const used=new Map<string,number>();
   return rs.map(r=>{const n=used.get(r.id)??0;used.set(r.id,n+1);const id=n?hash(canonical({id:r.id,occurrence:n})):r.id;return {...r,id,...(r.supplierKey===r.id?{supplierKey:id}:{}),...(rs.filter(o=>same(o,r)).length>1?{duplicateFlag:'possible' as const}:{})};});
 }
+// The sign rule is written again on purpose: the collector's predicate is not imported.
+function flipSign(r:RawRow,kind:'annual'|'api'):{row:RawRow;shape:'flipped'|'excluded'|'no-glosa'|null}{
+  const raw=r.raw,annual=kind==='annual',keep=(shape:'excluded'|'no-glosa'|null)=>({row:r,shape});
+  const read=(v:unknown)=>v===null||v===undefined||String(v).trim()===''?null:amount(v);
+  try{
+    const face=read(annual?raw.vlrDocumento:raw.valorDocumento),glosa=read(annual?raw.vlrGlosa:raw.valorGlosa),net=read(annual?raw.vlrLiquido:raw.valorLiquido);
+    if(face===null||net===null||!(face>0&&net<0))return keep(null);
+    const name=String(annual?raw.txtDescricao:raw.tipoDespesa).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(),own=['AERE','AERONAV','SIGEPA','MISSAO OFICIAL','AUXILIO-MORADIA'].some(part=>name.includes(part));
+    if(glosa===null)return keep(own?null:'no-glosa');
+    if(glosa<0||glosa>=face||net+face-glosa<0)return keep(null);
+    if(own)return keep('excluded');
+    return {row:{...r,raw:annual?{...raw,vlrLiquido:String(raw.vlrLiquido).trim().slice(1)}:{...raw,valorLiquido:Math.abs(raw.valorLiquido)}},shape:'flipped'};
+  }catch{return keep(null);}
+}
 // This verifier reads sources and independently projects records, paginates,
 // parses money and pairs occurrences. It does not import collection, financial
 // normalization, stableDigest, unionRecords or pairOccurrences implementations.
 export async function auditExpenseBatch(report:ExpenseBatch,temporal:TemporalReport,expectedScope:Scope,proposalSha256:string,read:(s:ExpenseSource)=>Promise<Uint8Array>){
   const failures:{personId?:number;month?:number;code:string}[]=[],fail=(code:string,c?:{personId:number;month:number})=>failures.push(c?{personId:c.personId,month:c.month,code}:{code});
+  const restoring='signRule' in report,flips=new WeakSet<object>(),flip=(r:RawRow,kind:'annual'|'api')=>{if(!restoring)return r;const found=flipSign(r,kind);if(found.shape==='flipped')flips.add(found.row.raw);return found.row;};
+  if(restoring){
+    if(expectedScope.year!==2026||expectedScope.months.some(m=>![10,11,12].includes(m)))throw Error('Regra de sinal fora de outubro a dezembro de 2026');
+    if(report.signRule!=='camara.ceap.source-sign.v1')fail('sign-rule-scope');
+  }
   const known=new Set<string>(),json=new Map<string,any>(),html=new Map<string,Uint8Array>(),refs=new Map<string,ExpenseSource>(),used=new Set<string>(),annuals=new Map<number,{rows:RawRow[];csvHash:string;scanned:number}>();
   if(report.schema!=='clareia.expense-intermediate.v1'||report.publicationEligible!==false||report.status!=='review-required')fail('publication-gate');
   if(canonical(report.scope)!==canonical(expectedScope)||report.peopleVersion!==hash(canonical(temporal))||report.proposalSha256!==proposalSha256)fail('input-version-or-scope');
@@ -120,11 +139,13 @@ export async function auditExpenseBatch(report:ExpenseBatch,temporal:TemporalRep
       if(next.length){if(verify(next[0].href)!==page+1)throw Error();url=next[0].href;}else{if(final!==null&&final!==page)throw Error();if(final===null&&raw.dados.length===size){const nextUrl=new URL(start);nextUrl.searchParams.set('pagina',String(page+1));url=nextUrl.href;probe=true;}else url=null;}
     }return {rows,pages,count:rows.length};}catch{return {rows:null,pages,count:null};}
   }
-  const annualRowsByCell=new Map<string,typeof second.rows>();for(const r of second.rows){const cell=Number(r.raw.ideCadastro)+':'+Number(r.raw.numMes);annualRowsByCell.set(cell,[...(annualRowsByCell.get(cell)??[]),r]);}
+  const annualRows=second.rows.map(r=>flip(r,'annual')),annualRowsByCell=new Map<string,typeof second.rows>(),sourceAnnual=new Map<string,typeof second.rows>();
+  for(const r of second.rows){const cell=Number(r.raw.ideCadastro)+':'+Number(r.raw.numMes);sourceAnnual.set(cell,[...(sourceAnnual.get(cell)??[]),r]);}
+  for(const r of annualRows){const cell=Number(r.raw.ideCadastro)+':'+Number(r.raw.numMes);annualRowsByCell.set(cell,[...(annualRowsByCell.get(cell)??[]),r]);}
   const expectedKeys=scope.ids.flatMap(id=>scope.months.map(month=>id+':'+month)),actualKeys=report.cells.map(c=>c.personId+':'+c.month);
   if(new Set(actualKeys).size!==actualKeys.length||canonical([...expectedKeys].sort())!==canonical([...actualKeys].sort()))fail('competence-universe');
-  const reads=new Map<string,[ReturnType<typeof api>,ReturnType<typeof api>]>(),equationInputs:EquationInput[]=second.rows.map(r=>({kind:'annual',personId:Number(r.raw.ideCadastro),raw:r.raw,source:{url:r.source.url,sha256:second.csvHash,row:r.row,fetchedAt:r.source.fetchedAt}}));
-  for(const id of scope.ids)for(const month of scope.months){const pair:[ReturnType<typeof api>,ReturnType<typeof api>]=[api(id,month,1),api(id,month,2)];reads.set(id+':'+month,pair);if(annualStable&&pair[0].rows!==null&&pair[1].rows!==null&&digest(pair[0].rows.map(r=>r.raw))===digest(pair[1].rows.map(r=>r.raw)))for(const r of pair[1].rows)equationInputs.push({kind:'api',personId:id,raw:r.raw,source:{url:r.source.url,sha256:r.source.sha256,row:r.row,fetchedAt:r.source.fetchedAt}});}
+  const reads=new Map<string,[ReturnType<typeof api>,ReturnType<typeof api>]>(),equationInputs:EquationInput[]=annualRows.map(r=>({kind:'annual',personId:Number(r.raw.ideCadastro),raw:r.raw,source:{url:r.source.url,sha256:second.csvHash,row:r.row,fetchedAt:r.source.fetchedAt}}));
+  for(const id of scope.ids)for(const month of scope.months){const pair:[ReturnType<typeof api>,ReturnType<typeof api>]=[api(id,month,1),api(id,month,2)];reads.set(id+':'+month,pair);if(annualStable&&pair[0].rows!==null&&pair[1].rows!==null&&digest(pair[0].rows.map(r=>r.raw))===digest(pair[1].rows.map(r=>r.raw)))for(const r of pair[1].rows.map(r=>flip(r,'api')))equationInputs.push({kind:'api',personId:id,raw:r.raw,source:{url:r.source.url,sha256:r.source.sha256,row:r.row,fetchedAt:r.source.fetchedAt}});}
   const twinRaw=(raw:Record<string,any>,t:{net:number;face:number|null})=>({...raw,valorLiquido:t.net/100,...(t.face===null?{}:{valorDocumento:t.face/100})}),twins=annualStable?independentSignTwins(scope,equationInputs):new Map<string,{net:number;face:number|null;tolerated:boolean}>(),twinKey=(personId:number,r:RawRow)=>hash(JSON.stringify(['api',personId,r.source.url,r.source.sha256,r.row]));
   const twinInputs=(annualStable?equationInputs:[]).map(i=>{const n=i.kind==='api'?twins.get(hash(JSON.stringify(['api',i.personId,i.source.url,i.source.sha256,i.source.row]))):undefined;return n===undefined?i:{...i,raw:twinRaw(i.raw,n)};});
   const equationReview=independentEquationReview(scope,twinInputs);
@@ -146,21 +167,27 @@ export async function auditExpenseBatch(report:ExpenseBatch,temporal:TemporalRep
     if(reasons.length)status='source-failure';
     else if(!annualStable)reasons=['annual-changed-between-passes'];
     else{
-      const a=one.rows!,b=two.rows!,duplicates=(rows:RawRow[])=>new Set(rows.map(r=>canonical(r.raw))).size!==rows.length;
+      const a=one.rows!,sent=two.rows!,b=sent.map(r=>flip(r,'api')),duplicates=(rows:RawRow[])=>new Set(rows.map(r=>canonical(r.raw))).size!==rows.length;
       const apiCounts=new Map<string,number>();for(const r of b){const key=canonical(r.raw);apiCounts.set(key,(apiCounts.get(key)??0)+1);}
       const rowKey=(r:RawRow)=>hash(JSON.stringify(['api',c.personId,r.source.url,r.source.sha256,r.row]));
       const unresolved=b.filter(r=>(apiCounts.get(canonical(r.raw))??0)>1&&!multiplicityReview.covered.has(rowKey(r)));
-      const apiStable=digest(a.map(r=>({personId:c.personId,raw:r.raw})))===digest(b.map(r=>({personId:c.personId,raw:r.raw})));
+      let signReason:string|null=null;
+      if(restoring){
+        const sides=[['annual',sourceAnnual.get(c.personId+':'+c.month)??[]],['api',sent]] as const,found=sides.map(([kind,rows])=>rows.map(r=>flipSign(r,kind))),shapes=found.flat().map(f=>f.shape),count=(rows:RawRow[])=>new Set(rows.map(r=>canonical(r.raw))).size;
+        signReason=shapes.includes('excluded')?'source-sign-excluded-category':shapes.includes('no-glosa')?'source-sign-missing-glosa':sides.some(([,rows],i)=>count(rows)!==count(found[i].map(f=>f.row)))?'source-sign-collision':null;
+      }
+      const apiStable=digest(a.map(r=>({personId:c.personId,raw:r.raw})))===digest(sent.map(r=>({personId:c.personId,raw:r.raw})));
       const budgetBlocked=annual.some(r=>equationReview.blockedKeys.has(hash(JSON.stringify(['annual',c.personId,r.source.url,second.csvHash,r.row]))))||b.some(r=>equationReview.blockedKeys.has(rowKey(r)));
       const foreignMonth=b.some(r=>Number(r.raw?.ano)!==c.year||Number(r.raw?.mes)!==c.month);
       let portalDisagrees=false;
       const ticketRepeats=new Set<string>(),repeatedTicket=b.some(r=>{if(r.raw?.tipoDespesa!=='PASSAGEM AÉREA - SIGEPA')return false;const id=JSON.stringify([String(r.raw.codDocumento),String(r.raw.numDocumento),Number(r.raw.valorLiquido)]);if(ticketRepeats.has(id))return true;ticketRepeats.add(id);return false;});
-      if(apiStable&&!foreignMonth&&!budgetBlocked&&unresolved.length&&report.portalRequested&&unresolved.every(r=>r.raw?.tipoDespesa==='PASSAGEM AÉREA - SIGEPA')){
+      if(apiStable&&!foreignMonth&&!signReason&&!budgetBlocked&&unresolved.length&&report.portalRequested&&unresolved.every(r=>r.raw?.tipoDespesa==='PASSAGEM AÉREA - SIGEPA')){
         const check=await independentPortalReview(c.personId,scope.year,c.month,scope.legislature,[first.rows,second.rows],b.filter(r=>r.raw?.tipoDespesa==='PASSAGEM AÉREA - SIGEPA').map(r=>r.raw),async(pass,url)=>{const key=pass+':'+url,source=refs.get(key),bytes=html.get(key);if(!source||!bytes)return null;used.add(key);return {source,bytes};});
         portalChecks.push(check);if(check.status==='matched')for(const r of unresolved)portalCovered.add(rowKey(r));if(check.status==='mismatch'||check.status==='changed')portalDisagrees=true;
       }
       if(!apiStable)reasons=['api-changed-between-passes'];
       else if(foreignMonth)reasons=['api-row-outside-competence'];
+      else if(signReason)reasons=[signReason];
       else if(budgetBlocked)reasons=['installment-document-review'];
       else if(portalDisagrees)reasons=['portal-disagrees'];
       else{
@@ -179,12 +206,15 @@ export async function auditExpenseBatch(report:ExpenseBatch,temporal:TemporalRep
             const face=r.documentCents!,glosa=r.disallowedCents!,net=face-glosa,k=key({...r,cents:net});if(spare(k)<=0)return r;
             const partner=(rows.get(k)??[]).find(a=>!used.has(a)&&(a.documentCents===null?glosa===0:a.documentCents===face)&&(glosa===0?(a.disallowedCents??0)===0:a.disallowedCents===glosa));if(!partner)return r;
             used.add(partner);credit.set(k,(credit.get(k)??0)+1);signFixed++;return {...r,cents:net};});
+          const fixed=new Set<Expense>([...ar.filter((_,i)=>flips.has(annual[i].raw)),...br.filter((_,i)=>flips.has(b[i].raw))]);
           for(const r of br)pool.set(key(r),[...(pool.get(key(r))??[]),r]);
           for(const r of ar){const list=pool.get(key(r));if(list?.length)matches.push({a:r,b:list.shift()!});else left.push(r);}
           const right=[...pool.values()].flat(),groups=(rs:Expense[])=>Object.fromEntries([...new Set(rs.map(r=>r.category))].map(k=>[k,rs.filter(r=>r.category===k).length]));diagnostics={annualOnly:groups(left),apiOnly:groups(right),...(signFixed?{apiSignCorrected:signFixed}:{}),...(toleratedRows?{apiCentsTolerated:toleratedRows}:{}),...(roundedRows?{annualCentsTolerated:roundedRows}:{})};
           if(matches.some(({a,b})=>blank(a.documentNumber)!==blank(b.documentNumber)||(a.date?.slice(0,10)||null)!==(b.date?.slice(0,10)||null)||(a.lot||'')!==(b.lot||''))||left.some(r=>!['TELEFONIA','COMPLEMENTAÇÃO DO AUXÍLIO-MORADIA'].includes(r.category))||right.some(r=>r.category!=='PASSAGEM AÉREA - SIGEPA'))reasons=['unreconciled-source-occurrences'];
           else if(right.some(offByCents))reasons=['financial-normalization-failed'];
+          else if([...left,...right].some(r=>fixed.has(r)))reasons=['source-sign-unconfirmed'];
           else{
+            if(restoring)diagnostics.sourceSignRestored=matches.filter(m=>fixed.has(m.a)||fixed.has(m.b)).length;
             records=[...matches.map(({a})=>({...a,origin:'both' as const})),...left.map(r=>({...r,origin:'annual' as const})),...right.map(r=>({...r,origin:'api' as const}))];
             if(dup)records=flagRepeats(records);
             records=records.map(r=>({...r,documentId:findCpfs(r.documentId,known)?'[CPF omitido]':r.documentId,documentNumber:findCpfs(r.documentNumber,known)?'[CPF omitido]':r.documentNumber}));
