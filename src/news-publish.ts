@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {loadAllowlist,scanCpfs} from './cpf-scan.ts';
 import {readNewsPublication} from './news-publication.ts';
-import {NEWS_KEY,newsTime} from '../worker/index.ts';
+import {NEWS_KEY,newsTime} from '../worker/news.ts';
 
 export type Wrangler=(args:string[])=>Promise<{code:number;stdout:string;stderr:string}>;
 const REPO=path.join(import.meta.dirname,'..');

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
-import worker,{NEWS_MAX_BYTES,serve,serveData} from '../worker/index.ts';
+import worker,{serve,serveData} from '../worker/index.ts';
+import {NEWS_MAX_BYTES} from '../worker/news.ts';
 import {servePoll} from '../worker/polls.ts';
 
 const immutable={'Cache-Control':'public, max-age=31536000, immutable','X-Test':'kept'};
