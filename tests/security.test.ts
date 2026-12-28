@@ -50,6 +50,9 @@ test('a lock owned by a dead process is taken over; a live owner keeps it',async
   try{
     const child=spawn(process.execPath,['-e','']);const pid=child.pid;await new Promise(r=>child.on('exit',r));
     await fs.writeFile(file,JSON.stringify({pid}));const release=await lock(file);await assert.rejects(lock(file),/Outra tarefa/);await release();
+    // The number of a dead owner may already belong to another program, which began after the lock was written.
+    await fs.writeFile(file,JSON.stringify({pid:process.pid,startedAt:'2020-01-01T00:00:00.000Z'}));await (await lock(file))();
+    await fs.writeFile(file,JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));await assert.rejects(lock(file),/Outra tarefa/);
     await fs.writeFile(file,'not json');await assert.rejects(lock(file),/Outra tarefa/);
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
