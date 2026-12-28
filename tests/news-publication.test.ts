@@ -143,9 +143,18 @@ test('a headline about one named politician is always held, and so are the words
     'Deputados trocam empurrões em sessão da Câmara', 'Depu\u00adtados são pre\u00adsos em Brasília', 'Ｄｅｐｕｔａｄｏ vota projeto',
   ]) assert.equal(needsApproval(title), true, title);
   for (const title of [
-    'Deputados aprovam urgência para projeto do piso da enfermagem', 'Presidente da Câmara anuncia calendário de votações de 2027', 'Relator apresenta parecer da reforma tributária no Senado',
+    'Deputados aprovam urgência para projeto do piso da enfermagem', 'Medida provisória abre crédito de R$ 3 bilhões para precatórios', 'Orçamento de 2027 segue para sanção',
     'Governo libera R$ 2 bilhões em emendas parlamentares antes do recesso', 'Senado aprova projeto que facilita doação de órgãos',
   ]) assert.equal(needsApproval(title), false, title);
+});
+
+test('only a headline that starts with an institution or its work goes out unread', () => {
+  for (const title of [
+    'Fulano de Tal passa mal no último dia de votação na Câmara', 'Beltrano diz que Sicrano teve "momento de ciúmes"', 'Senado: Fulana declara apoio a Beltrano', 'Quem é Fulano de Tal, anunciado para a Defesa',
+    'Congresso republicano desafia Trump e derruba veto', 'Câmara Legislativa do DF aprova socorro a banco', 'Câmara Municipal de São Paulo aprova projeto', 'Aeroportos terão alertas neste fim de ano',
+  ]) assert.equal(needsApproval(title), true, title);
+  for (const title of ['A Câmara aprova projeto', 'Congresso Nacional aprova Orçamento 2027', 'Lei permite usar vale-cultura em eventos esportivos', 'PL 10/2025 vai a votação no Senado', 'Comissão debate regras para emendas Pix'])
+    assert.equal(needsApproval(title), false, title);
 });
 
 test('the hold rule reads opinion pages from the URL', () => {

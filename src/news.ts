@@ -107,10 +107,12 @@ const HOLD=[
   /\b(?:intencao de voto|intencoes de voto|pesquisa eleitoral|datafolha|quaest|ipec|atlas ?intel|parana pesquisas|poderdata|real time big data|vox populi)\b/,
   /\b(?:des)?aprovacao d[eo] (?:governo|lula)\b/,
 ];
+// A word list cannot know every politician by name, so only a headline about an institution or its work goes out unread. "Senado: Fulano..." is about Fulano.
+const INSTITUTION=/^(?:[ao]s? )?(?:camara(?! legislativa| municipal)|senado|congresso|plenario|comissao|cpi|cpmi|deputad[oa]s(?= )|senador[ae]s|parlamentares|governo|planalto|orcamento|pec|pl(?= \d)|plp|mp|medidas? provisorias?|projetos?|emendas?|pauta|votacao|sessao|reforma|lei)\b(?!:)/;
 const OPINION_PATH=/\/\/piaui\.|\/(?:forum-opiniao|opiniao|editorial|colunas?|colunistas?|blogs?|charges?|analises?|vozes)[-\/]/i;
 export const needsApproval=(title:string,url='')=>{
   const normalized=normalize(title).replace(/\s+/g,' ');
-  return OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...HOLD].some(keyword=>keyword.test(normalized));
+  return !INSTITUTION.test(normalized)||OPINION_PATH.test(url)||[...RULE_KEYWORDS.crime,...RULE_KEYWORDS.elsewhere,...HOLD].some(keyword=>keyword.test(normalized));
 };
 
 export function classifyByRules(text:string):Classification{

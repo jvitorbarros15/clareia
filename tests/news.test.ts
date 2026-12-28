@@ -138,7 +138,7 @@ test('cluster topic is the majority and a tie goes to the in-scope topic',()=>{
 });
 
 const pair=(n:number,topic:Topic,hours:number)=>{
-  const words=['orcamento anual comissao mista','reforma tributaria regulamentacao imposto','emendas rastreio codigo unico','agenda semana plenario sessao','maioridade penal comissao constituicao','agencias reguladoras quarentena indicacao'][n];
+  const words=['orcamento anual comissao mista','reforma tributaria regulamentacao imposto','emendas rastreio codigo unico','sessao agenda semana plenario','comissao maioridade penal constituicao','senado agencias reguladoras quarentena'][n];
   return [item('g1',`${words} ${n}a`,hours,topic),item('folha',`${words} ${n}b`,hours+1,topic)];
 };
 test('the carousel keeps at most 4 important in-scope clusters, newest first, one representative each',()=>{
