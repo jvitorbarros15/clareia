@@ -1,4 +1,6 @@
+import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -8,19 +10,29 @@ const run=promisify(execFile);
 async function startOf(pid:number):Promise<number|null>{
   try{
     const {stdout}=process.platform==='win32'
-      ?await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',`(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`],{windowsHide:true,timeout:20_000})
+      ?await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToUniversalTime().ToString('o')`],{windowsHide:true,timeout:20_000})
       :await run('ps',['-o','lstart=','-p',String(pid)],{env:{...process.env,LC_ALL:'C'},timeout:20_000});
     const time=Date.parse(stdout.trim());return Number.isNaN(time)?null:time;
   }catch{return null;}
 }
-async function stale(file:string){
-  let owner:{pid?:unknown;startedAt?:unknown};
-  try{owner=JSON.parse(await fs.readFile(file,'utf8'));}catch{return false;}
-  const pid=owner?.pid;if(!Number.isInteger(pid)||(pid as number)<=0)return false;
-  try{process.kill(pid as number,0);}catch(e){if((e as NodeJS.ErrnoException).code==='ESRCH')return true;}
+// Returns the text of a lock whose owner is provably dead, so the caller removes that lock and never one written meanwhile.
+async function stale(file:string):Promise<string|null>{
+  let text:string,owner:{pid?:unknown;startedAt?:unknown};
+  try{text=await fs.readFile(file,'utf8');owner=JSON.parse(text);}catch{return null;}
+  const pid=owner?.pid;if(!Number.isInteger(pid)||(pid as number)<=0)return null;
+  try{process.kill(pid as number,0);}catch(e){if((e as NodeJS.ErrnoException).code==='ESRCH')return text;}
   // Windows hands the number of a dead process to a new one: a process that began after the lock was written never owned it.
-  const locked=Date.parse(String(owner.startedAt)),began=Number.isNaN(locked)?null:await startOf(pid as number);
-  return began!==null&&began>locked+5000;
+  const locked=Date.parse(String(owner.startedAt));if(Number.isNaN(locked))return null;
+  if(locked<Date.now()-os.uptime()*1000-60_000)return text;
+  const began=await startOf(pid as number);
+  return began!==null&&began>locked+5000?text:null;
+}
+// Two starters may judge the same dead lock: only the one holding the claim removes it, so a lock written meanwhile survives.
+async function remove(file:string,dead:string){
+  const claim=`${file}.${createHash('sha256').update(dead).digest('hex').slice(0,16)}`;let held:fs.FileHandle;
+  try{held=await fs.open(claim,'wx');}catch{return false;}
+  try{if(await fs.readFile(file,'utf8').catch(()=>null)===dead)await fs.unlink(file).catch(()=>{});return true;}
+  finally{await held.close();await fs.unlink(claim).catch(()=>{});}
 }
 export async function lock(file=LOCK_FILE){
   await fs.mkdir(path.dirname(file),{recursive:true});
@@ -30,7 +42,8 @@ export async function lock(file=LOCK_FILE){
     catch(e){
       if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;
       // A hard crash or OOM kill leaves the file behind; only a provably dead owner gives it up.
-      if(retry&&await stale(file)){await fs.unlink(file).catch(()=>{});continue;}
+      const dead=retry?await stale(file):null;
+      if(dead!==null&&await remove(file,dead))continue;
       throw new Error(`Outra tarefa possui ${file}. Encerre o servidor/coletor antes de continuar.`);
     }
     await handle.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));
