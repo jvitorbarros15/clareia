@@ -80,6 +80,10 @@ test('arrow keys on the state list keep the list open and focused', async () => 
   assert.equal(seen.focused, '#map-select');
   assert.doesNotMatch(seen.atlas, /id="atlas-map" hidden/);
   assert.equal(seen.scrolled, '');
+  // The next choice without an arrow key, such as a click on the label, is a pointer choice again.
+  emit('change', {target:{...select, value:'SP'}});
+  assert.match(seen.atlas, /id="atlas-map" hidden/);
+  assert.equal(seen.scrolled, '#atlas .atlas-row');
 });
 
 test('the desktop keeps the map beside the state, without the small map', async () => {

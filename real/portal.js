@@ -1440,7 +1440,7 @@
   document.addEventListener('change',e=>{
     const id=e.target.id,val=e.target.value;
     
-    if(id==='map-select'){if(!pickState(val||null,selectKeys))focusMatch('#map-select');}
+    if(id==='map-select'){const browsing=selectKeys;selectKeys=false;if(!pickState(val||null,browsing))focusMatch('#map-select');}
     if(id==='activity-bills'||id==='activity-votes'){state.activity=val;activityShown=null;for(const list of Object.values(listState)){list.limit=LIST_STEP;list.query='';}document.querySelectorAll('#activity-bills,#activity-votes').forEach(select=>setPersonSelection(select,val));document.querySelectorAll('#bills-list,#votes-list').forEach(el=>el.setAttribute('aria-busy','true'));hydrateActivity();return;}
     if(id==='compare-a'||id==='compare-b'){const k=id==='compare-a'?'a':'b',other=k==='a'?'b':'a';if(state[other]===val)state[other]=state[k];state[k]=val;renderPart('comparacao',comparison);focusMatch('#'+id);if(editorial&&id==='compare-a'){state.voter=val;state.timeline=val;state.timelineLimit=TIMELINE_STEP;renderPart('votacoes',voteSection);renderPart('acompanhar',following);watchMotion();focusMatch('#compare-a');}}
     if(id==='patrimony-person'){state.patrimonyDeputy=val;renderPatrimonyResult();return;}
@@ -1451,7 +1451,7 @@
   // A closed select changes on every arrow or letter key: moving focus then would stop the reader mid-list.
   document.addEventListener('keydown',e=>{if(e.target.id==='map-select')selectKeys=!e.altKey&&!['Enter',' ','Tab','Escape'].includes(e.key);});
   document.addEventListener('pointerdown',e=>{if(e.target.id==='map-select')selectKeys=false;});
-  narrow.addEventListener('change',()=>{const inside=$('#atlas')?.contains(document.activeElement);renderPart('atlas',atlas);if(inside)focusMatch('#atlas .atlas-title');});
+  narrow.addEventListener('change',()=>{const inside=$('#atlas')?.contains(document.activeElement);renderPart('atlas',atlas);if(inside)focusMatch(state.mapUF?'#atlas .atlas-title':'#map-select');});
   document.addEventListener('keydown',e=>{if(e.target.matches('.donut-legend [data-p-highlight]')&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const rows=[...document.querySelectorAll('.donut-legend [data-p-highlight]:not(:disabled)')],next=rows[rows.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)];next?.click();return;}if(e.target.matches('[data-p-uf]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!$('#detail').open&&C.state.house!=='senado'){e.preventDefault();$('#query').focus();$('#query').scrollIntoView({block:'center',behavior:state.motion?'smooth':'instant'});}});
   let ticking=false;
   addEventListener('scroll',()=>{if(!ticking){requestAnimationFrame(()=>{const max=document.documentElement.scrollHeight-innerHeight;const bar=$('.page-progress i');if(bar)bar.style.width=`${max?scrollY/max*100:0}%`;spySections();document.body.classList.toggle('past-hero',scrollY>innerHeight*.9);ticking=false;});ticking=true;}},{passive:true});

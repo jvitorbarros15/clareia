@@ -370,7 +370,7 @@ body[data-model=editorial] .atlas-detail{padding:32px 0 32px 40px}
   body[data-model=editorial] .atlas-detail{padding:28px 0 0}
 }
 body[data-model=editorial] .atlas-detail{align-self:start}
-.atlas-detail .atlas-title{margin:0 0 15px;max-width:340px;font:400 20px/1.15 var(--serif);letter-spacing:-.4px}
+.atlas-detail .atlas-title{margin:0 0 15px;max-width:340px;font:400 var(--h3-size)/1.15 var(--serif);letter-spacing:-.02em}
 @media (max-width:800px){
   #atlas:has(.has-state)>.p-section-intro{display:none}
   body[data-model=editorial] .has-state .atlas-detail{padding-top:0}
