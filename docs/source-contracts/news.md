@@ -56,3 +56,15 @@ Regras de palavras-chave classificam o título e o resumo em minúsculas e sem a
 ## Execução e revisão
 
 Roda sem supervisão (fábrica ou Agendador de Tarefas do Windows). `data/private/` não vai para o Git. O dono lê `review.md` de cada execução, que registra os feeds com falha.
+
+## Publicação
+
+```sh
+node node_modules/tsx/dist/cli.mjs scripts/publish-news.ts [--root data/private/news] [--dry-run | --clear]
+```
+
+- O build do site grava a coleta mais recente em `news.json`. Entre um deploy e outro, `publish-news.ts` grava a mesma publicação na chave `news.json` do KV `NEWS`, logo depois de cada coleta, sem deploy.
+- As regras são as do build: coleta de até 72 h, dois veículos por item, retenção até a aprovação em `approved.json`. O script também passa o conteúdo pela busca de CPF, grava, lê de volta e compara. Conteúdo igual ao publicado não é gravado.
+- Sem nada a publicar, o que está no KV é mantido e o script sai com 0. Qualquer falha sai com 1.
+- O Worker responde `/news.json` com o KV quando a publicação é válida, tem até 72 h e até 64 KB e não é mais antiga que o arquivo do deploy. Sem o binding `NEWS`, sem a chave ou em caso de erro, serve o arquivo do deploy, como antes. O navegador guarda a resposta do KV por 5 minutos.
+- `--clear` remove a chave e o site volta ao arquivo do deploy, que pode conter os mesmos itens. A coleta seguinte publica de novo: para tirar um item do ar, é preciso também parar o passo de publicação na tarefa agendada.
